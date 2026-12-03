@@ -5,8 +5,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { commitMessagesIn, pullRequestTextsIn } from '../hooks/pretooluse.mjs';
+import { checksTermSpelling, projectRulesResolver } from './rules.mjs';
 import { hangulCount } from './skill.mjs';
 import { matchesAny, toProjectRelative } from './targets.mjs';
+
+/* 규칙 문서에서 IT 용어 표기 검사를 끈 프로젝트의 글이면 검토 model에게 보내는 `[이름]` 줄의 이름 뒤에 이 표시를 붙입니다. */
+export const TERMS_UNCHECKED_MARK = 'IT 용어 표기를 검사하지 않는 프로젝트';
 
 /*
  * 검토 model에게 system prompt로 주는 지시입니다. 기준은 `skill/korean-rewrite/SKILL.md`의 '번역투', '격식 있는 문어체', '용어 표기', '고칠 표현' 절을 따릅니다.
@@ -19,7 +23,8 @@ export const REVIEWER_PROMPT = [
   '문체는 업무 문서처럼 격식 있는 문어체입니다. 문장 끝 말투는 프로젝트마다 다르므로 합니다체나 해요체 자체는 지적하지 말고 한 글 안에서 말투가 섞인 곳만 지적하십시오. 구어 표현(`좀`, `근데`, `되게`), 한자 관형사와 어려운 한자어(`본 PR`, `타 모듈`, `금번`, `제고`), 예스러운 말투(`~하는 바입니다`)는 지적하고 `변경`, `현재`, `확인` 같은 일상 한자어는 지적하지 마십시오. 앞의 일 때문에 뒤의 일이 일어났으면 `그래서`, 앞에서 밝힌 사실을 근거로 판단이나 결론을 이끌어 내면 `따라서`가 맞으므로 둘을 바꿔 쓴 곳을 지적하십시오.',
   'Markdown 제목과 목록 항목 앞에 굵은 글씨로 붙인 항목 이름은 `설치 방법`, `재설치`처럼 업무 문서식 명사구로 씁니다. 동사에 `-기`를 붙인 꼴이나 `-는 법`, `-ㄴ 것`, `-ㄹ 것`, `-ㄹ 때`, `-ㄴ 일`, `-ㄹ 일`로 끝낸 제목과 `Quick start`, `Contributing` 같은 영어 문서의 관례 제목을 낱말 단위로 옮긴 제목을 지적하십시오. PR처럼 항목 이름을 정해 두는 글이 아닌데 `## 문제`, `## 해결 1`처럼 단계 이름만 쓰거나 번호만 붙인 제목도 지적하십시오. 꾸미는 말 뒤에 `것`, `법`, `때`, `일`이 아닌 명사가 오는 제목과 굵은 글씨로 쓴 완결된 문장은 지적하지 마십시오. 사용자가 정한 제목과 인용한 글의 제목도 지적하지 마십시오.',
   '직접 이유가 아니거나 독자가 모르는 중간 단계를 뺀 사실을 `~으므로`로 이은 문장을 지적하십시오. 서로 관계없는 사실을 `~고`, `~며`로 이어 무엇을 알리려는지 드러나지 않는 문장도 지적하십시오. 독자가 모르는 내부 용어를 설명 없이 쓴 문장과 표 아래에 서로 관계없는 단서를 몰아 적은 부분도 지적하십시오.',
-  '개발자가 읽는 글에서는 IT와 공학 용어를 영어 원어로 씁니다. `커밋`, `서버` 같은 음차와 `저장소`, `병합` 같은 번역어는 `commit`, `server`, `repository`, `merge`처럼 영어 원어로 고치십시오. 확인, 설정, 경로 같은 일반 어휘와 파일, 버전, 메시지처럼 정착한 말은 한국어가 맞습니다. 제품의 기능과 메뉴 이름은 그 제품 화면에 나오는 대로 둡니다. 앱 문구, 이용자 공지, 웹 페이지처럼 일반 독자가 읽는 글에서는 개발 용어를 풀어 쓰고 `브라우저` 같은 외래어를 한글로 적는 것이 맞습니다.',
+  '개발자가 읽는 글에서는 IT와 공학 용어를 영어 원어로 씁니다. `커밋`, `서버` 같은 음차와 `저장소`, `병합` 같은 번역어는 `commit`, `server`, `repository`, `merge`처럼 영어 원어로 고치십시오. 확인, 설정, 경로 같은 일반 어휘와 파일, 버전, 메시지처럼 정착한 말은 한국어가 맞습니다. 제품의 기능과 메뉴 이름은 그 제품 화면에 나오는 대로 둡니다. 앱 문구, 이용자 공지, 웹 페이지처럼 일반 독자가 읽는 글에서는 개발 용어를 풀어 쓰고 `브라우저` 같은 외래어를 한글로 적는 것이 맞습니다. ' +
+    `\`[이름: ${TERMS_UNCHECKED_MARK}]\`처럼 표시한 글은 규칙 문서에서 IT 용어 표기 검사를 끈 프로젝트의 글이므로 IT 용어의 음차와 번역어를 지적하지 마십시오.`,
   'AI는 영어로 구상한 내용을 한국어로 옮겨 쓰는 일이 많아서 낱말 하나하나는 맞는데 한국 사람이라면 그 문맥에서 쓰지 않을 말이 섞입니다. 줄을 하나도 건너뛰지 말고 문장마다 따지십시오. 한국어를 모국어로 쓰는 개발자라면 같은 내용을 이렇게 쓰지 않았을 표현을 모두 찾으십시오. 영어 낱말을 사전에 나오는 대응어로 옮겨 이 문맥에서 어색해지거나 무엇을 가리키는지 흐려진 말, 영어 문장 구조를 그대로 따른 문장, 누가 무엇을 하는지 흐린 문장이 여기에 듭니다. 낱말이 사전에 있고 뜻이 통해도 한국 개발자가 그 자리에 쓰지 않는 말이면 지적하십시오. 맞춤법이 맞고 한국 개발자가 실제로 쓰는 표현은 지적하지 마십시오.',
   '화면 문구와 주석은 source code에서 한국어 부분만 잘라 왔으므로 `{count}` 같은 자리 표시는 값이 들어갈 자리로 읽으십시오. 변수 이름, 백틱 안의 코드, 경로, 제품 이름은 고치지 말고 한국어 문구만 보십시오.',
   'JSON 한 줄로만 답하십시오. 문제가 없으면 {"ok": true}, 있으면 {"ok": false, "issues": [{"where": "이름과 줄 번호", "text": "고칠 표현", "fix": "고친 표현", "why": "짧은 이유"}]}입니다.',
@@ -128,8 +133,15 @@ function textKey(text) {
   return `text:${createHash('sha1').update(text.trim()).digest('hex')}`;
 }
 
-/* 이번 요청에서 쓴 파일의 줄, commit 메시지, PR이나 issue에 올린 글, 답변을 검토 model에게 보낼 조각으로 모읍니다. 결과가 오류로 끝난 도구 호출, 규칙 문서에서 검사하지 않기로 한 경로, 프로젝트 밖 파일, 이미 검토한 항목은 뺍니다. 조각의 한글 글자 수를 앞에서부터 더해 합계가 `reviewer-max-hangul`을 넘으면 그 조각부터는 보내지 않습니다. 첫 조각은 이 수를 넘어도 보냅니다. */
+/*
+ * 이번 요청에서 쓴 파일의 줄, commit 메시지, PR이나 issue에 올린 글, 답변을 검토 model에게 보낼 조각으로 모읍니다. 결과가 오류로 끝난 도구 호출, 규칙 문서에서 검사하지 않기로 한 경로, 프로젝트 밖 파일, 이미 검토한 항목은 뺍니다. 조각의 한글 글자 수를 앞에서부터 더해 합계가 `reviewer-max-hangul`을 넘으면 그 조각부터는 보내지 않습니다. 첫 조각은 이 수를 넘어도 보냅니다.
+ * 규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 프로젝트의 규칙으로 뺄 경로를 정합니다. 조각마다 적용하는 규칙의 IT 용어 표가 모두 비어 있으면 그 조각에 `termsUnchecked: true`를 넣습니다.
+ */
 export function collectPieces(entries, { projectRoot, rules, answer = null, reviewed = new Set(), prompt = '' }) {
+  const rulesFor = projectRulesResolver(projectRoot, rules);
+  const termMark = (r) => (checksTermSpelling(r) ? {} : { termsUnchecked: true });
+  /* Commit 메시지, PR이나 issue에 올린 글, 답변에는 session 프로젝트의 규칙을 적용합니다. */
+  const sessionMark = termMark(rules);
   const quoted = quotedFrom(prompt);
   const unquoted = (text) => text.split('\n').map((line) => withoutQuoted(line, quoted)).join('\n').trim();
   const failed = new Set();
@@ -163,11 +175,13 @@ export function collectPieces(entries, { projectRoot, rules, answer = null, revi
         ids.add(part.id);
         const absolute = isAbsolute(target) ? target : resolve(projectRoot, target);
         const rel = toProjectRelative(absolute, projectRoot);
-        if (rel === null || matchesAny(rel, rules.skipGlobs)) continue;
+        if (rel === null) continue;
+        const own = rulesFor(absolute);
+        if (matchesAny(toProjectRelative(absolute, own.root), own.rules.skipGlobs)) continue;
         const lines = writtenLines(part.name, part.input);
         if (lines.length === 0) continue;
         const known = files.get(absolute);
-        files.set(absolute, { rel, lines: [...(known?.lines ?? []), ...lines] });
+        files.set(absolute, { rel, lines: [...(known?.lines ?? []), ...lines], mark: termMark(own.rules) });
       } else if (part.name === 'Bash') {
         ids.add(part.id);
         const command = part.input?.command;
@@ -181,15 +195,15 @@ export function collectPieces(entries, { projectRoot, rules, answer = null, revi
   }
 
   const pieces = [];
-  for (const [absolute, { rel, lines }] of files) {
+  for (const [absolute, { rel, lines, mark }] of files) {
     const located = locateLines(absolute, lines)
       .map(({ no, text }) => ({ no, text: withoutQuoted(koreanSpan(text, rel), quoted) }))
       .filter(({ text }) => hangulCount(text) > 0);
-    if (located.length > 0) pieces.push({ label: rel, lines: located.map(({ no, text }) => `${no}: ${text}`) });
+    if (located.length > 0) pieces.push({ label: rel, lines: located.map(({ no, text }) => `${no}: ${text}`), ...mark });
   }
   for (const { label, text } of messages) {
     const body = unquoted(withoutCodeBlocks(String(text)));
-    if (hangulCount(body) > 0) pieces.push({ label, lines: body.split('\n') });
+    if (hangulCount(body) > 0) pieces.push({ label, lines: body.split('\n'), ...sessionMark });
   }
   if (answer !== null) {
     const last = typeof answer === 'string' ? answer.trim() : '';
@@ -199,7 +213,7 @@ export function collectPieces(entries, { projectRoot, rules, answer = null, revi
     }
     const body = unquoted(withoutCodeBlocks(said.join('\n\n')));
     const min = rules.reviewerAnswerMinHangul;
-    if (min > 0 && hangulCount(body) >= min) pieces.push({ label: '답변', lines: body.split('\n') });
+    if (min > 0 && hangulCount(body) >= min) pieces.push({ label: '답변', lines: body.split('\n'), ...sessionMark });
   }
 
   const kept = [];
@@ -213,9 +227,10 @@ export function collectPieces(entries, { projectRoot, rules, answer = null, revi
   return { pieces: kept, ids: [...ids], hangul };
 }
 
-/* 조각마다 `[이름]` 줄을 붙여 검토 model에게 보낼 글로 잇습니다. */
+/* 조각마다 `[이름]` 줄을 붙여 검토 model에게 보낼 글로 잇습니다. IT 용어 표기를 검사하지 않는 규칙을 적용한 조각은 이름 뒤에 그 사실을 표시합니다. */
 export function reviewInput(pieces) {
-  return pieces.map((piece) => `[${piece.label}]\n${piece.lines.join('\n')}`).join('\n\n');
+  const header = (piece) => (piece.termsUnchecked === true ? `${piece.label}: ${TERMS_UNCHECKED_MARK}` : piece.label);
+  return pieces.map((piece) => `[${header(piece)}]\n${piece.lines.join('\n')}`).join('\n\n');
 }
 
 /*

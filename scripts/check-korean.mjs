@@ -2,8 +2,8 @@
 /* 명령줄에서 한국어 문체 검사기를 실행하는 script입니다. */
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { isEntryPoint, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
-import { loadRules, withRegister } from './lib/rules.mjs';
+import { isEntryPoint, nestedProject, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
+import { loadRules, projectRulesResolver, withRegister } from './lib/rules.mjs';
 import { checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
 import { targetForPath, TARGETS, toProjectRelative } from './lib/targets.mjs';
 
@@ -396,17 +396,20 @@ function linesNaming(path, name) {
     .filter(({ line }) => line.includes(`\`${name}\``) || line.includes(`| ${name} |`));
 }
 
-/* 규칙 하나가 무엇을 잡는지 규칙 문서에서 찾아 보여 줍니다. 프로젝트 규칙 문서에 설명이 없으면 기본 규칙 문서에서 찾습니다. 직접 고친 예전 규칙 문서에는 새 규칙의 설명이 없을 수 있습니다. */
-function explain(name) {
-  const own = linesNaming(rulesDocPath(PROJECT_ROOT), name);
+/*
+ * 규칙 하나가 무엇을 잡는지 규칙 문서에서 찾아 보여 줍니다. 프로젝트 규칙 문서에 설명이 없으면 기본 규칙 문서에서 찾습니다. 직접 고친 예전 규칙 문서에는 새 규칙의 설명이 없을 수 있습니다.
+ * `doc`은 설명을 찾을 규칙 문서이고 `docLabel`은 출력에 쓸 그 문서의 짧은 경로입니다.
+ */
+function explain(name, { doc, docLabel }) {
+  const own = linesNaming(doc, name);
   if (own === null) {
-    process.stderr.write(`규칙 문서를 열지 못했습니다: ${RULES_DOC}\n`);
+    process.stderr.write(`규칙 문서를 열지 못했습니다: ${docLabel}\n`);
     return 2;
   }
   const fallback = own.length === 0 ? linesNaming(defaultRulesDoc(), name) ?? [] : [];
-  const [label, hits] = own.length > 0 ? [RULES_DOC, own] : [toProjectRelative(defaultRulesDoc(), PROJECT_ROOT) ?? defaultRulesDoc(), fallback];
+  const [label, hits] = own.length > 0 ? [docLabel, own] : [toProjectRelative(defaultRulesDoc(), PROJECT_ROOT) ?? defaultRulesDoc(), fallback];
   if (hits.length === 0) {
-    process.stdout.write(`${RULES_DOC}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
+    process.stdout.write(`${docLabel}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
     return 1;
   }
   for (const { line, n } of hits) process.stdout.write(`${label}:${n}: ${line.trim()}\n`);
@@ -438,7 +441,11 @@ function main() {
     const i = argv.indexOf(name);
     return i === -1 ? undefined : argv[i + 1];
   };
-  const r = rules();
+  const base = rules();
+  /* 현재 directory가 규칙 문서를 따로 둔 하위 프로젝트에 들어 있으면 그 프로젝트의 규칙으로 글을 검사합니다. 파일은 파일마다 그 파일이 속한 프로젝트의 규칙으로 검사합니다. */
+  const here = nestedProject(process.cwd(), PROJECT_ROOT);
+  const r = here === null ? base : loadRules(here.doc);
+  const rulesFor = projectRulesResolver(PROJECT_ROOT, base);
 
   if (argv.includes('--self-check')) process.exit(runSelfCheck(r) ? 0 : 1);
 
@@ -459,7 +466,9 @@ function main() {
       process.stderr.write('--explain 다음에 규칙 이름이 필요합니다.\n');
       process.exit(2);
     }
-    process.exit(explain(name));
+    /* 현재 directory가 하위 프로젝트에 들어 있으면 그 프로젝트의 규칙 문서에서 설명을 찾습니다. */
+    const source = here === null ? { doc: rulesDocPath(PROJECT_ROOT), docLabel: RULES_DOC } : { doc: here.doc, docLabel: toProjectRelative(here.doc, PROJECT_ROOT) ?? here.doc };
+    process.exit(explain(name, source));
   }
 
   const forced = arg('--target');
@@ -497,34 +506,38 @@ function main() {
       process.stderr.write('--file 다음에 경로가 필요합니다.\n');
       process.exit(2);
     }
-    const { rel, target, violations } = checkFile(resolve(p), r, PROJECT_ROOT, forced);
+    const path = resolve(p);
+    const own = rulesFor(path);
+    const { target, violations } = checkFile(path, own.rules, own.root, forced);
+    const rel = toProjectRelative(path, PROJECT_ROOT) ?? path;
     if (target === null) {
       process.stdout.write(`검사 대상이 아닙니다: ${rel}\n`);
       process.exit(0);
     }
     if (violations.length === 0) {
-      process.stdout.write(`${passLabel(r)}: ${rel} (${target})\n`);
-      process.exit(exitCodeForPass(r));
+      process.stdout.write(`${passLabel(own.rules)}: ${rel} (${target})\n`);
+      process.exit(exitCodeForPass(own.rules));
     }
-    process.stdout.write(`${formatViolations(violations, r, `${rel} (${target})`)}\n`);
-    process.exit(argv.includes('--strict') || blockingViolations(violations).length ? 1 : exitCodeForPass(r));
+    process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
+    process.exit(argv.includes('--strict') || blockingViolations(violations).length ? 1 : exitCodeForPass(own.rules));
   }
 
   if (argv.includes('--all')) {
     let bad = 0;
     let seen = 0;
-    for (const p of listCheckableFiles(PROJECT_ROOT, r)) {
+    for (const p of listCheckableFiles(PROJECT_ROOT, base)) {
       const rel = toProjectRelative(p, PROJECT_ROOT) ?? p;
-      if (targetForPath(rel, r) === null) continue;
-      const { target, violations } = checkFile(p, r, PROJECT_ROOT);
+      const own = rulesFor(p);
+      if (targetForPath(toProjectRelative(p, own.root) ?? p, own.rules) === null) continue;
+      const { target, violations } = checkFile(p, own.rules, own.root);
       seen += 1;
       if (violations.length === 0) continue;
       if (argv.includes('--strict') || blockingViolations(violations).length) bad += 1;
-      process.stdout.write(`${formatViolations(violations, r, `${rel} (${target})`)}\n`);
+      process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
     }
-    process.stdout.write(bad === 0 ? `${passLabel(r)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
+    process.stdout.write(bad === 0 ? `${passLabel(base)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
     /* 규칙 문서를 못 읽었으면 위반이 없어도 종료 코드 1로 끝냅니다. */
-    const guard = exitCodeForPass(r);
+    const guard = exitCodeForPass(base);
     process.exit(bad === 0 ? guard : 1);
   }
 

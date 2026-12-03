@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { isEntryPoint, projectRoot, rulesDocPath, toolRoot } from '../lib/paths.mjs';
-import { loadRules } from '../lib/rules.mjs';
+import { loadRules, projectRulesResolver } from '../lib/rules.mjs';
 import { GENERAL_READER_MARK, checkText, checkToolCall, formatToolViolations, formatViolations, blockingViolations, toolFieldTexts } from '../lib/check.mjs';
 import { koreanCommentsOf } from '../lib/comments.mjs';
 import { isGeneralReaderPath, targetForPath, toProjectRelative } from '../lib/targets.mjs';
@@ -343,11 +343,12 @@ function stripHeredocBodies(command) {
   return command.replace(/<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1[\s\S]*?^\s*\2\s*$/gm, '<<$2');
 }
 
-/* Shell 명령이 쓰려는 파일 가운데 검사하는 파일의 경로를 찾습니다. */
+/* Shell 명령이 쓰려는 파일 가운데 검사하는 파일의 경로를 찾습니다. 규칙 문서를 따로 둔 하위 프로젝트의 파일이면 그 프로젝트의 규칙으로 검사할 파일인지 정합니다. */
 export function shellWritePaths(command, rules, projectRoot, cwd) {
   if (typeof command !== 'string' || command.length === 0) return [];
   const text = stripHeredocBodies(command);
   const candidates = new Set();
+  const rulesFor = projectRulesResolver(projectRoot, rules);
 
   /* 1) `>`, `>>` redirection입니다. */
   for (const m of text.matchAll(/(?:^|[\s;&|(])\d?>>?\s*(?!&)(['"]?)([^\s;&|()<>'"]+)\1/g)) {
@@ -374,9 +375,11 @@ export function shellWritePaths(command, rules, projectRoot, cwd) {
     if (raw.length === 0) continue;
     /* Shell이 확장할 문자가 남아 있으면 건너뜁니다. */
     if (/[$`~*?]/.test(raw)) continue;
-    const rel = toProjectRelative(resolve(cwd ?? projectRoot, raw), projectRoot);
+    const path = resolve(cwd ?? projectRoot, raw);
+    const rel = toProjectRelative(path, projectRoot);
     if (rel === null) continue;
-    if (targetForPath(rel, rules) === null) continue;
+    const own = rulesFor(path);
+    if (targetForPath(toProjectRelative(path, own.root), own.rules) === null) continue;
     out.push(rel);
   }
   return out;
@@ -472,7 +475,10 @@ function run() {
         `shell 명령으로 검사 대상 파일에 쓰려 했습니다: ${writes.join(', ')}\n\n` +
           '이 hook은 shell 명령이 무엇을 쓸지 미리 알 수 없어서 쓰려는 글을 검사하지 못합니다.\n' +
           'Write 또는 Edit 도구로 같은 일을 하십시오. 두 도구로 쓰는 내용은 쓰기 직전에 검사합니다.\n' +
-          `검사하지 않는 경로에는 shell 명령으로 써도 됩니다. 어떤 파일을 검사할지는 확장자와 규칙 문서(${RULES_DOC})에 적힌 경로 패턴으로 정합니다.`,
+          `검사하지 않는 경로에는 shell 명령으로 써도 됩니다. 어떤 파일을 검사할지는 확장자와 규칙 문서(${RULES_DOC})에 적힌 경로 pattern으로 정합니다.` +
+          (process.env.KOREAN_STYLE_RULES
+            ? ''
+            : '\n규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 하위 프로젝트의 `.korean-style/rules.md`에 적힌 경로 pattern으로 검사할지 정합니다.'),
       );
     }
     process.exit(0);
@@ -487,11 +493,17 @@ function run() {
   const rel = toProjectRelative(filePath, PROJECT_ROOT);
   if (rel === null) process.exit(0);
 
-  const target = targetForPath(rel, rules);
+  /*
+   * 규칙 문서를 따로 둔 하위 프로젝트의 파일이면 그 프로젝트의 규칙으로 검사하고 경로 pattern도 그 프로젝트의 root directory를 기준으로 맞춰 봅니다.
+   * Skill과 작성 agent를 요구하는 규칙은 Claude가 이 session에서 일하는 방식에 관한 규칙이므로 하위 프로젝트의 파일에서도 session 프로젝트의 규칙으로 요구할지 정합니다.
+   */
+  const own = projectRulesResolver(PROJECT_ROOT, rules)(filePath);
+  const ownRel = toProjectRelative(filePath, own.root);
+  const target = targetForPath(ownRel, own.rules);
   if (target === null) process.exit(0);
   /* 작성 agent는 코드를 쓰지 않습니다. 따라서 소스 파일에서는 주석에 든 한글의 글자 수만 계산해 작성 agent를 요구할지 정합니다. */
   const written = writtenText(toolName, ti);
-  requireSkill(written, '다시 쓰십시오.', target === 'comment' ? koreanCommentsOf(written, rel) : written);
+  requireSkill(written, '다시 쓰십시오.', target === 'comment' ? koreanCommentsOf(written, ownRel) : written);
 
   /*
    * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 생긴 오류만 막습니다.
@@ -499,11 +511,11 @@ function run() {
    */
   const after = resultOfEdit(toolName, ti, filePath);
   const before = toolName === 'NotebookEdit' ? null : currentText(filePath);
-  const violations = newErrors(before, after, rules, target, rel);
-  if (violations.length > 0) deny(formatViolations(violations, rules, `${rel}, --target ${target}`));
+  const violations = newErrors(before, after, own.rules, target, ownRel);
+  if (violations.length > 0) deny(formatViolations(violations, own.rules, `${rel}, --target ${target}`));
 
   /* 새로 생긴 오류가 없으면 이번에 바뀐 문단에 새로 생긴 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 Claude에게 알립니다. NotebookEdit 도구로 셀을 고칠 때는 바뀌기 전 셀과 비교하지 않습니다. */
-  const notes = reviewNotes(before ?? '', after, rules, target, rel);
+  const notes = reviewNotes(before ?? '', after, own.rules, target, ownRel);
   if (notes.length > 0) {
     /* 검사기 경로는 설치한 프로젝트에서 `.korean-style/scripts/check-korean.mjs`가 됩니다. */
     const checker = relative(PROJECT_ROOT, join(toolRoot(), 'scripts', 'check-korean.mjs')).split(sep).join('/');
