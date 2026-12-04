@@ -3,6 +3,7 @@
 ## Skill과 output style
 
 - Hook은 Claude가 skill을 불렀는지만 확인하고 skill에 적힌 순서를 모두 따랐는지는 확인하지 않습니다. 따라서 남은 문제는 검사기가 찾는 오류와 경고, 검토 model의 지적으로만 드러납니다.
+- Skill의 참고 파일(`references/` 아래 파일)은 skill을 불러도 context에 들어가지 않습니다. Hook은 Claude가 이 파일을 읽었는지 확인하지 않습니다. 따라서 글 종류별 관례, 번역과 교정 규칙, 참고 파일에 둔 고친 예는 Claude가 skill 본문의 안내를 따라 참고 파일을 읽어야 글에 반영됩니다.
 - Output style과 skill에는 처음부터 한국어로 생각하라는 지시가 들어 있습니다. Claude가 실제로 어떤 언어로 생각했는지는 이 도구가 확인하지 못합니다. 따라서 지시가 통했는지는 사람이나 생성형 AI가 답변을 읽고 판단해야 합니다.
 - Skill과 output style에는 독자에게 필요한 내용만 고르고 공개하는 글에 내부 정보와 개인 정보를 넣지 말라는 지시가 들어 있습니다. 검사기는 글에 든 내용이 독자에게 필요한지, 공개해도 되는지 판단하지 못합니다. 검사기는 개발 server 주소나 사람 이름을 오류로 잡지 않으므로 hook도 이런 글을 막지 않습니다.
 - 이 도구의 output style은 프로젝트 설정을 읽은 session에만 적용됩니다. 다른 output style을 고른 session과 subagent에는 이 도구의 output style이 적용되지 않습니다.

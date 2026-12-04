@@ -167,7 +167,7 @@ test('줄 끝이 CRLF인 글에서도 제목을 찾는다', () => {
 
 /* ---------------------------------------------------------------------------  잡으면 안 되는 제목  --------------------------------------------------------------------------- */
 
-/* 이 repository의 Markdown 문서에서 그대로 두기로 한 제목 88개입니다. Commit `84d3da9`의 원문을 파일 순서대로 옮겼습니다. */
+/* 이 repository의 Markdown 문서에서 그대로 두기로 한 제목 91개입니다. Commit `84d3da9`의 원문에서 옮긴 제목 가운데 SKILL.md의 `## 글 종류별 관례`는 빼고 skill 참고 파일을 분리하며 생긴 제목 네 개를 추가했습니다. */
 const KEEP_HEADINGS = [
   /* README.md */
   '## 설치 전후 비교',
@@ -248,6 +248,7 @@ const KEEP_HEADINGS = [
   '## 글 종류별 관례',
   '## 출처',
   /* skill/korean-rewrite/SKILL.md */
+  '## 참고 파일',
   '## 번역투',
   '## 격식 있는 문어체',
   '## 용어 표기',
@@ -256,7 +257,10 @@ const KEEP_HEADINGS = [
   '### 문장',
   '### 번역투가 아닌 표현',
   '### AI가 자주 쓰는 습관',
-  '## 글 종류별 관례',
+  /* skill/korean-rewrite/references/ */
+  '# 글 종류별 관례',
+  '# 번역과 교정',
+  '# 고친 예와 그대로 둘 예',
   /* skill/korean-style/SKILL.md */
   '# 한국어 검사 규칙 확인',
   /* .claude/agents/korean-reviewer.md */
@@ -270,8 +274,8 @@ const KEEP_HEADINGS = [
   '## Commit',
 ];
 
-test('이 repository의 문서에서 그대로 두기로 한 제목 88개는 잡지 않는다', () => {
-  assert.equal(KEEP_HEADINGS.length, 88);
+test('이 repository의 문서에서 그대로 두기로 한 제목 91개는 잡지 않는다', () => {
+  assert.equal(KEEP_HEADINGS.length, 91);
   for (const heading of KEEP_HEADINGS) assert.deepEqual(caughtHeading(heading), [], heading);
 });
 
