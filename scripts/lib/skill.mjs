@@ -25,6 +25,8 @@ export function skillInstalled(projectRoot, name) {
 function isUserPrompt(entry) {
   if (entry?.type !== 'user' || entry.isMeta === true) return false;
   if (entry.origin?.kind === 'task-notification') return false;
+  /* 대화를 압축한 요약도 사용자 메시지로 기록되지만 Claude가 쓴 글이므로 제외합니다. 제외하지 않으면 압축한 뒤에는 요약이 이번 요청의 시작이 됩니다. 이 기록 형식은 Claude Code 2.1.334에서 확인했습니다. */
+  if (entry.isCompactSummary === true) return false;
   const content = entry.message?.content;
   return !(Array.isArray(content) && content.length > 0 && content.every((part) => part?.type === 'tool_result'));
 }
