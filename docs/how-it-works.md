@@ -177,12 +177,24 @@ claude -p --model <모델> --system-prompt <검토 지시> --tools "" --setting-
 
 - 사용자가 요청에 직접 쓴 문장
 - 문서의 코드 블록
-- 규칙의 `skip-globs` 경로에 든 파일
+- 파일이 속한 프로젝트의 규칙에서 `skip-globs` 경로에 든 파일. 하위 프로젝트(`.korean-style/rules.md`를 따로 둔 directory)에 든 파일은 그 하위 프로젝트의 규칙으로 뺄지 정합니다.
 - 프로젝트 밖 파일
 - 결과가 오류로 끝난 도구 호출
 - 검사기가 막는 오류가 있어 Stop hook이 다시 쓰게 하는 답변
 
 사용자 문장을 찾을 때 검토 hook은 숫자와 `{count}` 같은 자리 표시를 같은 기호로 바꾸고 공백을 지운 뒤 비교합니다. 그래서 Claude가 사용자 문장의 숫자를 자리 표시로 바꿔 넣었거나 답변에서 그 문장을 따옴표로 감싸 다시 보여 줘도 검토 hook은 그 문장을 뺍니다. 사용자 문장은 Stop에서만 빼고 SubagentStop에서는 빼지 않습니다. Subagent가 받은 prompt는 작업하던 Claude가 쓴 글이어서 그 안의 문장도 검토해야 하기 때문입니다.
+
+검토 hook은 검토 model에게 보내는 글마다 `[이름]` 줄을 붙입니다.
+파일에는 그 파일이 속한 프로젝트의 규칙을 적용합니다.
+답변, commit 메시지, PR이나 issue에 올린 글에는 session 프로젝트의 규칙을 적용합니다.
+Session 프로젝트는 hook이 `CLAUDE_PROJECT_DIR` 환경 변수로 받는 프로젝트입니다.
+이 환경 변수가 없으면 검사기를 설치한 프로젝트를 session 프로젝트로 봅니다.
+적용하는 규칙의 IT 용어 표 세 개(`banned-transliteration`, `ambiguous-transliteration`, `banned-translation`)가 모두 비어 있으면 검토 hook은 `[이름]` 줄의 이름 뒤에 `: IT 용어 표기를 검사하지 않는 프로젝트`를 붙입니다.
+규칙 문서를 읽지 못했을 때도 세 표가 비어 있으므로 이 표시를 붙입니다.
+예를 들면 `[sub/docs/a.md: IT 용어 표기를 검사하지 않는 프로젝트]`입니다.
+검토 지시에는 이렇게 표시한 글에서 IT 용어의 음차와 번역어를 지적하지 말라는 문장이 있습니다.
+이 표시는 검사기가 IT 용어 표기를 검사하지 않는 프로젝트에서 검토 model만 음차와 번역어를 영어로 고치라고 지적하는 일을 막으려고 붙입니다.
+이 표시에 관한 문장을 검토 지시에 넣은 뒤로는 검토 model의 지적 횟수를 다시 측정하지 않았습니다.
 
 규칙 키는 `reviewer-model`, `reviewer-min-hangul`, `reviewer-answer-min-hangul`, `reviewer-max-hangul`, `reviewer-timeout`입니다. 키마다 뜻과 기본값은 [검사 규칙](rules.md)에 있습니다. 설치 script는 검토 hook의 시간 제한을 300초로 등록합니다.
 
@@ -337,6 +349,61 @@ Claude Code 2.1.310은 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 환경 변수에 �
 검사기는 `.korean-style/rules.md`의 `korean-style-rules` 코드 블록에서만 규칙을 읽습니다. 블록 밖의 설명은 검사에 쓰지 않고 `--explain`으로 보여 줄 때만 읽습니다.
 블록의 각 줄은 `키: 값` 형식이고 `#`으로 시작하는 줄은 주석입니다. 목록은 쉼표로 나누고, 고칠 표현은 `원문=후보`로, 도구 필드는 `도구.필드`로 적습니다. 목록이나 고칠 표현을 값으로 받는 키는 여러 줄에 다시 적어 값을 나눠 쓸 수 있습니다.
 규칙 문서를 열지 못하거나 블록이 없으면 CLI는 실패합니다. Hook은 멈추지 않고 검사를 이어 갑니다. 이때는 금지 문자, 금지 호칭, 영어로만 쓴 답변, 생성 표시만 검사하고 `writing-skill`의 기본값인 `korean-rewrite` skill을 요구합니다.
+
+Hook과 검사기는 다음과 같이 규칙 문서를 정합니다.
+`KOREAN_STYLE_RULES` 환경 변수에 경로가 있으면 모든 검사에 그 문서를 씁니다.
+상대 경로이면 session 프로젝트 root directory를 기준으로 합니다.
+환경 변수가 없으면 다음 순서로 찾아 처음 찾은 문서를 씁니다.
+
+- Session 프로젝트 root directory의 `.korean-style/rules.md`
+- 검사기 script와 함께 설치한 `rules.md`. Script가 든 `scripts/` directory의 상위 directory에 있습니다.
+- Session 프로젝트의 `docs/rules.md`
+
+Hook 명령이 프로젝트 밖에 설치한 script를 실행하면 프로젝트에 규칙 문서가 없을 수 있습니다.
+그래서 script와 함께 설치한 규칙 문서를 두 번째로 찾습니다.
+이 도구의 repository에서 script를 직접 실행하면 `scripts/`의 상위 directory인 repository root directory에 `rules.md`가 없습니다.
+이때는 session 프로젝트의 `docs/rules.md`를 읽습니다.
+
+Session 프로젝트 root directory 아래에 있으면서 `.korean-style/rules.md`를 따로 둔 directory를 하위 프로젝트라고 부릅니다.
+Session 프로젝트 directory 안에 만든 Git worktree나 monorepo의 package가 그 예입니다.
+파일을 검사할 때 hook은 그 파일이 든 directory부터 한 단계씩 올라가며 `.korean-style/rules.md`가 있는 가장 가까운 directory를 찾습니다.
+Session 프로젝트 root directory 바로 아래 directory까지만 올라갑니다.
+찾으면 그 하위 프로젝트의 규칙 문서로 검사합니다.
+규칙 문서의 경로 pattern(`skip-globs`, `doc-globs`, `source-globs`, `general-reader-globs`)도 하위 프로젝트 root directory 기준의 상대 경로로 맞춰 봅니다.
+찾지 못하면 앞에서 설명한 순서로 고른 규칙 문서를 씁니다.
+Hook은 session 프로젝트 밖의 파일을 검사하지 않으므로 그런 파일에서는 하위 프로젝트도 찾지 않습니다.
+
+하위 프로젝트를 찾는 방식은 다음에 적용합니다.
+
+- PreToolUse hook의 파일 쓰기 검사(`Write`, `Edit`, `MultiEdit`, `NotebookEdit`)
+- Shell 명령이 쓰려는 파일이 검사 대상인지 정하는 검사
+- 검토 hook이 검토 model에게 보낼 파일에서 뺄 경로와 그 파일의 `[이름]` 줄에 IT 용어 표기 표시를 붙일지 정하는 일
+- 검사기 CLI의 `--file`과 `--all`
+
+검사기 CLI의 `--text`, `--stdin`, `--rules`, `--self-check`, `--explain`은 명령을 실행한 현재 directory가 하위 프로젝트 안에 있으면 그 하위 프로젝트의 규칙 문서를 씁니다.
+
+하위 프로젝트에서 일해도 다음은 session 프로젝트의 규칙을 그대로 씁니다.
+
+- Skill과 작성 agent를 요구할지 정하는 일. Skill과 작성 agent를 요구하는 규칙은 Claude가 이 session에서 일하는 방식에 관한 규칙이기 때문입니다.
+- Stop hook의 답변 검사
+- PreToolUse hook이 검사하는 commit 메시지와 `gh`로 PR이나 issue에 올리는 글
+- `AskUserQuestion` 같은 도구에 넘기는 글
+- 검토 hook의 설정(검토 model, 글자 수 기준)
+- 검사기 CLI의 `--all`이 들어가지 않을 directory 이름(`sweep-skip-dirs`)
+
+Hook은 파일 경로로만 하위 프로젝트를 찾습니다.
+그래서 hook은 답변, commit 메시지, PR과 issue에 올리는 글, 도구에 넘기는 글이 어느 하위 프로젝트에서 쓴 글인지 가리지 않습니다.
+
+`KOREAN_STYLE_RULES` 환경 변수가 있으면 하위 프로젝트의 규칙 문서를 찾지 않고 모든 검사에 그 환경 변수에 적힌 문서를 씁니다.
+
+하위 프로젝트의 규칙 문서도 session 프로젝트의 hook이 실행하는 검사기로 읽습니다.
+Claude Code hook은 하위 프로젝트에 따로 설치한 검사기와 hook script를 쓰지 않습니다.
+그래서 하위 프로젝트의 규칙 문서도 session 프로젝트에 설치한 검사기 버전이 읽는 방식대로 적용됩니다.
+검사기는 그 버전이 모르는 키를 읽지 않고 건너뜁니다.
+
+다만 Git의 `commit-msg` hook은 commit하는 worktree에 설치한 검사기를 그 worktree의 규칙 문서로 실행합니다.
+그래서 검사기를 따로 설치한 Git worktree에서는 commit 메시지를 그 worktree의 규칙으로 한 번 더 검사합니다.
+검사기를 설치하지 않은 worktree에서는 Git의 `commit-msg` hook이 commit 메시지를 검사하지 않습니다.
 
 ## 재설치할 때 직접 고친 규칙을 그대로 두는 방식
 
