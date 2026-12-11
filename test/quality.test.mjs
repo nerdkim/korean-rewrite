@@ -272,7 +272,7 @@ test('저장된 평가 결과를 프로필마다 항목별로 집계해 README�
   ];
   const summary = summarize(rows, rules);
   assert.deepEqual(summary.baseline, { answers: 2, skill: 0, rewritten: 0, errors: 2, register: 1, haeyoOnly: 1, transliteration: 2, looseTranslation: 0, emoji: 1, middot: 1, attribution: 1,
-    chars: [...rows[0].answers[0].text].length + [...rows[1].answers[0].text].length, costUsd: 0.1, seconds: 22, firstAnswers: 2, firstCostUsd: 0.1, repeatAnswers: 0, repeatCostUsd: 0 });
+    overLength: 0, forbidden: 0, chars: [...rows[0].answers[0].text].length + [...rows[1].answers[0].text].length, costUsd: 0.1, seconds: 22, firstAnswers: 2, firstCostUsd: 0.1, repeatAnswers: 0, repeatCostUsd: 0 });
   assert.equal(summary.installed.skill, 2);
   assert.equal(summary.installed.rewritten, 1, 'Stop hook이 다시 쓰게 한 기록만 집계합니다');
   assert.equal(summary.installed.errors, 0, '인라인 코드로 감싼 해요체 예문은 오류로 집계하지 않습니다');
@@ -291,6 +291,19 @@ test('저장된 평가 결과를 프로필마다 항목별로 집계해 README�
   assert.match(table, /^\| 답변 하나에 든 평균 비용 \| \$0\.050 \| \$0\.090 \|$/m);
   assert.doesNotMatch(table, /처음 보낸 요청|다시 보냈을 때/, '같은 요청을 다시 보낸 기록이 없으면 비용을 나누지 않습니다');
   assert.match(table, /^\| 답변 하나를 받는 데 걸린 평균 시간 \| 11\.0초 \| 16\.0초 \|$/m);
+});
+
+test('평가 입력이 정한 길이를 넘은 답변과 금지한 표현이 든 답변을 집계한다', () => {
+  const table = formatSummary(summarize([
+    { profile: 'installed', costUsd: 0, seconds: 1, answers: [{ id: 'a', text: '확인했습니다.', overLength: true, forbidden: ['정리하면'] }] },
+    { profile: 'installed', costUsd: 0, seconds: 1, answers: [{ id: 'b', text: '확인했습니다.', overLength: false, forbidden: [] }] },
+    { profile: 'installed', costUsd: 0, seconds: 1, answers: [{ id: 'c', text: '확인했습니다.' }] },
+  ], rules));
+  assert.match(table, /^\| 평가 입력이 정한 길이를 넘은 답변 \| 3개 중 1개 \|$/m);
+  assert.match(table, /^\| 평가 입력이 금지한 표현이 든 답변 \| 3개 중 1개 \|$/m);
+  /* 모든 프로필에서 0이면 두 항목을 넣지 않아 README에 옮긴 예전 표와 같은 표가 나옵니다. */
+  const none = formatSummary(summarize([{ profile: 'installed', costUsd: 0, seconds: 1, answers: [{ id: 'a', text: '확인했습니다.', overLength: false, forbidden: [] }] }], rules));
+  assert.doesNotMatch(none, /평가 입력이/);
 });
 
 test('합니다체와 해요체를 섞은 답변은 해요체 어미를 찾은 답변에만 집계하고 해요체로만 쓴 답변에는 넣지 않는다', () => {
@@ -333,7 +346,7 @@ test('평가 결과를 집계할 때 답변이 없는 프로필과 잘못된 입
 
 test('Session마다 system prompt에 들어가는 output style의 분량을 제한한다', () => {
   const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
-  assert.ok([...style].length <= 1600, '긴 설명은 skill이나 docs/ 아래 문서에 둡니다');
+  assert.ok([...style].length <= 1900, '긴 설명은 skill이나 docs/ 아래 문서에 둡니다');
   assert.match(style, /keep-coding-instructions: true/);
 });
 

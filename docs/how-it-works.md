@@ -247,12 +247,13 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 
 ## 규칙 module
 
-`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열 개를 아래 표의 순서대로 실행합니다.
+`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열한 개를 아래 표의 순서대로 실행합니다.
 
 | Module | 보는 것 | 기본 등급 |
 | --- | --- | --- |
 | `chars.mjs` | 가운뎃점, 줄표, en dash, emoji, 한자, 일본어 가나, 전각 괄호 | 오류 |
 | `register.mjs` | 고른 말투와 다른 종결어미, 사람에게 내리는 명령, 금지 호칭, 질문이나 지적을 칭찬하는 표현, 영어로만 쓴 답변 | 오류(영어 답변은 경고) |
+| `habits.mjs` | 답변 끝에 습관처럼 붙인 인사, 답 앞에 붙인 머리말, 조건을 붙여 다음 작업을 해 주겠다는 제안 | 오류(답변에만 적용) |
 | `punctuation.mjs` | 쉼표 수, 쉼표 구간 길이, 접속부사와 연결어미 뒤 쉼표 | 경고 |
 | `structure.mjs` | 이중피동, 긴 문장, 수량 표현 뒤 복수 접미사, 명사형 종결 빈도, 지시 표현 빈도, `~적` 빈도, `~의` 빈도 | 이중피동은 오류, 나머지는 경고 |
 | `translationese.mjs` | 번역투 구절, 영어 동사를 직역한 동사, `왜`처럼 영어 낱말을 그대로 옮긴 제목과 항목 이름 | 경고 |
