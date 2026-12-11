@@ -15,6 +15,7 @@ import {
   agentTranscriptPath,
   currentTurn,
   hangulCount,
+  lastUserPrompt,
   loadedSkill,
   needsSkill,
   needsWriter,
@@ -112,6 +113,15 @@ test('background agent가 끝났다는 알림은 이번 요청의 시작으로 �
   assert.ok(!needsSkill(context(path)));
   const human = transcript([prompt('README를 고쳐 주십시오'), ...SKILL_CALL, ...WRITER_CALL, { ...notice, origin: { kind: 'human' } }]);
   assert.ok(needsWriter(context(human, { text: LONG_KOREAN })), '사용자가 보낸 메시지는 새 요청의 시작입니다');
+});
+
+test('대화를 압축한 요약은 이번 요청의 시작으로 보지 않는다', () => {
+  /* Claude Code는 대화를 압축하면 요약을 `isCompactSummary`가 `true`인 사용자 메시지로 기록합니다. 이 요약을 요청의 시작으로 보면 압축하기 전에 작성 agent를 부른 기록이 이전 요청에 남고, 검토 hook은 요약을 사용자가 쓴 글로 읽습니다. 이 기록 형식은 Claude Code 2.1.334에서 확인했습니다. */
+  const summary = { type: 'user', isCompactSummary: true, isVisibleInTranscriptOnly: true, message: { content: 'This session is being continued from a previous conversation.' } };
+  const path = transcript([prompt('README를 고쳐 주십시오'), ...SKILL_CALL, ...WRITER_CALL, COMPACTED, summary, restored('korean-rewrite')]);
+  assert.ok(!needsWriter(context(path, { text: LONG_KOREAN })));
+  assert.ok(!needsSkill(context(path)));
+  assert.equal(lastUserPrompt(path), 'README를 고쳐 주십시오');
 });
 
 test('이름이 같은 skill을 부른 경우만 인정한다', () => {
