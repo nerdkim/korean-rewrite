@@ -236,6 +236,15 @@ test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 �
   assert.deepEqual(found.map((v) => [v.rule, v.line]), [['banned-char', 4]]);
 });
 
+test('회귀: 바뀐 줄이 인라인 코드와 소문자 영어 낱말로 시작해도 그 낱말을 첫머리로 보지 않는다', () => {
+  /* 편집 뒤 파일에 오류가 하나라도 있으면 hook은 바뀐 줄만 다시 검사합니다. 이때 인라인 코드를 미리 공백으로 바꿔 그 뒤의 낱말을 첫머리로 보고 막았습니다. 파일 전체를 검사하면 통과하는 글입니다. */
+  const before = 'release를 준비합니다.\n\n- 첫 항목입니다.\n';
+  assert.deepEqual(newErrors(before, `${before}- \`korean-rewrite\` skill의 참고 파일은 세 개입니다.\n`, RULES, 'doc', 'docs/a.md'), []);
+  /* 바뀐 줄의 첫머리에 소문자로 쓴 영어 낱말은 지금처럼 막습니다. */
+  const found = newErrors(before, `${before}- commit하기 전에 test를 실행합니다.\n`, RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['lowercase-start', 4]]);
+});
+
 /* 이번 편집으로 새로 생긴 오류가 없으면 파일 쓰기를 막지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
 
 test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 막지 않고 Claude에게 알린다', () => {
