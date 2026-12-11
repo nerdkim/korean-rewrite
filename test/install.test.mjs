@@ -22,6 +22,9 @@ const SKILL_REL = join('.claude', 'skills', 'korean-style', 'SKILL.md');
 /* Output style을 설치할 경로입니다. */
 const STYLE_REL = join('.claude', 'output-styles', 'korean-style.md');
 
+/* 설치 script가 korean-rewrite skill의 SKILL.md와 함께 설치하는 참고 파일 이름입니다. */
+const REFERENCE_FILES = readdirSync(join(ROOT, 'skill', 'korean-rewrite', 'references')).sort();
+
 /* 설치할 프로젝트로 쓸 빈 directory입니다. */
 const temporary = [];
 const scratch = () => {
@@ -119,6 +122,40 @@ test('korean-rewrite skill도 함께 놓인다', () => {
   assert.ok(existsSync(path), 'korean-rewrite skill이 놓여야 합니다');
   const body = readFileSync(path, 'utf-8');
   assert.match(body, /^---\nname: korean-rewrite/, 'skill은 frontmatter로 시작해야 읽힙니다');
+  assert.ok(REFERENCE_FILES.length > 0);
+  for (const name of REFERENCE_FILES) {
+    assert.equal(readFileSync(join(target, '.claude', 'skills', 'korean-rewrite', 'references', name), 'utf-8'),
+      readFileSync(join(ROOT, 'skill', 'korean-rewrite', 'references', name), 'utf-8'), `참고 파일이 원본과 다릅니다: ${name}`);
+  }
+});
+
+test('다시 설치하면 참고 파일을 원본과 같게 되돌리고 원본에 없는 참고 파일은 지운다', () => {
+  const target = scratch();
+  assert.equal(install(target).status, 0);
+  const dir = join(target, '.claude', 'skills', 'korean-rewrite', 'references');
+  writeFileSync(join(dir, REFERENCE_FILES[0]), '고친 내용');
+  writeFileSync(join(dir, 'removed.md'), '이전 판의 참고 파일');
+  assert.equal(install(target).status, 0);
+  assert.equal(readFileSync(join(dir, REFERENCE_FILES[0]), 'utf-8'),
+    readFileSync(join(ROOT, 'skill', 'korean-rewrite', 'references', REFERENCE_FILES[0]), 'utf-8'));
+  assert.ok(!existsSync(join(dir, 'removed.md')));
+});
+
+test('처음 설치할 때 같은 이름의 참고 파일 directory가 있으면 덮어쓰지 않는다', () => {
+  const target = scratch();
+  const dir = join(target, '.claude', 'skills', 'korean-rewrite', 'references');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'mine.md'), '직접 만든 파일');
+  assert.equal(install(target).status, 2);
+  assert.equal(readFileSync(join(dir, 'mine.md'), 'utf-8'), '직접 만든 파일');
+  assert.ok(!existsSync(join(target, INSTALLED_DIR)));
+});
+
+test('이 repository의 `.claude/skills/korean-rewrite/` 아래 SKILL.md와 참고 파일은 원본을 가리킨다', () => {
+  /* 이 repository에서 Claude Code를 쓸 때도 SKILL.md가 안내하는 참고 파일을 읽을 수 있어야 합니다. */
+  for (const rel of ['SKILL.md', ...REFERENCE_FILES.map(name => join('references', name))]) {
+    assert.equal(realpathSync(join(ROOT, '.claude', 'skills', 'korean-rewrite', rel)), realpathSync(join(ROOT, 'skill', 'korean-rewrite', rel)), rel);
+  }
 });
 
 test('두 skill이 모두 gitignore에 든다', () => {
@@ -133,9 +170,11 @@ test('두 skill이 모두 gitignore에 든다', () => {
 test('korean-rewrite skill이 이 repository의 규칙 검사를 통과한다', () => {
   /* 자기 규칙을 어기는 skill은 사용자가 곧바로 꺼 버립니다. */
   const rules = loadRules(rulesDocPath(ROOT));
-  const body = readFileSync(join(ROOT, 'skill', 'korean-rewrite', 'SKILL.md'), 'utf-8');
-  const violations = checkText(body, rules, 'doc');
-  assert.equal(violations.length, 0, `위반이 있습니다: ${JSON.stringify(violations.slice(0, 3))}`);
+  for (const rel of ['SKILL.md', ...REFERENCE_FILES.map(name => join('references', name))]) {
+    const body = readFileSync(join(ROOT, 'skill', 'korean-rewrite', rel), 'utf-8');
+    const violations = checkText(body, rules, 'doc');
+    assert.equal(violations.length, 0, `${rel}에 위반이 있습니다: ${JSON.stringify(violations.slice(0, 3))}`);
+  }
 });
 
 /* commit-msg hook test입니다. 전에는 설치 script가 명령을 화면에 출력하기만 했습니다. */
@@ -1111,6 +1150,7 @@ test('git repository에 설치하면 worktree에 복사할 설치 파일을 .wor
     `${INSTALLED_DIR}/scripts/hooks/stop.mjs`,
     `${INSTALLED_DIR}/scripts/hooks/review.mjs`,
     '.claude/skills/korean-rewrite/SKILL.md',
+    ...REFERENCE_FILES.map(name => `.claude/skills/korean-rewrite/references/${name}`),
     '.claude/skills/korean-style/SKILL.md',
     '.claude/output-styles/korean-style.md',
   ]) assert.ok(copied.includes(path), `worktree에 복사되지 않는 파일입니다: ${path}`);
