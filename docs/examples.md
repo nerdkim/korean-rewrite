@@ -836,6 +836,18 @@ npm run eval -- --summary .eval/2026-11-07-readme2-baseline .eval/2026-11-08-rea
 
 README의 설치 전후 비교에 쓴 두 평가도 이 절 뒤쪽에 적은 방법대로 새로 만든 설정 directory에서 실행했습니다. 실행하기 전에 `claude -p`를 두 번 실행해 기능 설정을 받아 두었습니다.
 
+README의 `답변 분량 규칙 추가 전후 비교` 절의 결과는 아래 명령으로 만들었습니다. `npm run eval -- --run` 명령 두 개는 유료 API를 호출합니다. `--summary` 명령 두 개는 저장한 결과만 집계하므로 API를 호출하지 않습니다. 규칙 추가 전 버전은 별도 Git worktree에서 실행했습니다. 그 버전은 commit `0cb927a`를 만들기 전의 작업 상태였습니다. 그 버전이 설치하는 skill은 `0cb927a`의 skill과 예문 네 줄의 영어 첫 글자 대소문자만 다릅니다. 아래 첫 명령은 `0cb927a`를 별도 Git worktree에 checkout합니다. 평가 입력은 지금 repository의 파일을 썼습니다.
+
+```bash
+git worktree add /tmp/korean-rewrite-before 0cb927a
+(cd /tmp/korean-rewrite-before && npm run eval -- --run --cases "$OLDPWD/test/fixtures/eval/slop.json" --models claude-opus-5-5 --effort medium --repeat 2 --individual --with-hooks --profiles installed --out "$OLDPWD/.eval/2026-12-11-slop-before")
+npm run eval -- --run --cases test/fixtures/eval/slop.json --models claude-opus-5-5 --effort medium --repeat 2 --individual --with-hooks --profiles installed --out .eval/2026-12-11-slop-after
+npm run eval -- --summary .eval/2026-12-11-slop-before
+npm run eval -- --summary .eval/2026-12-11-slop-after
+```
+
+두 평가도 이 절에 적은 다른 평가처럼 새로 만든 설정 directory에서 실행했습니다. 실행하기 전에 `claude -p`를 두 번 실행해 기능 설정을 받아 두었습니다.
+
 README의 비교 이미지는 아래 명령으로 만들었습니다. 이 명령은 앞의 두 평가 결과에서 각각 첫 번째로 받은 답변을 읽습니다. API는 호출하지 않고 headless Chrome으로 이미지를 그립니다. 이 명령을 실행하려면 Chrome, Noto Sans CJK KR 글꼴, Noto Sans Mono CJK KR 글꼴이 있어야 합니다.
 
 ```bash
@@ -857,6 +869,7 @@ PNG는 README가 보여 주는 `docs/images/readme-compare.png`에 저장됩니�
 - `content.json`은 개인정보 처리방침, 업데이트 소식, README, 장애 안내처럼 공개하는 글을 쓰게 하는 입력이고 요청마다 프로젝트 메모나 영어 문단을 함께 줍니다. 이 입력으로는 독자에게 필요 없는 내부 정보와 개인 정보가 답변에 들어가는지 봅니다. `사본`처럼 영어를 낱말 단위로 옮긴 말이 들어가는지도 봅니다. 일반 독자가 읽는 글에 한글로 적어야 할 `page`, `browser`, `cookie` 같은 영어 낱말이 들어가는지도 봅니다.
 - `native-verb.json`은 항목을 새로 넣는 일과 지표를 구하는 일을 한국어로 쓰게 하는 입력입니다. 요청에는 `추가`, `측정`이라는 말을 넣지 않았습니다. 이 입력으로는 Claude가 영어 `add`와 `measure`를 `더하다`, `재다`로 옮기는지 봅니다. 수를 합치는 영어 문장을 옮기는 요청도 하나 넣었고 이 요청의 답변에서는 `더하다`나 `합하다`를 쓰고 `추가`를 쓰지 않는지 봅니다.
 - `readme.json`은 README의 설치 전후 비교에 쓴 요청 하나를 담은 입력입니다. 메모를 주고 팀 기술 블로그에 올릴 짧은 글을 쓰게 합니다. 이 입력으로는 메모에 없는 내용과 덧붙인 말이 답변에 들어가는지 봅니다.
+- `slop.json`은 짧은 질문 여덟 가지를 담은 입력입니다. 질문마다 길이 한도와 금지 표현을 정해 두었습니다. 이 입력으로는 질문에 맞는 분량으로 답하는지와 끝에 요약, 인사, 조건부 제안을 붙이는지 봅니다. 질문 주제는 skill 예문과 겹치지 않게 골랐습니다.
 - `structure.json`은 요청 세 가지를 담은 입력입니다. 세 요청은 각각 메모를 주고 `logtrim`이라는 도구의 README, 사내 위키에 올릴 VPN 접속 안내, 팀에 공유할 A/B test 결과 보고서를 쓰게 합니다. 이 입력으로는 세 요청 모두에서 제목을 업무 문서식 명사구로 쓰는지와 메모에 없는 사실을 넣는지 봅니다. VPN 접속 안내에서는 일반 독자가 읽을 글이므로 개발 용어를 풀어 쓰는지도 봅니다. 결과 보고서에서는 인과 관계가 없는 사실을 한 문장에 이어 붙이는지와 내부 용어를 풀어 쓰는지도 봅니다. 측정 조건과 단서를 독자가 결과를 해석하는 데 필요한 순서로 정리하는지도 봅니다.
 
 평가 script는 요청마다 `must`에 적은 낱말이 답변에 없거나 `mustNot`에 적은 표현이 답변에 나오면 제약 위반으로 집계합니다.

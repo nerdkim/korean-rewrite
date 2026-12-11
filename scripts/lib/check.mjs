@@ -15,6 +15,7 @@ import { connectiveViolations } from './rules/connectives.mjs';
 import { densityViolations } from './rules/density.mjs';
 import { attributionViolations } from './rules/attribution.mjs';
 import { notationViolations } from './rules/notation.mjs';
+import { habitViolations } from './rules/habits.mjs';
 
 /* 문서가 일반 독자가 읽는 글이라고 밝히는 줄입니다. 코드 블록 밖에 이 줄이 있으면 파일 전체에 IT 용어 표 규칙을 적용하지 않습니다. */
 export const GENERAL_READER_MARK = /^[ \t]*<!--[ \t]*korean-style:[ \t]*general-reader[ \t]*-->[ \t]*$/mu;
@@ -60,6 +61,7 @@ export function checkText(input, rules, target = 'chat', options = {}) {
   const violations = [
     ...charViolations(text, rules),
     ...registerViolations(text, rules, target, inFence),
+    ...habitViolations(text, rules, target, { inFence, toolInput }),
     ...punctuationViolations(text, rules),
     ...structureViolations(text, rules),
     ...translationeseViolations(text, rules),

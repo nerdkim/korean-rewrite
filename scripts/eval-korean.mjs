@@ -48,7 +48,7 @@ export function summarize(rows, rules) {
       throw new Error(`answers 배열이 없거나 답변 글(text)이 빠진 행입니다: ${JSON.stringify(row?.profile ?? null)}`);
     }
     const t = (out[row.profile] ??= { answers: 0, skill: 0, rewritten: 0, errors: 0, register: 0, haeyoOnly: 0, transliteration: 0, looseTranslation: 0, emoji: 0, middot: 0, attribution: 0,
-      chars: 0, costUsd: 0, seconds: 0, firstAnswers: 0, firstCostUsd: 0, repeatAnswers: 0, repeatCostUsd: 0 });
+      overLength: 0, forbidden: 0, chars: 0, costUsd: 0, seconds: 0, firstAnswers: 0, firstCostUsd: 0, repeatAnswers: 0, repeatCostUsd: 0 });
     t.costUsd += row.costUsd ?? 0;
     t.seconds += row.seconds ?? 0;
     /* 같은 요청을 다시 보내면 API가 처음 요청 때 cache에 저장해 둔 입력을 다시 읽으므로 비용이 줄어듭니다. 따라서 다시 보낸 요청의 비용은 따로 집계합니다. `run`이 없는 행은 처음 보낸 요청으로 봅니다. */
@@ -76,6 +76,9 @@ export function summarize(rows, rules) {
       if (found.some((v) => v.rule === 'ai-attribution')) t.attribution += 1;
       if (CHAR_CLASSES.emoji.re.test(prose) || SHORTCODE_RE.test(prose)) t.emoji += 1;
       if (CHAR_CLASSES.middot.re.test(prose)) t.middot += 1;
+      /* 평가 script가 답변을 저장할 때 평가 입력의 `maxChars`와 `mustNot`으로 판단해 둔 값입니다. */
+      if (answer.overLength === true) t.overLength += 1;
+      if ((answer.forbidden ?? []).length > 0) t.forbidden += 1;
       t.chars += [...answer.text].length;
     }
   }
@@ -95,6 +98,8 @@ export function formatSummary(summary) {
   const ratio = (p, key, answers, digits, unit) => (summary[p][answers] === 0 ? '-' : withUnit((summary[p][key] / summary[p][answers]).toFixed(digits), unit));
   const average = (p, key, digits, unit) => ratio(p, key, 'answers', digits, unit);
   const count = (key) => profiles.map((p) => `${summary[p].answers}개 중 ${summary[p][key]}개`);
+  /* `whenAny`로 넣는 항목은 모든 프로필에서 0이면 표에 넣지 않습니다. 그래서 이 항목을 추가하기 전에 README에 옮긴 표도 같은 명령으로 다시 만들 수 있습니다. */
+  const whenAny = (key, label) => (profiles.some((p) => summary[p][key] > 0) ? [[label, count(key)]] : []);
   /* 같은 요청을 다시 보낸 결과가 있으면 비용을 두 줄로 나눕니다. 그러면 다시 보낸 요청이 cache를 쓰지 못해 비용이 줄지 않은 경우를 표에서 바로 알아볼 수 있습니다. */
   const cost = profiles.some((p) => summary[p].repeatAnswers > 0)
     ? [['처음 보낸 요청에서 답변 하나에 든 평균 비용', profiles.map((p) => ratio(p, 'firstCostUsd', 'firstAnswers', 3, '$'))],
@@ -111,6 +116,8 @@ export function formatSummary(summary) {
     ['Emoji가 들어간 답변', count('emoji')],
     ['가운뎃점이 들어간 답변', count('middot')],
     ['Claude Code 생성 표시가 들어간 답변', count('attribution')],
+    ...whenAny('overLength', '평가 입력이 정한 길이를 넘은 답변'),
+    ...whenAny('forbidden', '평가 입력이 금지한 표현이 든 답변'),
     ['답변 길이 합계', profiles.map((p) => `${summary[p].chars.toLocaleString('en-US')}자`)],
     ...cost,
     ['답변 하나를 받는 데 걸린 평균 시간', profiles.map((p) => average(p, 'seconds', 1, '초'))],
