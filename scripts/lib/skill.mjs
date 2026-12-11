@@ -1,5 +1,6 @@
 /* Claude가 한국어를 쓰기 전에 이 session에서 규칙 문서에 적힌 skill을 불렀는지 확인합니다. */
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /* Skill을 부르지 않아 hook이 막을 때 넣는 문구입니다. 같은 요청에서 막은 횟수를 집계할 때도 씁니다. */
@@ -13,9 +14,21 @@ export function hangulCount(text) {
   return typeof text === 'string' ? (text.match(/[가-힣]/gu) ?? []).length : 0;
 }
 
-/* 프로젝트에 이 skill이 설치되어 있는지 봅니다. */
+/*
+ * Skill과 agent를 찾을 Claude Code 설정 directory를 프로젝트의 `.claude/`, 사용자 설정 directory 순서로 돌려줍니다.
+ * 사용자 설정 directory는 `CLAUDE_CONFIG_DIR` 환경 변수에 적힌 경로이고 환경 변수가 없으면 home directory의 `.claude/`입니다. Claude Code도 이 두 곳에서 skill과 agent를 읽습니다.
+ * 이 도구를 프로젝트 밖에 설치하고 skill과 agent를 사용자 설정 directory에만 두어도 hook이 skill과 작성 agent를 요구하도록 사용자 설정 directory까지 돌려줍니다.
+ */
+export function installRoots(projectRoot) {
+  const configured = process.env.CLAUDE_CONFIG_DIR;
+  const user = typeof configured === 'string' && configured.length > 0 ? configured : join(homedir(), '.claude');
+  return [join(projectRoot, '.claude'), user];
+}
+
+/* 프로젝트나 사용자 설정 directory에 이 skill이 설치되어 있는지 봅니다. */
 export function skillInstalled(projectRoot, name) {
-  return typeof name === 'string' && name.length > 0 && existsSync(join(projectRoot, '.claude', 'skills', name, 'SKILL.md'));
+  return typeof name === 'string' && name.length > 0 &&
+    installRoots(projectRoot).some((root) => existsSync(join(root, 'skills', name, 'SKILL.md')));
 }
 
 /*
@@ -170,9 +183,10 @@ export const WRITER_MISSING = 'agent에게 글을 맡기지 않았습니다';
 /* Hook이 같은 요청에서 이만큼 막았는데도 Claude가 작성 agent에게 글을 맡기지 않으면 hook은 Agent 도구를 쓸 수 없는 환경으로 보고 더 막지 않습니다. */
 export const MAX_WRITER_DENIALS = 2;
 
-/* 프로젝트에 이 agent가 설치되어 있는지 봅니다. */
+/* 프로젝트나 사용자 설정 directory에 이 agent가 설치되어 있는지 봅니다. */
 export function agentInstalled(projectRoot, name) {
-  return typeof name === 'string' && name.length > 0 && existsSync(join(projectRoot, '.claude', 'agents', `${name}.md`));
+  return typeof name === 'string' && name.length > 0 &&
+    installRoots(projectRoot).some((root) => existsSync(join(root, 'agents', `${name}.md`)));
 }
 
 /*

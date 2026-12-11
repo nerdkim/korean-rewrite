@@ -51,11 +51,13 @@ Hook은 skill을 부르지 않았다는 이유로 막은 횟수와 작성 agent�
 
 Hook은 다음 경우에도 skill을 요구하지 않습니다.
 
-- `writing-skill`의 값이 비어 있거나 `.claude/skills/`에 그 skill이 없을 때
+- `writing-skill`의 값이 비어 있거나 프로젝트의 `.claude/skills/`와 사용자 설정 directory의 `skills/` 어디에도 그 skill이 없을 때
 - Transcript를 읽지 못할 때
 - 같은 요청에서 skill을 부르지 않았다는 이유로 이미 두 번 막았을 때
 - 도구가 `Task`나 `Agent`일 때
 - 프로젝트 밖의 파일이나 검사하지 않는 확장자의 파일에 쓸 때
+
+첫 번째 조건의 사용자 설정 directory는 `CLAUDE_CONFIG_DIR` 환경 변수에 적힌 경로이고, 이 환경 변수가 없으면 home directory의 `.claude/`입니다. Hook은 Claude Code처럼 이 directory의 `skills/`와 `agents/`도 확인합니다. 그래서 이 도구를 프로젝트 밖에 설치하고 skill과 agent를 사용자 설정 directory에만 두어도 hook은 skill과 작성 agent를 요구합니다.
 
 세 번째 조건은 Skill 도구를 쓸 수 없는 환경에서 Claude가 계속 막히지 않게 하려고 둔 것입니다.
 네 번째 조건은 subagent prompt를 영어로 써도 되기 때문에 둔 것입니다. 이때도 hook은 오류가 있는지는 검사합니다.
@@ -85,7 +87,7 @@ Stop hook은 `writer-agent-answer-min-hangul`을 기준으로 답변에 같은 �
 
 Background로 부른 agent가 끝나면 Claude Code는 그 알림을 `origin.kind`가 `task-notification`인 사용자 메시지로 기록합니다. Hook은 이 알림을 사용자가 보낸 메시지로 보지 않습니다. 그래서 알림을 받은 뒤에 쓰는 글도 agent를 부른 요청 안에서 쓴 글로 봅니다. 이 기록 형식은 Claude Code 2.1.310에서 확인했습니다.
 
-Hook은 subagent가 쓰는 글에는 이 agent를 요구하지 않습니다. 같은 요청에서 이 agent를 부르지 않았다는 이유로 두 번 막았으면 그 뒤로는 이 이유로 막지 않습니다. `writer-agent`의 값이 비어 있거나 `.claude/agents/`에 그 agent가 없을 때도 요구하지 않습니다.
+Hook은 subagent가 쓰는 글에는 이 agent를 요구하지 않습니다. 같은 요청에서 이 agent를 부르지 않았다는 이유로 두 번 막았으면 그 뒤로는 이 이유로 막지 않습니다. `writer-agent`의 값이 비어 있거나 프로젝트의 `.claude/agents/`와 사용자 설정 directory의 `agents/` 어디에도 그 agent가 없을 때도 요구하지 않습니다.
 
 ## 요청을 마친 뒤 검토 model이 다시 읽게 하는 방식
 
