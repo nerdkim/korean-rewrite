@@ -1,5 +1,7 @@
 /* 규칙을 읽어 옵니다. */
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { nestedProject } from './paths.mjs';
 
 /* 규칙 블록을 여는 줄에 쓰는 info string입니다. */
 export const RULE_FENCE = 'korean-style-rules';
@@ -434,6 +436,26 @@ export function loadRules(docPath) {
     return { ...withMinimum(freshRules()), source: null, reason: `${docPath}에 ${RULE_FENCE} 블록이 없습니다.` };
   }
   return { ...parseRuleBlock(block[1]), source: docPath, reason: null };
+}
+
+/*
+ * 파일 경로를 받아 그 파일에 적용할 규칙과 경로 pattern의 기준 directory를 돌려주는 함수를 만듭니다.
+ * `root` 아래에서 규칙 문서를 따로 둔 프로젝트의 파일이면 그 프로젝트의 규칙과 root directory를 돌려줍니다(`nestedProject`). 그 밖의 파일이면 `rules`와 `root`를 그대로 돌려줍니다.
+ * 같은 규칙 문서는 한 번만 읽습니다.
+ */
+export function projectRulesResolver(root, rules) {
+  const loaded = new Map();
+  return (path) => {
+    const nested = nestedProject(dirname(resolve(path)), root);
+    if (nested === null) return { root, rules };
+    if (!loaded.has(nested.doc)) loaded.set(nested.doc, loadRules(nested.doc));
+    return { root: nested.root, rules: loaded.get(nested.doc) };
+  };
+}
+
+/* 규칙 문서의 IT 용어 표 세 개(`banned-transliteration`, `ambiguous-transliteration`, `banned-translation`)에 낱말이 하나라도 있는지 봅니다. 세 표를 모두 비운 프로젝트는 IT 용어 표기를 검사하지 않습니다. */
+export function checksTermSpelling(rules) {
+  return rules.bannedTransliteration.size + rules.ambiguousTransliteration.size + rules.bannedTranslation.size > 0;
 }
 
 /* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식 규칙도 적용하지 않습니다. */
