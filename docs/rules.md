@@ -23,7 +23,7 @@ Claude Code는 session을 시작할 때 output style을 system prompt에 넣습�
 - UserPromptSubmit hook은 사용자가 prompt를 보낼 때마다 Claude에게 안내합니다. 이 session에서 skill을 이미 불렀으면 다시 부르지 말고 skill에 적힌 절차를 따르라고 하고, 아직 부르지 않았으면 먼저 부르라고 합니다.
 - Subagent가 파일을 쓸 때는 hook이 그 subagent의 transcript에서 skill을 불렀는지 봅니다.
 - Hook은 같은 요청에서 skill을 부르지 않았다는 이유로 두 번 막았는데도 Claude가 skill을 부르지 않으면 Skill 도구를 쓸 수 없는 환경이라고 봅니다. 그 뒤로는 이 이유로 막지 않습니다.
-- `writing-skill:`처럼 값을 비우거나 그 skill이 `.claude/skills/`에 없으면 hook은 skill을 요구하지 않습니다. 직접 고친 예전 규칙처럼 `writing-skill`과 `writing-skill-min-hangul` 키가 아예 없으면 기본값인 `korean-rewrite`와 20을 씁니다.
+- `writing-skill:`처럼 값을 비우거나 그 skill이 프로젝트의 `.claude/skills/`와 사용자 설정 directory(기본값 `~/.claude/`)의 `skills/` 어디에도 없으면 hook은 skill을 요구하지 않습니다. 직접 고친 예전 규칙처럼 `writing-skill`과 `writing-skill-min-hangul` 키가 아예 없으면 기본값인 `korean-rewrite`와 20을 씁니다.
 - 같은 요청에서 Claude가 작성 agent에게 글을 맡겼으면 hook은 skill을 따로 요구하지 않습니다. 작성 agent의 frontmatter에 이 skill을 미리 불러오도록 적어 두었기 때문입니다.
 
 ## 한글이 많은 글을 맡기는 agent
@@ -35,7 +35,7 @@ Claude Code는 session을 시작할 때 output style을 system prompt에 넣습�
 - Hook은 이 agent를 불렀는지만 확인하고 돌려받은 글을 그대로 썼는지는 확인하지 않습니다. Agent를 찾지 못한 경우처럼 결과가 오류로 끝난 호출은 부른 것으로 보지 않습니다.
 - Subagent가 쓰는 글에는 이 agent를 요구하지 않습니다.
 - Hook은 같은 요청에서 이 agent를 부르지 않았다는 이유로 두 번 막았는데도 Claude가 이 agent를 부르지 않으면 그 뒤로는 이 이유로 막지 않습니다.
-- `writer-agent:`처럼 값을 비우거나 그 agent가 `.claude/agents/`에 없으면 hook은 이 agent를 요구하지 않습니다. 직접 고친 예전 규칙처럼 키가 아예 없으면 기본값인 `korean-writer`, 200, 0을 씁니다.
+- `writer-agent:`처럼 값을 비우거나 그 agent가 프로젝트의 `.claude/agents/`와 사용자 설정 directory의 `agents/` 어디에도 없으면 hook은 이 agent를 요구하지 않습니다. 직접 고친 예전 규칙처럼 키가 아예 없으면 기본값인 `korean-writer`, 200, 0을 씁니다.
 
 ## 요청을 마친 뒤 다시 읽는 검토 model
 

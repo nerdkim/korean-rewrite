@@ -12,13 +12,16 @@ import {
   MAX_WRITER_DENIALS,
   SKILL_MISSING,
   WRITER_MISSING,
+  agentInstalled,
   agentTranscriptPath,
   currentTurn,
   hangulCount,
+  installRoots,
   lastUserPrompt,
   loadedSkill,
   needsSkill,
   needsWriter,
+  skillInstalled,
   skillRequest,
   usedSkill,
   writerRequest,
@@ -29,6 +32,26 @@ import { skillReminder } from '../scripts/hooks/userprompt.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RULES = loadRules(join(ROOT, 'docs', 'rules.md'));
 const scratch = () => mkdtempSync(join(tmpdir(), 'korean-style-skill-'));
+
+/* 빈 directory를 `CLAUDE_CONFIG_DIR`로 정해 사용자 설정 directory로 씁니다. 그래서 원래 사용자 설정 directory에 이 도구의 skill이나 agent를 설치한 컴퓨터에서도 test 결과가 설치하지 않은 컴퓨터와 같습니다. 이 test 파일이 실행하는 hook도 이 환경 변수를 물려받습니다. */
+process.env.CLAUDE_CONFIG_DIR = scratch();
+
+/* 환경 변수를 잠시 바꿔 `fn`을 실행한 뒤 되돌립니다. 값이 `undefined`인 환경 변수는 지웁니다. */
+function withEnv(values, fn) {
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const assign = (entries) => {
+    for (const [key, value] of Object.entries(entries)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+  assign(values);
+  try {
+    return fn();
+  } finally {
+    assign(saved);
+  }
+}
 
 /* 한글이 기준(20자)보다 많고 검사기가 찾을 오류도 없는 문장입니다. */
 const KOREAN = '설치 script를 다시 실행한 뒤 Claude Code를 다시 시작하면 새 설정이 적용됩니다.';
@@ -163,6 +186,42 @@ test('skill이 설치되지 않았거나 규칙에서 꺼져 있거나 transcrip
   assert.ok(!needsSkill(context(path, { projectRoot: scratch() })), 'skill 파일이 없는 프로젝트입니다');
   assert.ok(!needsSkill(context(path, { rules: { ...RULES, writingSkill: '' } })));
   assert.ok(!needsSkill(context(join(scratch(), '없음.jsonl'))));
+});
+
+test('Skill과 작성 agent가 사용자 설정 directory에만 있어도 설치된 것으로 본다', () => {
+  /* 이 도구를 프로젝트 밖에 설치하고 skill과 agent를 사용자 설정 directory에만 두면 프로젝트의 `.claude/`에는 두 파일이 없습니다. */
+  const project = scratch();
+  const config = scratch();
+  mkdirSync(join(config, 'skills', 'korean-rewrite'), { recursive: true });
+  writeFileSync(join(config, 'skills', 'korean-rewrite', 'SKILL.md'), '# 한국어 작성 규칙\n', 'utf-8');
+  mkdirSync(join(config, 'agents'), { recursive: true });
+  writeFileSync(join(config, 'agents', 'korean-writer.md'), '---\nname: korean-writer\n---\n', 'utf-8');
+  assert.ok(!skillInstalled(project, 'korean-rewrite'), '사용자 설정 directory가 비어 있으면 설치되지 않은 것으로 봅니다');
+  assert.ok(!agentInstalled(project, 'korean-writer'));
+  withEnv({ CLAUDE_CONFIG_DIR: config }, () => {
+    assert.ok(skillInstalled(project, 'korean-rewrite'));
+    assert.ok(agentInstalled(project, 'korean-writer'));
+    assert.ok(!skillInstalled(project, 'korean-style'), '두 곳 어디에도 없는 skill입니다');
+    const path = transcript([prompt('README를 고쳐 주십시오')]);
+    assert.ok(needsSkill(context(path, { projectRoot: project })));
+    assert.ok(needsWriter(context(path, { projectRoot: project, text: LONG_KOREAN })));
+    /* UserPromptSubmit hook도 사용자 설정 directory의 skill과 agent를 보고 안내합니다. */
+    const out = runHook('userprompt.mjs', { prompt: '설치 안내를 써 주십시오' }, { CLAUDE_PROJECT_DIR: project, KOREAN_STYLE_RULES: join(ROOT, 'docs', 'rules.md') });
+    assert.match(out.hookSpecificOutput.additionalContext, /먼저 Skill 도구로 korean-rewrite skill/);
+    assert.match(out.hookSpecificOutput.additionalContext, /korean-writer에게/);
+  });
+});
+
+test('`CLAUDE_CONFIG_DIR`가 없으면 home directory의 `.claude/`를 사용자 설정 directory로 본다', () => {
+  const project = scratch();
+  const home = scratch();
+  mkdirSync(join(home, '.claude', 'skills', 'korean-rewrite'), { recursive: true });
+  writeFileSync(join(home, '.claude', 'skills', 'korean-rewrite', 'SKILL.md'), '# 한국어 작성 규칙\n', 'utf-8');
+  withEnv({ CLAUDE_CONFIG_DIR: undefined, HOME: home }, () => {
+    assert.deepEqual(installRoots(project), [join(project, '.claude'), join(home, '.claude')]);
+    assert.ok(skillInstalled(project, 'korean-rewrite'));
+    assert.ok(!agentInstalled(project, 'korean-writer'));
+  });
 });
 
 test('같은 요청에서 정해 둔 횟수만큼 막았으면 더 막지 않는다', () => {
