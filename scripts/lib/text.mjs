@@ -48,13 +48,16 @@ function fenceLines(lines) {
   });
 }
 
-/* 코드 블록과 인라인 코드를 공백으로 바꿉니다. */
-export function stripCode(text) {
+/* 코드 블록의 줄만 공백으로 바꾸고 인라인 코드는 그대로 둡니다. */
+export function stripCodeBlocks(text) {
   const lines = text.split('\n');
   const marks = fenceLines(lines);
-  return lines
-    .map((line, i) => (marks[i].kind === 'text' ? line : blank(line)))
-    .join('\n')
+  return lines.map((line, i) => (marks[i].kind === 'text' ? line : blank(line))).join('\n');
+}
+
+/* 코드 블록과 인라인 코드를 공백으로 바꿉니다. */
+export function stripCode(text) {
+  return stripCodeBlocks(text)
     /* 한 줄 안에서 백틱 세 개로 감싼 코드입니다. */
     .replace(/```[^\n]*?```/g, blank)
     .replace(/`[^`\n]*`/g, blank);

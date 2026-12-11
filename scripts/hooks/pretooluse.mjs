@@ -7,7 +7,7 @@ import { loadRules, projectRulesResolver } from '../lib/rules.mjs';
 import { GENERAL_READER_MARK, checkText, checkToolCall, formatToolViolations, formatViolations, blockingViolations, toolFieldTexts } from '../lib/check.mjs';
 import { koreanCommentsOf } from '../lib/comments.mjs';
 import { isGeneralReaderPath, targetForPath, toProjectRelative } from '../lib/targets.mjs';
-import { blankQuoteRegions, stripCode } from '../lib/text.mjs';
+import { blankQuoteRegions, stripCodeBlocks } from '../lib/text.mjs';
 import { needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
 
 const PROJECT_ROOT = projectRoot();
@@ -68,12 +68,15 @@ function currentText(filePath) {
   }
 }
 
-/* 검사할 산문만 남긴 글입니다. 소스 파일에서는 주석 밖을, 문서에서는 인용 구간을 공백으로 바꾸고 어느 쪽이든 코드 블록과 인라인 코드도 공백으로 바꿉니다. 줄을 지우지 않으므로 줄 수는 그대로입니다. */
+/*
+ * 검사할 산문만 남긴 글입니다. 소스 파일에서는 주석 밖을, 문서에서는 인용 구간을 공백으로 바꾸고 어느 쪽이든 코드 블록도 공백으로 바꿉니다. 줄을 지우지 않으므로 줄 수는 그대로입니다.
+ * 인라인 코드는 검사기(`checkText`)가 가리도록 남겨 둡니다. 미리 공백으로 바꾸면 검사기는 인라인 코드 바로 뒤의 낱말을 줄의 첫머리로 봅니다.
+ */
 function proseLinesOf(text, target, path, rules) {
   const normalized = text.normalize('NFC');
-  if (target === 'comment') return stripCode(koreanCommentsOf(normalized, path)).split('\n');
+  if (target === 'comment') return stripCodeBlocks(koreanCommentsOf(normalized, path)).split('\n');
   const prose = target === 'doc' ? blankQuoteRegions(normalized, rules.quoteMarker) : normalized;
-  return stripCode(prose).split('\n');
+  return stripCodeBlocks(prose).split('\n');
 }
 
 /* 편집 전과 후의 글에서 처음과 끝부터 같은 줄을 걷어 내고 남은 줄을 바뀐 줄로 봅니다. 들여쓰기나 줄 끝 공백만 다른 줄은 같은 줄로 봅니다. */
