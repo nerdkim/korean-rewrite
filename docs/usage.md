@@ -47,6 +47,7 @@ node /tmp/korean-rewrite/scripts/install.mjs --target "$PWD" --activate
 | `.korean-style/scripts/` | 검사기, hook, doctor | 제외 |
 | `.korean-style/docs/` | 기본 규칙 사본과 제약 문서 | 제외 |
 | `.claude/skills/korean-rewrite/SKILL.md` | 한국어 작성 skill | 제외 |
+| `.claude/skills/korean-rewrite/references/` | 한국어 작성 skill의 참고 파일 | 제외 |
 | `.claude/skills/korean-style/SKILL.md` | 검사 규칙 skill | 제외 |
 | `.claude/output-styles/korean-style.md` | Output style | 제외 |
 | `.claude/agents/korean-writer.md` | 한글이 많은 글을 쓰는 작성 agent | 제외 |

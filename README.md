@@ -488,7 +488,7 @@ flowchart LR
 - 작업 지침은 `CLAUDE.md`에 있습니다. `AGENTS.md`와 `GEMINI.md`는 이 파일을 가리키는 symlink입니다.
 - 이 repository를 Claude Code로 열면 `.claude/settings.json`에 등록한 hook이 `scripts/hooks/`의 script를 바로 실행하므로 고친 hook과 규칙을 그 자리에서 써 볼 수 있습니다.
 - 동작을 바꾸면 `test/`에 회귀 test를 추가하고, 검사기가 잡으면 안 되는 문장도 넣습니다.
-- 검사 규칙과 등급(오류나 경고)은 `docs/rules.md`에서 정하고 코드에 정책 값을 숨기지 않습니다. 작성 규칙은 `skill/korean-rewrite/SKILL.md`에, 근거와 출처는 `docs/writing.md`에 있습니다.
+- 검사 규칙과 등급(오류나 경고)은 `docs/rules.md`에서 정하고 코드에 정책 값을 숨기지 않습니다. 작성 규칙은 `skill/korean-rewrite/SKILL.md`와 `skill/korean-rewrite/references/`에, 근거와 출처는 `docs/writing.md`에 있습니다.
 - Commit하기 전에 `npm run gate`를 실행합니다. GitHub Actions는 push와 pull request마다 Node.js 20, 22, 24, 26에서 `npm run gate`를 실행합니다. `package.json`에 dependency가 있으면 이 workflow가 실패합니다.
 - 실제 model로 하는 평가는 유료 API를 쓰므로 일반 test에 넣지 않고 `npm run eval -- --run`으로 따로 실행합니다. 평가 결과는 `.eval/`에만 두고 Git에 넣지 않습니다.
 - README에서 두 답변을 비교하는 이미지는 `npm run compare`로 만듭니다. 이 명령에는 `--request`로 평가 입력 파일을, `--left`와 `--right`로 두 프로젝트의 `results.json` 경로를 넘깁니다. 비교 항목과 설명은 `docs/images/readme-compare.json`에 있습니다.

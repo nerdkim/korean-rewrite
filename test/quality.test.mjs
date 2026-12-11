@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadRules, parseRuleBlock } from '../scripts/lib/rules.mjs';
 import { checkText, blockingViolations } from '../scripts/lib/check.mjs';
@@ -9,6 +9,11 @@ import { answersOf, assessAnswer, formatSummary, summarize } from '../scripts/ev
 
 const rulesPath = fileURLToPath(new URL('../docs/rules.md', import.meta.url));
 const rules = loadRules(rulesPath);
+
+/* korean-rewrite skill의 파일을 읽는 함수, 참고 파일 이름 목록, SKILL.md와 참고 파일을 이어 붙인 본문을 돌려주는 함수입니다. */
+const skillFile = (rel) => readFileSync(new URL(`../skill/korean-rewrite/${rel}`, import.meta.url), 'utf8');
+const REFERENCE_FILES = readdirSync(new URL('../skill/korean-rewrite/references/', import.meta.url)).sort();
+const skillWithReferences = () => ['SKILL.md', ...REFERENCE_FILES.map((name) => `references/${name}`)].map(skillFile).join('\n');
 
 const natural = [
   '책을 가지고 있습니다.',
@@ -399,8 +404,8 @@ test('Skill에는 제목을 업무 문서식 명사구로 쓰라는 지시가 �
   assert.match(skill, /Markdown 제목은 업무 문서식 명사구로 씁니다/);
   assert.match(skill, /`## 빠르게 시작하기` → `## 설치 방법`/);
   assert.match(skill, /`## 다시 설치하기` → `## 재설치`/);
-  assert.doesNotMatch(skill, /`-하기`를 붙입니다/);
-  assert.doesNotMatch(skill, /→ `#{1,6} [^`]*(?:하기|바꾸기|쓰기|보기)`/, '고친 예로 `-기` 제목을 들지 않습니다');
+  assert.doesNotMatch(skillWithReferences(), /`-하기`를 붙입니다/);
+  assert.doesNotMatch(skillWithReferences(), /→ `#{1,6} [^`]*(?:하기|바꾸기|쓰기|보기)`/, '고친 예로 `-기` 제목을 들지 않습니다');
 });
 
 test('Skill에는 직접 이유가 아니거나 서로 관계없는 사실을 이어 붙이지 말고 측정 결과의 단서를 수치 바로 옆에 두라는 지시가 들어 있다', () => {
@@ -409,7 +414,17 @@ test('Skill에는 직접 이유가 아니거나 서로 관계없는 사실을 �
   assert.match(skill, /직접 이유가 아니거나 중간 단계를 뺀 사실을 `~으므로`로 이은 문장과 서로 관계없는 사실을 `~고`, `~며`로 이은 문장/);
   assert.match(skill, /같은 주제의 사실을 나란히 이은 문장은 고치지 않습니다/);
   assert.match(skill, /독자가 모르는 내부 용어를 설명 없이 쓴 문장/);
-  assert.match(skill, /- 측정 결과와 보고서:/);
+  assert.match(skillFile('references/genres.md'), /- 측정 결과와 보고서:/);
   assert.match(skill, /`~기 때문입니다`를 떼어 이유를 근거 문장 앞에 두고 `그래서`로 잇습니다/);
-  assert.doesNotMatch(skill, /이유를 앞 문장 안으로 옮깁니다/);
+  assert.doesNotMatch(skillWithReferences(), /이유를 앞 문장 안으로 옮깁니다/);
+});
+
+test('Skill의 참고 파일 절은 `references/` 아래 파일을 모두 가리키고 SKILL.md는 없는 참고 파일을 가리키지 않는다', () => {
+  /* 참고 파일은 skill을 불러도 context에 들어가지 않으므로 SKILL.md에서 언제 읽을지 알려야 합니다. */
+  const skill = skillFile('SKILL.md');
+  const section = skill.match(/^## 참고 파일\n([\s\S]*?)(?=^## )/m);
+  assert.ok(section, 'SKILL.md에 참고 파일 절이 없습니다');
+  const named = (text) => [...new Set([...text.matchAll(/`references\/([^`/]+)`/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(named(section[1]), REFERENCE_FILES);
+  for (const name of named(skill)) assert.ok(REFERENCE_FILES.includes(name), `없는 참고 파일을 가리킵니다: references/${name}`);
 });

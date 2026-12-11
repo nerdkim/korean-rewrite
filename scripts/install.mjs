@@ -32,6 +32,12 @@ const skillDirFor = (name) => join('.claude', 'skills', name);
 /* .gitignore와 경로 검사에 쓰는 POSIX 형식 skill 경로입니다. */
 const skillDirPosixFor = (name) => `.claude/skills/${name}`;
 
+/* SKILL.md와 함께 설치할 참고 파일 directory입니다. */
+const SKILL_REFERENCES = 'references';
+
+/* 참고 파일 directory가 있는 skill입니다. */
+const skillsWithReferences = () => SKILL_NAMES.filter((name) => existsSync(join(SOURCE_ROOT, 'skill', name, SKILL_REFERENCES)));
+
 /* Output style을 둘 directory입니다. */
 const OUTPUT_STYLE_DIR = join('.claude', 'output-styles');
 
@@ -386,7 +392,8 @@ function main() {
     `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`, ...AGENT_NAMES.map(agentPathPosixFor),
     ...(hasGit ? ['.gitignore', WORKTREE_INCLUDE] : [])]) assertWritablePath(root, rel);
   if (!before) {
-    for (const rel of [...SKILL_NAMES.map(name => `${skillDirPosixFor(name)}/SKILL.md`), `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`]) {
+    for (const rel of [...SKILL_NAMES.map(name => `${skillDirPosixFor(name)}/SKILL.md`),
+      ...skillsWithReferences().map(name => `${skillDirPosixFor(name)}/${SKILL_REFERENCES}`), `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`]) {
       if (existsSync(join(root, rel))) throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${rel}`);
     }
   }
@@ -427,6 +434,12 @@ function main() {
     const target = join(root, skillDirFor(name));
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, 'SKILL.md'), skillWithRegister(readFileSync(join(SOURCE_ROOT, 'skill', name, 'SKILL.md'), 'utf8'), fragment));
+  }
+  /* 다시 설치할 때 이전 버전의 참고 파일이 남지 않도록 directory를 지운 뒤 복사합니다. */
+  for (const name of skillsWithReferences()) {
+    const target = join(root, skillDirFor(name), SKILL_REFERENCES);
+    rmSync(target, { recursive: true, force: true });
+    cpSync(join(SOURCE_ROOT, 'skill', name, SKILL_REFERENCES), target, { recursive: true });
   }
   mkdirSync(join(root, OUTPUT_STYLE_DIR), { recursive: true });
   writeFileSync(join(root, OUTPUT_STYLE_DIR, `${OUTPUT_STYLE_NAME}.md`),

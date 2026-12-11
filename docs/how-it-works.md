@@ -67,7 +67,7 @@ Hook은 다음 경우에도 skill을 요구하지 않습니다.
 
 - 도구는 Read뿐입니다.
 - Model은 Sonnet이고 effort는 low입니다.
-- `skills`에 `korean-rewrite`를 적어 두어 시작할 때 이 skill 본문을 미리 불러오게 했습니다.
+- `skills`에 `korean-rewrite`를 적어 두어 시작할 때 이 skill 본문을 미리 불러오게 했습니다. 다만 Claude Code는 skill의 `references/` 아래 파일을 미리 불러오지 않습니다. 그래서 agent 파일 본문에는 skill 본문의 '참고 파일' 절이 읽으라고 한 파일을 읽어도 된다고 적었습니다.
 - `omitClaudeMd: true`를 적어 두어 CLAUDE.md를 불러오지 않게 했습니다.
 
 Claude Code는 subagent에게 기본 system prompt와 output style을 넣지 않습니다. 이 agent에는 agent 파일 본문과 frontmatter에 적은 skill만 들어가도록 설정했습니다. 작업 맥락 없이 메모와 skill만 보고 글을 쓰게 하려는 것입니다. Model이 Sonnet으로 실행되는 것은 실행 기록으로 확인했습니다. Skill과 CLAUDE.md 설정이 실제로 적용됐는지는 실행 기록으로 확인하지 못했습니다.
