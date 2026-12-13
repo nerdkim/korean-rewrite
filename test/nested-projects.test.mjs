@@ -25,7 +25,7 @@ const NESTED_RULES = DEFAULTS
   .map((line) => (line.startsWith('skip-globs:') ? `${line}\nskip-globs: notes/**` : line))
   .join('\n');
 
-/* IT 용어 표가 있는 규칙에서만 오류가 나는 글과 어느 규칙에서나 오류가 나는 글입니다. */
+/* IT 용어 표가 있는 규칙에서만 오류가 발생하는 글과 어느 규칙에서나 오류가 발생하는 글입니다. */
 const TERM_TEXT = '# 안내\n\n서버를 재시작했습니다.\n';
 const PASSIVE_TEXT = '# 안내\n\n결과가 보여집니다.\n';
 

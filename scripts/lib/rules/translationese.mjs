@@ -31,7 +31,7 @@ function alternation(left) {
 }
 
 /* 대신 쓸 말을 안내합니다. 마침표로 끝나는 문장이면 그 문장을 그대로 보여 줍니다. `또는`으로 나눈 말이 여럿이면 따로 인용하고 문맥에 맞는 말을 고르게 합니다. */
-function advise(right) {
+export function advise(right) {
   if (right.length === 0) return '';
   if (right.endsWith('.')) return ` ${right}`;
   const choices = right.split(/\s+또는\s+/u).filter((choice) => choice.trim().length > 0);

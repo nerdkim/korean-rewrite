@@ -47,7 +47,7 @@ if (invokedDirectly) {
   try {
     main();
   } catch {
-    /* 예외가 나면 통과시킵니다. */
+    /* 예외가 발생하면 통과시킵니다. */
     process.exit(0);
   }
 }

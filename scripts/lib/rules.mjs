@@ -58,6 +58,8 @@ const LIST_KEYS = {
   'heading-form-endings': 'headingFormEndings',
   /* 제목 끝에 있어도 잡지 않을 낱말입니다. `띄어쓰기`처럼 원래 명사인 낱말을 적습니다. 앞에 `_`를 붙인 낱말은 제목이 그 낱말 하나뿐일 때만 잡지 않습니다. */
   'heading-form-exempt': 'headingFormExempt',
+  /* 주어로 쓸 때 뒤에 `나다`, `생기다` 대신 `발생하다`를 쓸 낱말입니다. 검사기는 이 낱말이 주어일 때 뒤에 쓴 `나다`, `생기다`를 잡습니다. */
+  'native-verb-subjects': 'nativeVerbSubjects',
 };
 
 /* 찾을 표현과 대신 쓸 후보를 짝지은 매핑 키입니다. */
@@ -86,6 +88,8 @@ const MAP_KEYS = {
   'hanja-words': 'hanjaWords',
   /* 격식 있는 문어체에 쓰지 않는 구어 표현과 대신 쓸 말입니다. */
   'colloquial-words': 'colloquialWords',
+  /* 일상 한자어 동사로 쓸 자리에 쓴 고유어 동사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
+  'native-verbs': 'nativeVerbs',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
   'currency-symbols': 'currencySymbols',
 };
@@ -223,6 +227,7 @@ const FALLBACK = {
   /* 키가 없는 예전 규칙이나 읽지 못한 규칙에서는 제목 형식을 검사하지 않습니다. */
   headingFormEndings: [],
   headingFormExempt: [],
+  nativeVerbSubjects: [],
   bannedTransliteration: new Map(),
   ambiguousTransliteration: new Map(),
   bannedTranslation: new Map(),
@@ -237,6 +242,7 @@ const FALLBACK = {
   inclusiveTerms: new Map(),
   hanjaWords: new Map(),
   colloquialWords: new Map(),
+  nativeVerbs: new Map(),
   currencySymbols: new Map(),
   chatToolFields: new Map(),
   agentToolFields: new Map(),
@@ -323,6 +329,7 @@ function freshRules() {
     lowercaseStartExempt: null,
     headingFormEndings: [],
     headingFormExempt: [],
+    nativeVerbSubjects: [],
     bannedTransliteration: new Map(),
     ambiguousTransliteration: new Map(),
     bannedTranslation: new Map(),
@@ -337,6 +344,7 @@ function freshRules() {
     inclusiveTerms: new Map(),
     hanjaWords: new Map(),
     colloquialWords: new Map(),
+    nativeVerbs: new Map(),
     currencySymbols: new Map(),
     chatToolFields: new Map(),
     agentToolFields: new Map(),
@@ -486,6 +494,7 @@ export function fenceRules(rules) {
     bannedTranslation: new Map(),
     hanjaWords: new Map(),
     colloquialWords: new Map(),
+    nativeVerbs: new Map(),
     reasonEndings: [],
     resultAdverbs: [],
     conjunctiveAdverbs: [],

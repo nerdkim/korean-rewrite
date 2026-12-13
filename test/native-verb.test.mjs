@@ -1,0 +1,182 @@
+/* `견주다`와 사건 낱말 뒤의 `나다`, `생기다`를 잡는 `native-verb` 규칙의 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { loadRules, parseRuleBlock } from '../scripts/lib/rules.mjs';
+import { blockingViolations, checkText } from '../scripts/lib/check.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RULES = loadRules(join(ROOT, 'docs', 'rules.md'));
+
+const caught = (text, rules = RULES, target = 'doc') => checkText(text, rules, target).filter((v) => v.rule === 'native-verb');
+
+test('사건 낱말 바로 뒤에 쓴 `나다`, `생기다`의 활용형을 잡는다', () => {
+  for (const text of [
+    '비용이 나는 원인은 index가 없기 때문입니다.',
+    '장애가 나고 30분 뒤에 복구했습니다.',
+    '어제 사고가 났습니다.',
+    '이 오류가 나지 않습니다.',
+    '지연이 나면 알림을 보냅니다.',
+    '오류가 난 곳을 찾았습니다.',
+    '이 설정에서는 충돌이 납니다.',
+    '실패가 생기며 재시도가 이어집니다.',
+    '경고가 생깁니다.',
+    'Data 손실이 생겼습니다.',
+    '진행 중에 문제가 생기면 rollout을 멈춥니다.',
+    '오류(timeout)가 났습니다.',
+    '오류가 나다가 멈췄습니다.',
+    '같은 오류가 나곤 했습니다.',
+  ]) {
+    assert.equal(caught(text).length, 1, text);
+  }
+});
+
+test('사건 낱말과 동사 사이에 다른 말이 낀 문장도 잡는다', () => {
+  for (const text of [
+    '오류가 드물게 납니다.',
+    '오류는 다른 지역에서 나지 않았습니다.',
+    '이 요금은 적어도 지난달부터 계속 나고 있습니다.',
+    '비용은 AWS 쪽에서 생깁니다.',
+    '오류는 재시작해도 납니다.',
+    '오류는 설정 때문에 납니다.',
+  ]) {
+    assert.equal(caught(text).length, 1, text);
+  }
+});
+
+test('다른 주어의 절이 연결 어미나 `때문에`로 끝난 뒤에 나온 동사는 사건 낱말의 서술어로 보고 잡는다', () => {
+  for (const text of [
+    '비용은 조회 한 건이 커서 생깁니다.',
+    '늘어난 비용은 보고서 query가 호출될 때마다 orders table 전체를 읽어서 생긴 것입니다.',
+    '비용은 조회가 표 전체를 읽기 때문에 생긴 것입니다.',
+    '비용은 요청이 적어도 생깁니다.',
+  ]) {
+    assert.equal(caught(text).length, 1, text);
+  }
+});
+
+test('일어난다는 뜻이 아닌 `나다`, `나다`가 든 합성어, `비용이 들다`, `발생하다`는 잡지 않는다', () => {
+  for (const text of [
+    '두 결과는 차이가 납니다.',
+    '회의에서 결론이 났습니다.',
+    '시간이 나면 검토하겠습니다.',
+    '오류가 나타나면 알림을 보냅니다.',
+    '문제가 나오면 알려 주십시오.',
+    '실행하면 오류 메시지가 나옵니다.',
+    '이 작업에는 비용이 듭니다.',
+    '지연이 끝나면 다시 시작합니다.',
+    '문제가 드러나면 고칩니다.',
+    '장애가 일어나면 알립니다.',
+    '진행 중에 문제가 발생하면 rollout을 멈춥니다.',
+    '이 오류가 발생하지 않습니다.',
+  ]) {
+    assert.deepEqual(caught(text), [], text);
+  }
+});
+
+test('다른 주어의 서술어로 쓴 `나다`, `생기다`와 사건 낱말의 절이 끝난 뒤에 나온 `나다`는 잡지 않는다', () => {
+  for (const text of [
+    '오류가 있으면 시간이 나는 대로 고칩니다.',
+    '문제는 차이가 난다는 점입니다.',
+    '비용은 사용자가 생길 때마다 늘어납니다.',
+    '경고는 결론이 났습니다.',
+    '오류는 해결됐고 소리가 납니다.',
+    '문제는 server가 느려서 화가 납니다.',
+    '비용은 줄었지만, 시간이 나지 않습니다.',
+  ]) {
+    assert.deepEqual(caught(text), [], text);
+  }
+});
+
+test('관형사 `이`, 받침 있는 음절 뒤의 `가`, 받침 없는 음절 뒤의 `이`는 다른 주어로 보지 않는다', () => {
+  for (const text of ['오류가 이 경우에만 납니다.', '비용은 이 query에서 생깁니다.', '오류는 큰가 작은가에 따라 납니다.']) {
+    assert.equal(caught(text).length, 1, text);
+  }
+  assert.deepEqual(caught('문제는 가까이 있는 차이가 납니다.'), []);
+});
+
+test('사건 낱말 앞에 한글이 붙은 낱말과 `에서`, `보고서`처럼 `서`로 끝나는 말을 잘못 다루지 않는다', () => {
+  assert.deepEqual(caught('교통사고가 났습니다.'), []);
+  assert.equal(caught('이 요금은 보고서 조회 두 개가 호출할 때마다 표 전체를 읽어서 생깁니다.').length, 1);
+});
+
+test('따옴표 안, 인라인 코드, 코드 블록에 옮겨 적은 문장은 잡지 않는다', () => {
+  for (const text of ['사용자가 "오류가 났습니다"라고 적었습니다.', '`오류가 났습니다`를 고칩니다.', '아래 log를 봅니다.\n```\n오류가 났습니다\n```']) {
+    assert.deepEqual(caught(text), [], text);
+  }
+});
+
+test('`견주다`는 어디에서나 잡고 관용구 `어깨를 견주다`와 반려견 주인을 뜻하는 `견주`는 잡지 않는다', () => {
+  for (const text of ['두 결과를 견주어 보면 차이가 큽니다.', '기존 방식과 견줘 30% 빠릅니다.', '두 parser를 견주었습니다.', '처리 시간을 견줄 수 없습니다.', '두 값을 견주다 보면 차이가 큽니다.', '두 값을 견주다가 멈췄습니다.', '두 값을 견주게 됩니다.', '두 값을 견주곤 했습니다.']) {
+    assert.equal(caught(text).length, 1, text);
+  }
+  for (const text of ['두 회사는 이제 업계 1위와 어깨를 견줄 만합니다.', '견주는 산책할 때 목줄을 채워야 합니다.', '견주가 동의서를 냈습니다.', '두 parser를 비교했습니다.']) {
+    assert.deepEqual(caught(text), [], text);
+  }
+});
+
+test('같은 글의 서로 다른 자리는 모두 보고하고 찾은 구절을 큰따옴표로 감싸 보여 준다', () => {
+  const found = caught('오류가 났습니다. 다시 실행하자 장애가 생겼습니다.');
+  assert.equal(found.length, 2);
+  assert.match(found[0].detail, /"오류가 났습니다"/);
+  assert.match(found[1].detail, /"장애가 생겼습니다"/);
+  assert.match(found[0].detail, /`발생하다`로 고칩니다/);
+  assert.match(caught('두 parser를 견주었습니다.')[0].detail, /"견주었습니다".*`비교하다`로 고칩니다/);
+});
+
+test('기본 규칙에서 `native-verb`는 경고이고 `review-rules`에 들어 있다', () => {
+  assert.ok(RULES.advisoryRules.includes('native-verb'));
+  assert.ok(RULES.reviewRules.includes('native-verb'));
+  for (const target of ['doc', 'chat', 'commit']) {
+    const found = caught('오류가 났습니다.', RULES, target);
+    assert.equal(found.length, 1, target);
+    assert.equal(found[0].severity, 'warning', target);
+  }
+});
+
+test('`advisory-rules`에서 `native-verb`만 빼면 이 규칙만 오류가 되고 다른 경고 규칙은 경고로 남는다', () => {
+  const strict = { ...RULES, advisoryRules: RULES.advisoryRules.filter((rule) => rule !== 'native-verb') };
+  for (const target of ['doc', 'chat', 'commit']) {
+    const found = checkText('오류가 났습니다. 응답이 되게 빠릅니다.', strict, target);
+    assert.deepEqual(blockingViolations(found).map((v) => v.rule), ['native-verb'], target);
+    assert.ok(found.some((v) => v.rule === 'colloquial' && v.severity === 'warning'), target);
+  }
+});
+
+test('`advisory-rules`에서 `native-verb`를 뺀 규칙 문서로 검사기를 실행하면 `native-verb`에 걸리는 답변에서 실패한다', () => {
+  const doc = readFileSync(join(ROOT, 'docs', 'rules.md'), 'utf-8');
+  const strictDoc = doc.replace(/^(advisory-rules: .*), native-verb$/m, '$1');
+  assert.notEqual(strictDoc, doc);
+  const path = join(mkdtempSync(join(tmpdir(), 'korean-style-native-')), 'rules.md');
+  writeFileSync(path, strictDoc, 'utf-8');
+  const run = (rules, text) =>
+    spawnSync('node', [join(ROOT, 'scripts', 'check-korean.mjs'), '--stdin', '--target', 'chat'], {
+      input: text,
+      encoding: 'utf-8',
+      cwd: ROOT,
+      env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, KOREAN_STYLE_RULES: rules },
+    });
+  const failed = run(path, '비용이 나는 원인은 index가 없기 때문입니다.');
+  assert.equal(failed.status, 1, failed.stdout);
+  assert.match(failed.stdout, /\[native-verb\]/);
+  assert.equal(run(path, '비용이 발생한 원인은 index가 없기 때문입니다.').status, 0);
+  assert.equal(run(join(ROOT, 'docs', 'rules.md'), '비용이 나는 원인은 index가 없기 때문입니다.').status, 0);
+});
+
+test('사건 낱말은 `native-verb-subjects`로 정하고 값을 비우면 `@subject:`를 붙인 항목만 검사하지 않는다', () => {
+  const block = (subjects) => parseRuleBlock(`advisory-rules:\nnative-verb-subjects: ${subjects}\nnative-verbs: @subject:났-=발생하다, 견줘-=비교하다`);
+  assert.equal(caught('고장이 났습니다.', block('오류')).length, 0);
+  assert.equal(caught('고장이 났습니다.', block('오류, 고장')).length, 1);
+  assert.equal(caught('오류가 났습니다.', block('')).length, 0);
+  assert.equal(caught('기존 방식과 견줘 빠릅니다.', block('')).length, 1);
+});
+
+test('`native-verb-subjects`와 `native-verbs` 키가 없는 예전 규칙 문서에서는 `native-verb`를 검사하지 않는다', () => {
+  const old = parseRuleBlock('advisory-rules: colloquial\ncolloquial-words: 근데=그런데');
+  assert.deepEqual(caught('오류가 났습니다. 두 결과를 견주어 보았습니다.', old), []);
+});
