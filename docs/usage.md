@@ -4,7 +4,7 @@
 
 Node.js 20 이상과 npm, Git, Claude Code가 필요합니다. 명령은 macOS, Linux, WSL의 shell에서 실행해야 합니다. 설치할 npm package는 없습니다.
 
-새 프로젝트라면 먼저 directory를 만듭니다. Git을 사용한다면 그 directory에서 `git init`부터 실행합니다. 프로젝트 root directory에 `.git`이 없으면 설치 script는 `.gitignore` 항목과 `commit-msg` hook을 추가하지 않습니다.
+새 프로젝트라면 먼저 directory를 만듭니다. Git을 사용한다면 그 directory에서 `git init`부터 실행합니다. 프로젝트 root directory에 `.git`이 없으면 설치 script는 `.gitignore`와 `.worktreeinclude`에 항목을 추가하지 않고 `commit-msg` hook도 설치하지 않습니다.
 
 이 도구를 사용할 프로젝트에서 Claude Code를 열고 다음과 같이 요청하면 Claude가 repository를 읽고 설치합니다.
 
@@ -44,8 +44,9 @@ node /tmp/korean-rewrite/scripts/install.mjs --target "$PWD" --activate
 | --- | --- | --- |
 | `.korean-style/rules.md` | 규칙 문서 | Commit |
 | `.korean-style/defaults.sha256` | 규칙을 직접 수정했는지 확인하는 데 쓰는 값 | Commit |
-| `.korean-style/scripts/` | 검사기, hook, doctor | 제외 |
+| `.korean-style/scripts/` | 검사기, hook, doctor, gate | 제외 |
 | `.korean-style/docs/` | 기본 규칙 사본과 제약 문서 | 제외 |
+| `.korean-style/LICENSE` | 이 도구의 라이선스 문서 | 제외 |
 | `.claude/skills/korean-rewrite/SKILL.md` | 한국어 작성 skill | 제외 |
 | `.claude/skills/korean-rewrite/references/` | 한국어 작성 skill의 참고 파일 | 제외 |
 | `.claude/skills/korean-style/SKILL.md` | 검사 규칙 skill | 제외 |
@@ -86,7 +87,7 @@ Skill을 직접 부르려면 메시지 맨 앞에 `/`와 skill 이름을 입력�
 
 Subagent prompt는 영어로 써도 되므로 hook은 skill을 요구하지 않고 오류만 검사합니다. 한글이 20자보다 적은 글에도 skill을 요구하지 않습니다. 이 기준을 변경하려면 규칙 문서의 `writing-skill-min-hangul` 값을 수정합니다.
 
-이미 있는 파일을 편집할 때 hook은 이번 편집으로 새로 발생한 오류만 막습니다. 파일에 쓸 내용에 오류가 없고 경고만 있으면 쓰기를 막지 않습니다. 다만 이번 편집으로 바뀐 문단에서 `review-rules`에 든 규칙의 경고가 새로 나오면 hook이 Claude에게 알려 다시 살펴보게 합니다. `review-rules`는 규칙 문서의 키입니다. 경고 규칙 가운데 hook이 Claude에게 알릴 규칙을 이 키에 적습니다. 기본값에는 번역투 규칙을 비롯한 경고 규칙 열 개가 들어 있습니다.
+이미 있는 파일을 편집할 때 hook은 이번 편집으로 새로 발생한 오류만 막습니다. 파일에 쓸 내용에 오류가 없고 경고만 있으면 쓰기를 막지 않습니다. 다만 이번 편집으로 바뀐 문단에서 `review-rules`에 든 규칙의 경고가 새로 나오면 hook이 Claude에게 알려 다시 살펴보게 합니다. `review-rules`는 규칙 문서의 키입니다. 경고 규칙 가운데 hook이 Claude에게 알릴 규칙을 이 키에 적습니다. 기본값에는 번역투 규칙을 비롯한 경고 규칙 열한 개가 들어 있습니다.
 
 Hook의 동작 가운데 알아 둘 점은 다음 세 가지입니다.
 
@@ -119,8 +120,8 @@ node .korean-style/scripts/check-korean.mjs --all
 node .korean-style/scripts/check-korean.mjs --explain translationese
 ```
 
-`--stdin`을 주면 검사기가 표준 입력을 검사합니다. 글의 종류는 `--target chat|doc|comment|commit`으로 지정합니다. 설치 script의 `--target <경로>`와는 다른 option입니다.
-오류가 있으면 종료 코드 1로, 사용법이 틀리면 2로 끝납니다. 경고만 있으면 0으로 끝나고 `--strict`를 주면 경고만 있어도 1로 끝납니다.
+`--stdin`을 주면 검사기가 표준 입력을 검사합니다. 글의 종류는 `--target chat|doc|comment|commit`으로 지정합니다. 설치 script의 `--target <경로>`와는 다른 option입니다. `--text`나 `--stdin`으로 검사할 때 `--target`을 주지 않으면 글의 종류를 답변(`chat`)으로 보고 검사합니다. `comment`는 파일 확장자를 보고 주석을 찾으므로 `--file`과 함께 줄 때만 검사합니다.
+오류가 있으면 종료 코드 1로, 사용법이 틀리면 2로 끝납니다. 규칙 문서를 읽지 못하면 위반이 없어도 1로 끝납니다. 경고만 있으면 0으로 끝나고 `--strict`를 주면 경고만 있어도 1로 끝납니다.
 검사기는 파일을 수정하지 않습니다. 기존 문서에서 오류가 나와도 설치에 실패한 것은 아닙니다.
 
 설치한 프로젝트에서 검사기와 규칙 문서를 확인하고 검사 대상 파일도 모두 검사하려면 다음 명령을 실행합니다.
@@ -129,7 +130,7 @@ node .korean-style/scripts/check-korean.mjs --explain translationese
 node .korean-style/scripts/gate.mjs
 ```
 
-이 script는 자체 검사 option, 검사기 자체 검사, 규칙 문서 검사, 전체 파일 검사의 네 단계를 차례로 실행합니다. 자체 검사 option 단계는 `check-korean.mjs`와 `doctor.mjs`처럼 직접 실행하는 script에 `--self-check` option이 있는지 확인합니다. 검사기 자체 검사는 검사기에 든 예문을 기본 규칙으로 검사해 예문마다 정해 둔 결과가 나오는지 확인합니다. 규칙 문서 검사는 `.korean-style/rules.md`를 그 문서에 적힌 규칙으로 검사해 오류가 없는지 확인합니다. 전체 파일 검사는 `check-korean.mjs --all`과 같습니다.
+이 script는 자체 검사 option, 검사기 자체 검사, 규칙 문서 검사, 전체 파일 검사의 네 단계를 차례로 실행합니다. 자체 검사 option 단계는 `check-korean.mjs`처럼 직접 실행하는 script의 코드에 `--self-check`가 들어 있는지 확인합니다. 검사기 자체 검사는 검사기에 든 예문을 기본 규칙으로 검사해 예문마다 정해 둔 결과가 나오는지 확인합니다. 규칙 문서 검사는 `.korean-style/rules.md`를 그 문서에 적힌 규칙으로 검사해 오류가 없는지 확인합니다. 전체 파일 검사는 `check-korean.mjs --all`과 같습니다.
 
 Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 `gate 실패: 단계 1개`처럼 전체 결과를 출력합니다. 실패한 단계가 있으면 종료 코드 1로 끝납니다. 기존 문서에 오류가 남아 있으면 전체 파일 검사 단계가 실패합니다. 그래서 gate도 실패합니다.
 
@@ -172,6 +173,10 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 `때문입니다`처럼 이유를 밝히는 말로 끝난 문장 바로 다음 문장이 `그래서`로 시작할 때도 검사기는 경고로만 알립니다. 이유 문장이 근거와 결론 사이에 끼어 결론이 무엇을 근거로 하는지 흐려졌을 수 있다는 경고입니다. 이유를 밝히는 문장을 끝내는 말(기본값 `때문입니다`, `때문이다`, `때문이에요`, `때문이죠`)은 `reason-endings`에 적혀 있습니다. 그 문장 바로 다음 문장 첫머리에 오면 알릴 접속 부사(기본값 `그래서`)는 `result-adverbs`에 적혀 있습니다. `그래서` 경고는 `reason-endings`나 `result-adverbs`의 값을 비우면 꺼집니다.
 
+검사기는 답변 끝에 습관처럼 붙인 인사와, 조건을 붙여 무엇을 해 주겠다고 제안하는 문장을 오류로 잡습니다. `도움이 되었기를 바랍니다` 같은 인사는 `filler` 규칙이 잡습니다. `원하시면 ~해 드리겠습니다` 같은 제안은 `offer` 규칙이 잡습니다. 두 규칙은 최종 답변에만 적용하고 도구에 넘기는 글, 코드 블록, 따옴표 안은 보지 않습니다. 두 규칙에 걸린 표현은 오류이므로 Stop hook이 이런 답변을 한 번 다시 쓰게 합니다. `filler`를 끄려면 `filler-phrases` 두 줄의 값을 모두 비웁니다. `offer`를 끄려면 `offer-conditions`나 `offer-endings`의 값을 비웁니다. 막지 않고 경고로만 알리게 하려면 `advisory-rules`에 규칙 이름을 추가합니다.
+
+검사기는 `오류`, `비용` 같은 낱말 뒤에 `나다`, `생기다`를 쓴 문장과 `견주다`를 쓴 문장을 `native-verb` 경고로 알립니다. 사건이나 현상이 일어난 일은 `발생하다`로, 둘을 맞대어 살피는 일은 `비교하다`로 쓰라는 경고입니다. `오류`, `비용` 같은 낱말은 `native-verb-subjects`에, 잡을 활용형은 `native-verbs`에 적혀 있습니다. `native-verbs` 세 줄의 값을 모두 비우면 이 경고가 꺼집니다. `native-verb-subjects`만 비우면 `견주다`만 잡습니다. `advisory-rules`에서 `native-verb`를 빼면 검사기가 이 표현을 오류로 잡습니다. 그러면 hook이 이런 표현이 든 파일 쓰기와 commit을 막고 Stop hook이 답변을 한 번 다시 쓰게 합니다.
+
 각 키의 뜻은 [검사 규칙](rules.md)에 있습니다. 규칙을 수정한 뒤에는 잡아야 할 문장과 통과해야 할 문장을 `--text`로 함께 확인합니다.
 
 문서에 다른 사람이나 model이 쓴 글을 그대로 옮길 때는 그 글을 `<!-- korean-style-quote -->` 줄과 `<!-- /korean-style-quote -->` 줄 사이에 넣습니다. 검사기는 문서에서 이 구간을 검사하지 않습니다. 답변과 commit 메시지에서는 이 구간도 검사합니다.
@@ -195,7 +200,7 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 새 기본 규칙에서는 검사기가 `banned-transliteration`에 적은 한글 음차를 문서에서 오류로 잡습니다. 0.4.1까지의 기본 규칙은 이 표기를 검사하지 않았으므로 기존 문서에는 `커밋`, `서버` 같은 표기가 남아 있을 수 있습니다. 재설치해도 기존 문서는 바뀌지 않습니다. Hook은 파일을 편집할 때 이번 편집으로 새로 발생한 오류만 막으므로 예전 표기가 남은 기존 문서도 편집할 수 있습니다. 새로 쓰는 문장만 새 규칙에 맞추면 됩니다. 기존 문서를 한 번에 새 규칙에 맞추려면 `node .korean-style/scripts/check-korean.mjs --all`로 수정할 위치를 확인합니다.
 
-규칙 문서(`.korean-style/rules.md`)는 repository에 commit하는 파일입니다. Repository를 clone한 팀원이 설치 명령을 한 번 실행하면 같은 규칙이 적용됩니다. 그러나 검사기는 Git에서 제외되므로 팀원은 각자 설치한 버전의 검사기를 씁니다. 0.6.0까지의 검사기는 `heading-form-endings` 키를 읽지 않으므로 새 기본 규칙을 읽어도 제목 형식을 검사하지 않습니다. 0.5.1까지의 검사기는 `lowercase-start-exempt`와 `currency-symbols` 키도 읽지 않으므로 첫머리의 영어 낱말과 달러 금액도 검사하지 않습니다. 0.4.1까지의 검사기는 `banned-transliteration`에 적은 낱말을 찾을 때 그 낱말이 다른 낱말의 일부인지 가리지 않습니다. 그래서 이 검사기가 새 기본 규칙을 읽으면 `블로그`의 `로그`와 `머지않아`의 `머지`도 오류로 잡습니다. 따라서 새 기본 규칙이 들어간 규칙 문서를 commit했으면 다른 팀원도 모두 재설치해야 합니다.
+규칙 문서(`.korean-style/rules.md`)는 repository에 commit하는 파일입니다. Repository를 clone한 팀원이 설치 명령을 한 번 실행하면 같은 규칙이 적용됩니다. 그러나 검사기는 Git에서 제외되므로 팀원은 각자 설치한 버전의 검사기를 씁니다. 0.8.0까지의 검사기는 `native-verb-subjects`와 `native-verbs` 키를 읽지 않으므로 새 기본 규칙을 읽어도 `나다`, `생기다`, `견주다`를 검사하지 않습니다. 0.7.1까지의 검사기는 `filler-phrases`, `offer-conditions`, `offer-endings` 키도 읽지 않으므로 답변의 끝 인사와 조건을 붙인 제안도 검사하지 않습니다. 0.6.0까지의 검사기는 `heading-form-endings` 키도 읽지 않으므로 제목 형식도 검사하지 않습니다. 0.5.1까지의 검사기는 `lowercase-start-exempt`와 `currency-symbols` 키도 읽지 않으므로 첫머리의 영어 낱말과 달러 금액도 검사하지 않습니다. 0.4.1까지의 검사기는 `banned-transliteration`에 적은 낱말을 찾을 때 그 낱말이 다른 낱말의 일부인지 가리지 않습니다. 그래서 이 검사기가 새 기본 규칙을 읽으면 `블로그`의 `로그`와 `머지않아`의 `머지`도 오류로 잡습니다. 따라서 새 기본 규칙이 들어간 규칙 문서를 commit했으면 다른 팀원도 모두 재설치해야 합니다.
 
 아직 0.3.0을 사용하는 팀원이 있으면 `--register` 없이 재설치합니다. 그러면 규칙 문서의 `다나까체`가 그대로 유지됩니다. 새 검사기와 0.3.0 검사기는 모두 이 이름을 읽습니다.
 
@@ -206,7 +211,7 @@ Git worktree와 `core.hooksPath`도 지원합니다. 여러 worktree가 `commit-
 node .korean-style/scripts/hooks/commit-msg.mjs "$1" || exit $?
 ```
 
-Git repository가 아닌 프로젝트에 설치해도 Claude Code hook은 동작합니다. 나중에 `git init`을 실행하고 재설치하면 `.gitignore` 항목과 `commit-msg` hook이 추가됩니다.
+Git repository가 아닌 프로젝트에 설치해도 Claude Code hook은 동작합니다. 나중에 `git init`을 실행하고 재설치하면 설치 script가 `.gitignore`와 `.worktreeinclude`에 항목을 추가하고 `commit-msg` hook도 설치합니다.
 
 ## 제거
 
@@ -221,8 +226,10 @@ Git repository가 아닌 프로젝트에 설치해도 Claude Code hook은 동작
 
 - **Skill, output style, hook 미적용:** Claude Code를 재시작했는지 확인합니다. 그다음 `.claude/settings.local.json`의 `outputStyle`과 `disableAllHooks`를 확인합니다. Worktree에서는 main worktree의 local 설정도 확인합니다. 어느 설정이 우선하는지는 Claude Code 문서의 [설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence)에 나와 있습니다.
 - **조직 정책, session option, 사용자 전역 설정의 영향:** `doctor`는 프로젝트 설정 파일과 local 설정 파일만 읽습니다. 실제로 적용된 설정은 Claude Code의 `/status`로 확인합니다.
-- **`doctor`의 주의 항목:** 다른 `commit-msg` hook을 사용하거나, commit해야 할 파일이 Git에서 빠져 있거나, 생성 표시나 진행 보고 요약이 켜져 있으면 `doctor`가 주의 항목으로 표시합니다. 원인마다 할 일은 다음과 같습니다.
+- **`outputStyle` 항목 실패:** `--activate` 없이 설치해 프로젝트에서 이미 고른 다른 output style을 그대로 두면 `doctor`가 `outputStyle` 항목을 실패로 표시하고 종료 코드 1로 끝납니다. 이때도 skill과 hook은 동작합니다. 그러나 이 도구의 output style에 든 말투와 기본 원칙은 적용되지 않습니다. 이 도구의 output style을 쓰려면 `--activate`를 붙여 다시 설치하거나 local 설정(`.claude/settings.local.json`)에서 `korean-style`을 고릅니다.
+- **`doctor`의 주의 항목:** 다른 `commit-msg` hook을 사용하거나, `commit-msg` hook이 없거나, commit해야 할 파일이 Git에서 빠져 있거나, 생성 표시나 진행 보고 요약이 켜져 있으면 `doctor`가 주의 항목으로 표시합니다. 원인마다 할 일은 다음과 같습니다.
   - 다른 `commit-msg` hook이 이미 있으면 그 hook이 한국어 검사기를 호출하는지 직접 확인합니다. 호출하지 않으면 [재설치와 팀 공유](#재설치와-팀-공유) 절에 적은 줄을 기존 hook에 추가합니다.
+  - `commit-msg` hook이 없으면 `doctor`가 `--install-commit-hook`으로 설치할 수 있다고 출력합니다. `node .korean-style/scripts/doctor.mjs --install-commit-hook`을 실행해 hook을 설치합니다.
   - `.korean-style/rules.md`, `.korean-style/defaults.sha256`, `.claude/settings.json` 가운데 Git에서 제외된 파일이 있으면 그 파일을 제외하는 ignore 규칙을 고칩니다. 그래야 팀과 이 파일을 공유할 수 있습니다.
   - `.claude/settings.json`의 `attribution`에 `commit`이나 `pr` 값이 없으면 Claude Code가 생성 표시를 붙입니다. 설치 명령을 다시 실행하면 설치 script가 빈 문자열로 채웁니다.
   - `attribution` 값에 생성 표시가 들어 있으면 Claude Code가 그 값을 commit 메시지나 PR 설명에 붙입니다. 설치 script는 프로젝트가 정해 둔 값을 바꾸지 않습니다. 따라서 이때는 그 값을 직접 빈 문자열로 바꿉니다.

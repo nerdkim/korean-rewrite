@@ -57,7 +57,7 @@ Claude Code가 명령을 실행해도 되는지 물으면 허용해 주십시오
 
 ### 직접 설치
 
-1. Terminal에서 설치할 프로젝트의 root directory로 이동합니다. 프로젝트 root directory에 `.git`이 없으면 설치 script는 `.gitignore` 항목을 추가하지 않고 `commit-msg` hook도 설치하지 않습니다. 새 프로젝트이면 먼저 `git init`을 실행합니다.
+1. Terminal에서 설치할 프로젝트의 root directory로 이동합니다. 프로젝트 root directory에 `.git`이 없으면 설치 script는 `.gitignore`와 `.worktreeinclude`에 항목을 추가하지 않고 `commit-msg` hook도 설치하지 않습니다. 새 프로젝트이면 먼저 `git init`을 실행합니다.
 2. 다음 명령을 실행합니다.
 
    ```sh
@@ -77,7 +77,7 @@ node /tmp/korean-rewrite/scripts/install.mjs --target "$PWD" --activate
 
 처음 설치할 때 말투 option을 주지 않으면 Claude는 합니다체로 씁니다. 해요체로 쓰게 하려면 설치 명령 끝에 `--register 해요체`를 붙입니다.
 
-`--activate`를 붙이면 프로젝트에서 이미 고른 output style도 `korean-style`로 바뀝니다. 이미 고른 output style을 그대로 두려면 `--activate`를 뺍니다. 다른 option은 [설치와 사용](docs/usage.md#설치-option)에 있습니다.
+`--activate`를 붙이면 프로젝트에서 이미 고른 output style도 `korean-style`로 바뀝니다. 이미 고른 output style을 그대로 두려면 `--activate`를 뺍니다. 이때 doctor는 `outputStyle` 항목을 실패로 표시합니다. 다른 option은 [설치와 사용](docs/usage.md#설치-option)에 있습니다.
 
 ### 설치 확인
 
@@ -101,7 +101,17 @@ Claude Code를 재시작한 뒤 아래 [설치 전후 비교](#설치-전후-비
 
 <!-- /korean-style-quote -->
 
-요청은 Claude Opus 5.5(`claude-opus-5-5`)에 보냈고 Claude Code 2.1.310에서 effort를 medium으로 두었습니다. 이 도구가 없는 프로젝트의 답변은 2026년 11월 7일에, 이 도구를 설치한 프로젝트의 답변은 11월 8일(한국 시간)에 받았습니다. 요청을 보낼 때마다 새 session을 열었습니다. 두 프로젝트에서 모두 Claude가 쓸 수 있는 도구는 Skill, Read, Bash뿐이었습니다. 측정에 쓴 skill과 hook은 v0.7.0 tag에 든 것과 같습니다. 이 측정 뒤에 skill, 검사 규칙, 검토 model에게 주는 지시에 새 규칙을 추가했습니다. 나중으로 넘긴다는 뜻의 `미루다`를 `보류하다`나 `연기하다`로 고치게 하는 규칙입니다. 이 규칙을 추가한 뒤에는 측정을 다시 하지 않았습니다.
+요청은 Claude Opus 5.5(`claude-opus-5-5`)에 보냈고 Claude Code 2.1.310에서 effort를 medium으로 두었습니다. 이 도구가 없는 프로젝트의 답변은 2026년 11월 7일에, 이 도구를 설치한 프로젝트의 답변은 11월 8일(한국 시간)에 받았습니다. 요청을 보낼 때마다 새 session을 열었습니다. 두 프로젝트에서 모두 Claude가 쓸 수 있는 도구는 Skill, Read, Bash뿐이었습니다. 측정에 쓴 skill과 hook은 v0.7.0 tag에 든 것과 같습니다.
+
+측정 뒤에 0.7.1, 0.8.0, 0.8.1을 release했습니다. 세 버전에서 모두 skill, 검사 규칙, 검토 model에게 주는 지시를 고쳤습니다. 버전마다 바꾼 내용은 다음과 같습니다.
+
+- 0.7.1: 나중으로 넘긴다는 뜻의 `미루다`를 `보류하다`나 `연기하다`로 고치게 하는 규칙을 추가했습니다.
+- 0.8.0: 질문의 종류에 맞춰 답변 분량을 정하는 규칙을 skill에 추가했습니다. 검사기에는 답변 끝에 붙인 인사를 잡는 `filler` 규칙과 조건을 붙인 제안을 잡는 `offer` 규칙을 추가했습니다. 또 skill 본문에 있던 글 종류별 관례, 번역과 교정 규칙, 고친 예 일부를 참고 파일 세 개로 옮겼습니다. 참고 파일은 `skill/korean-rewrite/references/`에 있으며 Claude는 skill 본문의 안내에 따라 필요할 때 이 파일을 읽습니다.
+- 0.8.1: 사건이나 현상이 일어난 일을 `나다`, `생기다` 대신 `발생하다`로 쓰고 `견주다` 대신 `비교하다`를 쓰게 하는 규칙을 추가했습니다.
+
+0.7.1 이후 버전으로는 이 요청을 다시 측정하지 않았습니다.
+
+아래 이미지의 카드와 이 절의 설명에 적은 skill 절 이름은 측정 당시 skill의 절 이름입니다. 이 가운데 '글 종류별 관례' 절은 0.8.0부터 skill 본문이 아니라 참고 파일 `skill/korean-rewrite/references/genres.md`에 있습니다.
 
 ![두 프로젝트의 첫 번째 답변에서 달라진 곳 9가지](docs/images/readme-compare.png)
 
@@ -312,6 +322,7 @@ node .korean-style/scripts/check-korean.mjs --explain translationese
 - `attribution`의 `commit`과 `pr`에 값이 없으면 빈 값을 넣습니다. 그러면 Claude Code가 commit 메시지와 PR 설명에 `Co-Authored-By: Claude` 줄 같은 생성 표시를 붙이지 않습니다.
 - `env`에 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 없으면 `0`을 넣습니다. 진행 보고는 Claude가 도구를 부르는 사이에 쓰는 글입니다. Server가 이 진행 보고를 요약해 보낸 문장은 skill과 검사기를 거치지 않습니다. `0`을 넣으면 이 문장이 화면에 나오지 않습니다. 자세한 내용은 [Server가 요약한 진행 보고](docs/how-it-works.md#server가-요약한-진행-보고)에 있습니다.
 - Git repository에서는 Git의 hook directory(기본값 `.git/hooks/`)에 `commit-msg` hook을 설치합니다.
+- Git repository에서는 `.gitignore`에 검사기, hook script, skill, output style, 작성 agent의 경로를 넣습니다. 같은 경로를 `.worktreeinclude`에도 넣어 `claude --worktree`로 만든 worktree에 이 파일들이 복사되게 합니다.
 
 설치 script는 `attribution`과 `env`에서 프로젝트가 이미 정해 둔 값을 바꾸지 않습니다.
 
