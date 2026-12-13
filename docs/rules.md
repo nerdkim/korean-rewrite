@@ -329,6 +329,7 @@ banned-attribution: Generated with [Claude Code], Generated with Claude Code, no
 | `banned-address`  | 읽는 사람을 부를 때 쓰면 안 되는 말입니다. |
 | `imperative-endings`  | 사람에게 명령이 되는 어미입니다. |
 | `imperative-exempt`  | 명령 어미나 다른 말투의 어미로 끝나지만 위반으로 보지 않는 표현입니다. |
+| `banned-register-endings`  | 고른 말투와 맞지 않아 `wrong-register`로 잡을 어미입니다. 값은 쉼표로 나눠 적습니다. 이 문서의 `korean-style-rules` 블록에는 이 키가 없습니다. 검사기는 이 키에 적은 어미와 함께 `register`에 맞는 기본 금지 어미도 늘 잡습니다. 기본 금지 어미는 합니다체이면 `세요`, `셔요`, `에요`, `예요`, `아요`, `어요`, `해요`이고 해요체이면 `니다`이며 혼용이면 없습니다. `imperative-exempt`에 적은 표현은 이 어미로 끝나도 잡지 않습니다. |
 | `flattery-openers`  | 답부터 하지 않고 질문이나 지적을 칭찬하는 문장입니다. |
 | `filler-phrases`  | 답변 끝에 습관처럼 붙이는 인사와 답 앞에 붙이는 머리말입니다. 글자 그대로 찾으므로 `도움이 되었기를 바`처럼 앞부분만 적으면 합니다체와 해요체를 함께 잡습니다. 0.7.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `offer-conditions`  | 조건을 붙인 제안을 찾을 때 끝맺음보다 앞에 와야 하는 조건 표현입니다. 0.7.1까지의 검사기는 이 키를 읽지 않습니다. |

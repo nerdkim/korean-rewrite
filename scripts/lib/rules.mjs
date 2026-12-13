@@ -156,6 +156,9 @@ const TOOL_FIELD_KEYS = {
   'agent-tool-fields': 'agentToolFields',
 };
 
+/* 규칙 블록에서 읽는 키 이름입니다. `docs/rules.md`의 키 설명 표가 이 키를 모두 설명하는지 test가 확인합니다. */
+export const RULE_KEYS = [LIST_KEYS, MAP_KEYS, NUMBER_KEYS, KEYED_NUMBER_KEYS, STRING_KEYS, TOOL_FIELD_KEYS].flatMap((keys) => Object.keys(keys));
+
 /* 말투별 금지 어미 표입니다. */
 export const REGISTER_BANNED_ENDINGS = {
   합니다체: ['세요', '셔요', '에요', '예요', '아요', '어요', '해요'],

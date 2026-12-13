@@ -530,10 +530,25 @@ flowchart LR
 - 작업 지침은 `CLAUDE.md`에 있습니다. `AGENTS.md`와 `GEMINI.md`는 이 파일을 가리키는 symlink입니다.
 - 이 repository를 Claude Code로 열면 `.claude/settings.json`에 등록한 hook이 `scripts/hooks/`의 script를 바로 실행하므로 고친 hook과 규칙을 그 자리에서 써 볼 수 있습니다.
 - 동작을 바꾸면 `test/`에 회귀 test를 추가하고, 검사기가 잡으면 안 되는 문장도 넣습니다.
+- 동작을 바꾸면 같은 commit에서 README와 `docs/`의 설명도 고칩니다. `npm run gate`가 실행하는 `test/docs.test.mjs`는 규칙 키, 규칙 이름, 설치 option, 설치되는 파일, 평가 입력 파일, hook script, npm 명령이 문서에 빠짐없이 적혀 있는지 확인합니다. 이 repository를 Claude Code로 열면 이 repository에만 등록한 `.claude/hooks/docs-sync.mjs` Stop hook도 실행됩니다. 이 hook은 Claude가 동작을 바꾸는 파일을 고친 요청을 마칠 때 문서를 확인하라고 한 번 요구합니다.
 - 검사 규칙과 등급(오류나 경고)은 `docs/rules.md`에서 정하고 코드에 정책 값을 숨기지 않습니다. 작성 규칙은 `skill/korean-rewrite/SKILL.md`와 `skill/korean-rewrite/references/`에, 근거와 출처는 `docs/writing.md`에 있습니다.
 - Commit하기 전에 `npm run gate`를 실행합니다. GitHub Actions는 push와 pull request마다 Node.js 20, 22, 24, 26에서 `npm run gate`를 실행합니다. `package.json`에 dependency가 있으면 이 workflow가 실패합니다.
 - 실제 model로 하는 평가는 유료 API를 쓰므로 일반 test에 넣지 않고 `npm run eval -- --run`으로 따로 실행합니다. 평가 결과는 `.eval/`에만 두고 Git에 넣지 않습니다.
 - README에서 두 답변을 비교하는 이미지는 `npm run compare`로 만듭니다. 이 명령에는 `--request`로 평가 입력 파일을, `--left`와 `--right`로 두 프로젝트의 `results.json` 경로를 넘깁니다. 비교 항목과 설명은 `docs/images/readme-compare.json`에 있습니다.
+
+이 repository에서 쓰는 npm 명령은 다음과 같습니다.
+
+| 명령 | 하는 일 |
+| --- | --- |
+| `npm run gate` | 직접 실행하는 script에 `--self-check` option이 있는지 확인하는 단계, 검사기와 설치 script의 자체 검사, 규칙 문서 검사, 전체 파일 검사, test를 차례로 실행합니다. |
+| `npm run self-check` | `npm run gate`의 단계 가운데 규칙 문서 검사, 전체 파일 검사, test를 빼고 실행합니다. |
+| `npm test` | `test/`의 test만 실행합니다. |
+| `npm run check` | 이 repository의 파일을 모두 검사기로 검사합니다. |
+| `npm run rules` | 검사기가 읽은 규칙 문서의 경로와 말투, 금지 어미, 금지 문자, 목록마다 든 항목 수를 출력합니다. |
+| `npm run doctor` | Skill, 작성 agent, 검토 hook 연결, `claude` 명령, `commit-msg` hook 같은 항목으로 설치 상태를 확인합니다. |
+| `npm run install-to -- --target <경로>` | 이 repository의 작업 중인 파일을 다른 프로젝트에 설치합니다. |
+| `npm run eval` | `-- --run`을 붙이면 유료 API를 써서 평가 입력을 실제 model에 보내고, `-- --summary <결과 경로>`를 붙이면 저장한 평가 결과를 집계합니다. |
+| `npm run compare` | 두 답변을 비교하는 이미지를 만듭니다. |
 
 ## 라이선스
 
