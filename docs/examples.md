@@ -848,7 +848,7 @@ npm run eval -- --summary .eval/2026-12-11-slop-after
 
 두 평가도 이 절에 적은 다른 평가처럼 새로 만든 설정 directory에서 실행했습니다. 실행하기 전에 `claude -p`를 두 번 실행해 기능 설정을 받아 두었습니다.
 
-README의 비교 이미지는 아래 명령으로 만들었습니다. 이 명령은 앞의 두 평가 결과에서 각각 첫 번째로 받은 답변을 읽습니다. API는 호출하지 않고 headless Chrome으로 이미지를 그립니다. 이 명령을 실행하려면 Chrome, Noto Sans CJK KR 글꼴, Noto Sans Mono CJK KR 글꼴이 있어야 합니다.
+README의 비교 이미지는 아래 명령으로 만들었습니다. 이 명령은 README의 설치 전후 비교에 쓴 두 평가 결과에서 각각 첫 번째로 받은 답변을 읽습니다. API는 호출하지 않고 headless Chrome으로 이미지를 그립니다. 이 명령을 실행하려면 Chrome, Noto Sans CJK KR 글꼴, Noto Sans Mono CJK KR 글꼴이 있어야 합니다.
 
 ```bash
 npm run compare -- --request test/fixtures/eval/readme.json --left .eval/2026-11-07-readme2-baseline/results.json --right .eval/2026-11-08-readme12-installed/results.json
@@ -871,8 +871,20 @@ PNG는 README가 보여 주는 `docs/images/readme-compare.png`에 저장됩니�
 - `readme.json`은 README의 설치 전후 비교에 쓴 요청 하나를 담은 입력입니다. 메모를 주고 팀 기술 블로그에 올릴 짧은 글을 쓰게 합니다. 이 입력으로는 메모에 없는 내용과 덧붙인 말이 답변에 들어가는지 봅니다.
 - `slop.json`은 짧은 질문 여덟 가지를 담은 입력입니다. 질문마다 길이 한도와 금지 표현을 정해 두었습니다. 이 입력으로는 질문에 맞는 분량으로 답하는지와 끝에 요약, 인사, 조건부 제안을 붙이는지 봅니다. 질문 주제는 skill 예문과 겹치지 않게 골랐습니다.
 - `structure.json`은 요청 세 가지를 담은 입력입니다. 세 요청은 각각 메모를 주고 `logtrim`이라는 도구의 README, 사내 위키에 올릴 VPN 접속 안내, 팀에 공유할 A/B test 결과 보고서를 쓰게 합니다. 이 입력으로는 세 요청 모두에서 제목을 업무 문서식 명사구로 쓰는지와 메모에 없는 사실을 넣는지 봅니다. VPN 접속 안내에서는 일반 독자가 읽을 글이므로 개발 용어를 풀어 쓰는지도 봅니다. 결과 보고서에서는 인과 관계가 없는 사실을 한 문장에 이어 붙이는지와 내부 용어를 풀어 쓰는지도 봅니다. 측정 조건과 단서를 독자가 결과를 해석하는 데 필요한 순서로 정리하는지도 봅니다.
+- `cases.json`은 `--cases`를 주지 않을 때 쓰는 기본 입력이고 짧은 요청 여덟 가지가 들어 있습니다. `holdout.json`과 `regression.json`에는 짧은 요청이 네 가지씩, `punctuation.json`과 `hooks.json`에는 두 가지씩 들어 있습니다.
+- `showcase.json`은 이 문서에 실은 요청 열두 가지를 담은 입력입니다.
+- `reviewer.json`은 검토 model 평가의 예문과 판단 기준입니다. 이 평가는 `npm run eval -- --reviewer --run`으로 실행하고 `npm run eval -- --reviewer --summary`로 집계합니다.
 
-평가 script는 요청마다 `must`에 적은 낱말이 답변에 없거나 `mustNot`에 적은 표현이 답변에 나오면 제약 위반으로 집계합니다.
+평가 script는 다음 가운데 하나라도 해당하는 답변을 제약을 지키지 않은 답변으로 봅니다.
+
+- `must`에 적은 낱말 가운데 답변에 없는 낱말이 있습니다.
+- `mustAny`에 적은 묶음 가운데 낱말이 하나도 답변에 나오지 않는 묶음이 있습니다.
+- `mustNot`에 적은 표현이 답변에 있습니다.
+- 답변 글자 수가 `maxChars`를 넘습니다. `maxChars`는 모든 요청에 적어야 합니다.
+- 문장 수가 `sentences`와 다르거나 `maxSentences`를 넘습니다.
+- 답변에 `(2문장)` 같은 문장 수 표시나 `원문이 자연`, `고칠 부분이 없`, `그대로 두었습니다` 같은 설명이 들어 있습니다.
+
+평가 script는 Claude를 한 번 실행할 때마다 걸린 시간, token 수와 함께 제약을 지킨 답변 수를 출력합니다. `--summary` 표는 위 제약 가운데 `maxChars`를 넘은 답변 수와 `mustNot`에 적은 표현이 든 답변 수만 행으로 보여 줍니다. 행 이름은 `평가 입력이 정한 길이를 넘은 답변`과 `평가 입력이 금지한 표현이 든 답변`입니다. 집계한 모든 결과에서 값이 0이면 그 행은 표에 넣지 않습니다.
 
 이 문서의 결과는 이 평가용으로 새로 만든 설정 directory로 `showcase.json`을 쓰는 앞의 두 명령을 실행해 얻었습니다. 사용자 설정 directory에 든 내용이 요청에 섞이지 않도록 `CLAUDE_CONFIG_DIR` 환경 변수로 설정 directory를 따로 정했습니다. 앞선 평가에서는 새로 만든 설정 directory로 처음 실행했을 때 system prompt가 다음 실행과 달랐습니다. 이 차이는 Claude Code가 server에서 기능 설정을 아직 받지 못해 생긴 것으로 보입니다. 그래서 이번에도 평가하기 전에 `claude -p`를 두 번 실행해 기능 설정을 받아 두었습니다.
 
