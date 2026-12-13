@@ -58,7 +58,7 @@ if (isEntryPoint(import.meta.url)) {
   try {
     run();
   } catch {
-    /* 예외가 나면 안내 없이 끝냅니다. */
+    /* 예외가 발생하면 안내 없이 끝냅니다. */
     process.exit(0);
   }
 }

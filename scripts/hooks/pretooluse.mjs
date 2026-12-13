@@ -127,7 +127,7 @@ function unmatched(found, known) {
 }
 
 /*
- * 이번 편집으로 바뀐 문단에 새로 생긴 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 돌려줍니다.
+ * 이번 편집으로 바뀐 문단에 새로 발생한 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 돌려줍니다.
  * 비교하기 전에 파일 전체에서 가릴 곳을 공백으로 바꿉니다. 소스 파일이면 주석 밖의 코드를, 문서면 인용 구간을 가리고 어느 쪽이든 코드 블록도 가립니다.
  * 그래서 고친 부분에 주석 표시나 코드 블록을 여닫는 줄이 없어도 주석 안의 글은 검사하고 코드 블록 안의 글은 건너뜁니다.
  * 같은 규칙에 걸린 같은 표현이 바뀌기 전 문단에도 있으면 알리지 않습니다.
@@ -162,11 +162,11 @@ function linesNotIn(lines, from, to, others) {
 }
 
 /*
- * 이번 편집으로 새로 생긴 오류를 돌려줍니다. 편집 전 파일(`before`)이 null이면 새 파일로 보고 편집한 뒤 파일 전체의 오류를 모두 돌려줍니다.
- * 기존 파일에서는 두 가지 오류를 새로 생긴 오류로 봅니다.
+ * 이번 편집으로 새로 발생한 오류를 돌려줍니다. 편집 전 파일(`before`)이 null이면 새 파일로 보고 편집한 뒤 파일 전체의 오류를 모두 돌려줍니다.
+ * 기존 파일에서는 두 가지 오류를 새로 발생한 오류로 봅니다.
  * 첫째는 바뀐 줄에서 새로 나온 오류입니다. 편집 전과 후의 산문에서 바뀐 줄만 남겨 각각 검사하고 편집 뒤에만 나온 오류를 고릅니다. 내용이 같은 줄은 자리를 옮겼어도 바뀐 줄로 보지 않습니다. 바뀌지 않은 줄에 같은 오류가 있어도 바뀐 줄의 오류는 막습니다.
- * 둘째는 편집 전 파일에서 한 건도 나오지 않던 규칙의 오류입니다. 일반 독자용 표시 줄을 지워 생긴 오류와 코드 블록 안에 쓴 오류는 바뀐 줄의 산문만 검사해서는 찾지 못하므로 파일 전체를 비교해 찾습니다.
- * 편집 전부터 있던 오류는 막지 않으므로 예전 표기가 남은 파일도 고칠 수 있습니다. 다만 편집 전 줄에 있던 오류와 같은 오류가 그 줄을 고친 자리에 하나 더 생기면 막지 못합니다. IT 용어 표처럼 같은 표현은 처음 나온 곳 하나만 보고하는 규칙이 많기 때문입니다.
+ * 둘째는 편집 전 파일에서 한 건도 나오지 않던 규칙의 오류입니다. 일반 독자용 표시 줄을 지워 발생한 오류와 코드 블록 안에 쓴 오류는 바뀐 줄의 산문만 검사해서는 찾지 못하므로 파일 전체를 비교해 찾습니다.
+ * 편집 전부터 있던 오류는 막지 않으므로 예전 표기가 남은 파일도 고칠 수 있습니다. 다만 편집 전 줄에 있던 오류와 같은 오류가 그 줄을 고친 자리에 하나 더 발생하면 막지 못합니다. IT 용어 표처럼 같은 표현은 처음 나온 곳 하나만 보고하는 규칙이 많기 때문입니다.
  */
 export function newErrors(before, after, rules, target, path) {
   const errorsOf = (text) => blockingViolations(checkText(text, rules, target, { path }));
@@ -506,7 +506,7 @@ function run() {
   requireSkill(written, '다시 쓰십시오.', target === 'comment' ? koreanCommentsOf(written, ownRel) : written);
 
   /*
-   * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 생긴 오류만 막습니다.
+   * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 발생한 오류만 막습니다.
    * 새 파일을 만드는 Write처럼 편집 전 파일이 없거나 읽지 못하면 쓰는 글 전체를 검사합니다. NotebookEdit 도구로 쓰는 셀도 셀 전체를 검사합니다.
    */
   const after = resultOfEdit(toolName, ti, filePath);
@@ -514,7 +514,7 @@ function run() {
   const violations = newErrors(before, after, own.rules, target, ownRel);
   if (violations.length > 0) deny(formatViolations(violations, own.rules, `${rel}, --target ${target}`));
 
-  /* 새로 생긴 오류가 없으면 이번에 바뀐 문단에 새로 생긴 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 Claude에게 알립니다. NotebookEdit 도구로 셀을 고칠 때는 바뀌기 전 셀과 비교하지 않습니다. */
+  /* 새로 발생한 오류가 없으면 이번에 바뀐 문단에 새로 발생한 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 Claude에게 알립니다. NotebookEdit 도구로 셀을 고칠 때는 바뀌기 전 셀과 비교하지 않습니다. */
   const notes = reviewNotes(before ?? '', after, own.rules, target, ownRel);
   if (notes.length > 0) {
     /* 검사기 경로는 설치한 프로젝트에서 `.korean-style/scripts/check-korean.mjs`가 됩니다. */
@@ -530,7 +530,7 @@ if (invokedDirectly) {
   try {
     run();
   } catch {
-    /* 예외가 나면 통과시킵니다. */
+    /* 예외가 발생하면 통과시킵니다. */
     process.exit(0);
   }
 }

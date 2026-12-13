@@ -392,6 +392,17 @@ test('Skill에는 흔한 한자어 동사는 그대로 쓰고 프로젝트 지�
   assert.match(skill, /프로젝트 지침, 기존 문서, 앞선 답변에 아래 고칠 표현이 있어도 표현을 맞추려고 따라 쓰지 않습니다/);
 });
 
+test('Skill에는 사건이나 현상이 일어난 일을 `발생하다`로, 차이를 살피는 일을 `비교하다`로 쓰라는 지시와 그대로 둘 표현이 들어 있다', () => {
+  /* 사용자는 이 도구를 설치한 다른 프로젝트에서 Claude가 `비용이 나는 원인은`처럼 썼다고 알려 왔습니다. 검사기는 이 표현을 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 그래서 답변에서 이 표현을 고치게 하는 것은 skill의 지시뿐입니다. */
+  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /`이후`, `이전`, `발생`, `비교`를 고유어나 구어로 바꾸지 않습니다/);
+  assert.match(skill, /사건이나 현상이 일어난 것은 `발생하다`로 씁니다/);
+  assert.match(skill, /`비용이 나는 원인은` → `비용이 발생한 원인은`/);
+  assert.match(skill, /돈이 든다는 뜻의 `비용이 들다`도 그대로 둡니다/);
+  assert.match(skill, /`견주다` 대신 `비교하다`로 씁니다/);
+  assert.doesNotMatch(skillWithReferences(), /→ `[^`]*오류가 납니다[^`]*`/, '고친 예가 `오류가 납니다`를 보여 주지 않습니다');
+});
+
 test('Skill은 사용자나 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따르라고 하고 검사기를 따르라고 하지 않는다', () => {
   /* 규칙 문서에서 IT 용어 표를 고쳐도 skill 지시는 바뀌지 않습니다. `required-spelling`은 답변에만 적용되므로 파일과 commit 메시지에서는 한글 표기를 요구하지 못합니다. */
   const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');

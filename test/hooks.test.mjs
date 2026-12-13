@@ -150,7 +150,7 @@ test('일반 독자용 표시 줄이 있는 문서에는 IT 용어의 한글 음
   assert.equal(out, null);
 });
 
-/* 기존 파일을 고치거나 덮어쓸 때는 이번 편집으로 새로 생긴 오류만 막습니다. 새 기본 규칙을 도입한 프로젝트에서도 예전 표기가 남은 문서를 고칠 수 있어야 하기 때문입니다. */
+/* 기존 파일을 고치거나 덮어쓸 때는 이번 편집으로 새로 발생한 오류만 막습니다. 새 기본 규칙을 도입한 프로젝트에서도 예전 표기가 남은 문서를 고칠 수 있어야 하기 때문입니다. */
 
 /* 셋째 줄에 IT 용어의 한글 음차가 남아 있는 문서입니다. */
 const LEGACY_DOC = '# 안내\n\n캐시를 비운 뒤 다시 시도합니다.\n\n둘째 문단입니다.\n';
@@ -172,7 +172,7 @@ test('예전 오류 문장을 그대로 둔 채 같은 줄이나 같은 문단�
   assert.equal(fixedOne, null);
 });
 
-test('예전 오류가 남은 파일이어도 이번 편집으로 생긴 오류는 막고 그 오류만 알린다', () => {
+test('예전 오류가 남은 파일이어도 이번 편집으로 발생한 오류는 막고 그 오류만 알린다', () => {
   const out = editLegacy('둘째 문단입니다.', '서버를 다시 시작합니다.');
   assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
   const reason = out.hookSpecificOutput.permissionDecisionReason;
@@ -191,7 +191,7 @@ test('바뀌지 않은 줄에 같은 오류가 있어도 이번에 쓴 줄의 �
   }
 });
 
-test('MultiEdit에서도 예전 오류는 막지 않고 이번 편집으로 생긴 오류만 막는다', () => {
+test('MultiEdit에서도 예전 오류는 막지 않고 이번 편집으로 발생한 오류만 막는다', () => {
   const multiEdit = (edits) => runHookIn({ 'a.md': LEGACY_DOC }, { tool_name: 'MultiEdit', tool_input: { file_path: 'a.md', edits } });
   const edits = [
     { old_string: '# 안내', new_string: '# 다시 시도 안내' },
@@ -203,7 +203,7 @@ test('MultiEdit에서도 예전 오류는 막지 않고 이번 편집으로 생�
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[double-passive\] 5줄/);
 });
 
-test('Write로 새 파일을 만들면 파일 전체를 검사하고 기존 파일을 덮어쓰면 이번에 생긴 오류만 막는다', () => {
+test('Write로 새 파일을 만들면 파일 전체를 검사하고 기존 파일을 덮어쓰면 이번에 발생한 오류만 막는다', () => {
   const created = runHookIn({}, { tool_name: 'Write', tool_input: { file_path: 'a.md', content: LEGACY_DOC } });
   assert.equal(created?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.match(created.hookSpecificOutput.permissionDecisionReason, /\[transliteration\] 3줄: .*"캐시" → "cache"/);
@@ -225,7 +225,7 @@ test('회귀: MultiEdit으로 없는 파일을 만들 때도 편집마다 쓴 �
   assert.equal(runHookIn({}, { tool_name: 'MultiEdit', tool_input: { file_path: 'a.md', edits: created } }), null);
 });
 
-test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 바뀐 줄의 산문에서 찾지 못해도 이번 편집으로 생긴 오류로 본다', () => {
+test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 바뀐 줄의 산문에서 찾지 못해도 이번 편집으로 발생한 오류로 본다', () => {
   /* 일반 독자용 표시 줄을 지우면 문서 전체의 음차가 오류가 됩니다. */
   const notice = '<!-- korean-style: general-reader -->\n# 점검 안내\n\n서버 점검 동안 로그인할 수 없습니다.\n';
   assert.deepEqual(newErrors(notice, notice.replace('점검 동안', '점검 시간에'), RULES, 'doc', 'docs/a.md'), []);
@@ -236,7 +236,7 @@ test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 �
   assert.deepEqual(found.map((v) => [v.rule, v.line]), [['banned-char', 4]]);
 });
 
-/* 이번 편집으로 새로 생긴 오류가 없으면 파일 쓰기를 막지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
+/* 이번 편집으로 새로 발생한 오류가 없으면 파일 쓰기를 막지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
 
 test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 막지 않고 Claude에게 알린다', () => {
   const out = runHook('pretooluse.mjs', {
