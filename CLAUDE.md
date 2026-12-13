@@ -30,6 +30,7 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 
 ## 문서와 측정
 
+- 동작을 바꾸는 파일(`scripts/`, `skill/`, `agents/`, `output-styles/`, `package.json`, `test/fixtures/eval/`, `docs/rules.md`의 규칙 블록)을 변경했으면 같은 commit에서 `README.md`, `docs/`의 문서, `CLAUDE.md`, `.claude/agents/korean-reviewer.md`의 설명도 고칩니다. 바뀐 동작을 설명하는 곳을 찾아 지금 동작과 맞는지 확인하고, 맞지 않으면 고칩니다. `npm run gate`가 실행하는 `test/docs.test.mjs`는 규칙 키, 규칙 이름, 설치 option, 설치되는 파일, 평가 입력 파일, hook script, npm 명령이 문서에 빠짐없이 적혀 있는지만 확인하며 설명 문장이 맞는지는 확인하지 못합니다. Claude Code에서는 Claude가 요청을 마칠 때 `.claude/hooks/docs-sync.mjs` Stop hook이 실행됩니다. 이 hook은 아직 push하지 않은 변경에 동작을 바꾸는 파일이 있으면 문서를 확인하라고 한 번 요구하고 같은 변경에는 다시 요구하지 않습니다. 그러나 다른 agent에서는 이 Stop hook이 실행되지 않으므로 일을 마치기 전에 위 문서를 직접 확인합니다.
 - README와 예시 문서에는 측정한 결과만 씁니다. 숫자는 `npm run eval -- --summary`로 다시 집계할 수 있어야 하고 인용한 답변은 저장된 답변과 글자 하나 다르지 않아야 합니다. 사람이나 생성형 AI가 읽고 판단한 내용은 그 기준을 함께 적습니다.
 - README와 문서에서 두 답변을 비교할 때는 글로 나란히 놓지 않고 이미지로 만듭니다. 글로 나란히 놓으면 독자가 비교하기 어렵기 때문입니다. 이미지에는 무엇이 어떻게 달라졌는지와 왜 달라졌는지를 함께 보여 줍니다. 인용한 답변 원문은 앞 항목의 인용 규칙에 따라 이미지 아래의 `<details>` 블록에 글자 그대로 남깁니다. 이미지는 `npm run compare`로 만듭니다. 이 명령은 `scripts/render-compare.mjs`를 실행합니다. 이 명령에 필요한 option과 README의 비교 이미지를 만든 명령은 `docs/examples.md`의 '재실행 방법' 절에 있습니다. 비교 항목과 설명은 사람이나 생성형 AI가 판단한 내용이므로 이미지를 넣은 문서에 그 판단 기준을 함께 적습니다.
 - 실제 model로 하는 평가는 `npm run eval -- --run`으로 실행합니다. 유료 API를 쓰므로 일반 test에 넣지 않습니다. 요청과 답변은 함께 놓고 검토합니다.
