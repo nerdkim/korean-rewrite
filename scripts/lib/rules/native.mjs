@@ -97,8 +97,28 @@ function exemptSpans(text, phrases) {
 const SPACE = /[ \t\n]+/uy;
 const WORD = /[^ \t\n]+/uy;
 
-/* `@subject:` 항목을 찾습니다. 사건 낱말 뒤 어절을 하나씩 보며 절이 끝나지 않은 다른 주어가 몇 개인지 계산하고, 그 수가 0일 때 나온 활용형만 잡습니다. 다른 주어 없이 연결 어미로 끝나는 어절이 나오면 멈춥니다. */
-function subjectHits(text, nouns, forms) {
+/* 규칙 문서의 목록 키 값을 활용형 목록과 같은 형식으로 읽습니다. 끝에 `-`를 붙인 항목은 그 글자로 시작하는 어절을 모두 가리킵니다. */
+const listForms = (list) => formsOf((list ?? []).join('|'));
+
+/*
+ * 명사와 형태가 같은 활용형이 이 자리에서 동사인지 봅니다.
+ * `날`은 `오류가 날 수 있습니다`에서는 `나다`의 활용형이고 `오류가 다음 날 다시 발생했습니다`에서는 명사입니다.
+ * 동사 `날` 뒤에는 `수`, `때`, `것` 같은 말이 오므로 뒤 어절이 `boundNouns`에 있을 때만 동사로 봅니다.
+ * `nounForms`와 `boundNouns` 가운데 하나라도 비어 있으면 늘 동사로 봅니다.
+ */
+function verbHere(text, word, end, nounForms, boundNouns) {
+  if (nounForms.length === 0 || boundNouns.length === 0 || !matches(bare(word), nounForms)) return true;
+  SPACE.lastIndex = end;
+  const space = SPACE.exec(text);
+  if (space === null || /\n[ \t]*\n/u.test(space[0])) return false;
+  WORD.lastIndex = SPACE.lastIndex;
+  const next = WORD.exec(text);
+  if (next === null || (space[0].includes('\n') && LINE_MARKER.test(next[0]))) return false;
+  return matches(bare(next[0]), boundNouns);
+}
+
+/* `@subject:` 항목을 찾습니다. 사건 낱말 뒤 어절을 하나씩 보며 절이 끝나지 않은 다른 주어가 몇 개인지 계산하고, 그 수가 0일 때 나온 활용형만 잡습니다. 다른 주어 없이 연결 어미로 끝나는 어절이 나오면 멈춥니다. `nounForms`에 든 활용형은 `verbHere`가 동사로 본 자리에서만 잡습니다. */
+function subjectHits(text, nouns, forms, nounForms, boundNouns) {
   if (nouns.length === 0) return [];
   const alternatives = [...nouns].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
   const subject = new RegExp(`(?<![가-힣])(?:${alternatives})${PAREN_NOTE}${SUBJECT_PARTICLE}(?=[ \\t\\n])`, 'gu');
@@ -115,7 +135,7 @@ function subjectHits(text, nouns, forms) {
       if (word === null) break;
       if (space[0].includes('\n') && LINE_MARKER.test(word[0])) break;
       at = word.index + word[0].length;
-      if (matches(bare(word[0]), forms)) {
+      if (matches(bare(word[0]), forms) && verbHere(text, word[0], at, nounForms, boundNouns)) {
         if (depth === 0) {
           hits.push({ index: m.index, at: word.index, end: word.index + bare(word[0]).length + (LEAD.exec(word[0])?.[0].length ?? 0) });
           break;
@@ -157,13 +177,15 @@ export function nativeVerbViolations(text, rules) {
   const plain = stripQuoted(text);
   const spans = exemptSpans(plain, rules.termExempt);
   const outside = (hit) => !spans.some(([from, to]) => from <= hit.at && hit.end <= to);
+  const nounForms = listForms(rules.nativeVerbNounForms);
+  const boundNouns = listForms(rules.nativeVerbBoundNouns);
   const out = [];
   const seen = new Set();
   for (const [key, right] of table) {
     const subject = key.startsWith(SUBJECT_PREFIX);
     const forms = formsOf(subject ? key.slice(SUBJECT_PREFIX.length) : key);
     if (forms.length === 0) continue;
-    const hits = subject ? subjectHits(plain, rules.nativeVerbSubjects ?? [], forms) : wordHits(plain, forms);
+    const hits = subject ? subjectHits(plain, rules.nativeVerbSubjects ?? [], forms, nounForms, boundNouns) : wordHits(plain, forms);
     for (const hit of hits.filter(outside)) {
       if (seen.has(hit.at)) continue;
       seen.add(hit.at);

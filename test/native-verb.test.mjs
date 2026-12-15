@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadRules, parseRuleBlock } from '../scripts/lib/rules.mjs';
+import { loadRules, parseRuleBlock, RULE_FENCE } from '../scripts/lib/rules.mjs';
 import { blockingViolations, checkText } from '../scripts/lib/check.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -179,4 +179,33 @@ test('사건 낱말은 `native-verb-subjects`로 정하고 값을 비우면 `@su
 test('`native-verb-subjects`와 `native-verbs` 키가 없는 예전 규칙 문서에서는 `native-verb`를 검사하지 않는다', () => {
   const old = parseRuleBlock('advisory-rules: colloquial\ncolloquial-words: 근데=그런데');
   assert.deepEqual(caught('오류가 났습니다. 두 결과를 견주어 보았습니다.', old), []);
+});
+
+test('하루를 뜻하는 명사 `날`은 `나다`의 활용형으로 잡지 않는다', () => {
+  for (const text of ['오류가 다음 날 다시 발생했습니다.', '장애가 배포한 날 처음 보고되었습니다.', '비용은 날 단위로 계산됩니다.']) {
+    for (const target of ['doc', 'chat']) assert.deepEqual(caught(text, RULES, target), [], `${target}: ${text}`);
+  }
+});
+
+test('뒤에 `수`, `때`, `것`, `경우` 같은 말이 온 동사 `날`은 잡는다', () => {
+  for (const text of ['오류가 날 수 있습니다.', '장애가 날 경우에는 알립니다.', '문제가 다시 날 때 알립니다.', '충돌이 날 것입니다.', '오류가 날\n수 있습니다.']) {
+    assert.equal(caught(text).length, 1, JSON.stringify(text));
+  }
+});
+
+test('`날` 뒤에 빈 줄이 있거나 다음 줄이 목록 표시로 시작하거나 뒤 어절이 없으면 동사로 보지 않는다', () => {
+  for (const text of ['오류가 날\n\n수 있습니다.', '오류가 날\n- 수 있습니다.', '오류가 날']) {
+    assert.deepEqual(caught(text), [], JSON.stringify(text));
+  }
+});
+
+test('`native-verb-noun-forms`나 `native-verb-bound-nouns`가 비었거나 없으면 `날`을 늘 동사로 본다', () => {
+  const block = new RegExp('```' + RULE_FENCE + '\\n([\\s\\S]*?)```', 'u').exec(readFileSync(join(ROOT, 'docs', 'rules.md'), 'utf-8'))[1];
+  const emptied = (keys) => parseRuleBlock(keys.reduce((body, key) => body.replace(new RegExp(`^${key}:.*$`, 'mu'), `${key}:`), block));
+  for (const keys of [['native-verb-noun-forms', 'native-verb-bound-nouns'], ['native-verb-noun-forms'], ['native-verb-bound-nouns']]) {
+    assert.equal(caught('오류가 다음 날 다시 발생했습니다.', emptied(keys)).length, 1, keys.join(', '));
+  }
+  const old = parseRuleBlock(block.replace(/^native-verb-(?:noun-forms|bound-nouns):.*\n/gmu, ''));
+  assert.equal(caught('오류가 다음 날 다시 발생했습니다.', old).length, 1);
+  assert.equal(caught('오류가 날 수 있습니다.', old).length, 1);
 });
