@@ -45,6 +45,7 @@ const TABLE_DETAIL = {
     `IT 용어를 번역어로 썼을 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 그대로 둡니다.`,
   'hanja-word': (shown, right) => `한자 관형사나 어려운 한자어를 썼습니다: ${replacement(shown, right)}`,
   colloquial: (shown, right) => `구어 표현을 썼습니다: ${replacement(shown, right)} 격식 있는 문어체로 씁니다.`,
+  'formal-word': (shown, right) => `격식 있는 문어체에서 다른 말로 고칠 낱말을 썼습니다: ${replacement(shown, right)}`,
 };
 
 /*
@@ -103,10 +104,11 @@ export function vocabularyViolations(text, rules, target, options = {}) {
     );
   }
 
-  /* 4) 한자 관형사, 어려운 한자어, 구어 표현입니다. 일반 독자가 읽는 글에도 적용합니다. */
+  /* 4) 한자 관형사, 어려운 한자어, 구어 표현, 격식 있는 문어체에서 다른 말로 고칠 낱말입니다. 일반 독자가 읽는 글에도 적용합니다. */
   const styleTables = [
     { map: rules.hanjaWords ?? new Map(), rule: 'hanja-word' },
     { map: rules.colloquialWords ?? new Map(), rule: 'colloquial' },
+    { map: rules.formalWords ?? new Map(), rule: 'formal-word' },
   ];
   out.push(
     ...reportFirstPerEntry(text, findTableWords(text, styleTables, rules.termExempt ?? []), (hit) =>

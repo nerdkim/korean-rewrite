@@ -148,6 +148,11 @@ README, 문서, 블로그 글, 보고서, PR과 issue에 올리는 글, 답변�
 - `hanja-words`에 적은 한자 관형사와 어려운 한자어는 `hanja-word` 경고입니다. 기본값에는 `향후`, `익일`, `금번`, `제고`, `상이`, `제반`, `소정`, `의거`, `당해 연도`와 관형사 `본`, `타`, `동`이 들어 있습니다. `변경`, `동일`, `현재`, `해당`, `기존`처럼 흔히 쓰는 한자어는 그대로 씁니다.
 - 관형사 `본`은 문장 첫머리에 홀로 쓴 것만 잡습니다. `앞에서 본 문서`처럼 동사 `보다`의 관형사형 `본`과 구별하기 어렵기 때문입니다. `타`와 `동`은 뒤에 조사나 어미 없이 홀로 쓴 것만 잡습니다.
 - `colloquial-words`에 적은 구어 표현은 `colloquial` 경고입니다. 기본값은 `-구요`, `-길래`, `되게`, `근데`입니다. `좀`과 접속 부사 `그러니까`는 기본값에 넣지 않았습니다.
+- `formal-words`에 적은 낱말은 `formal-word` 경고입니다. 기본값은 `날수=일수` 한 줄입니다. 검사기는 `날수`를 쓴 글에 `일수`로 고치라고 알립니다. 형식은 `원문=대신 쓸 말`이고 `|`, `_`, `^`, `-` 표시는 `hanja-words`와 같은 뜻입니다. `날수`처럼 고유어가 섞여 있어 한자어로 바꿀 낱말을 이 키에 더 넣을 수 있습니다. 보고 문구는 `격식 있는 문어체에서 다른 말로 고칠 낱말을 썼습니다: "날수" → "일수".`입니다.
+- 검사기는 `hanja-words`, `colloquial-words`와 같은 함수로 이 표의 낱말을 찾습니다. 앞에 한글이나 숫자가 붙지 않은 `날수`를 찾습니다. 뒤에 한글이 이어지면 `-별`, `-상` 같은 접미사 두 개까지와 그 뒤의 조사, 서술격 조사, `하다`, `되다`, `시키다`의 활용형만 허용합니다. 그래서 조사가 붙은 꼴을 표에 따로 적지 않아도 `날수가`, `날수는`, `날수를`, `날수에`, `날수입니다`, `날수별로`와 표 칸에 홀로 쓴 `날수`(`| 대기 날수 | 3 |`)를 잡습니다. `날수록`(`차이가 날수록`), 띄어 쓴 `오늘날 수요`와 `날 수`(`오류가 날 수 있습니다`), `일수`, 따옴표 안의 인용, 인라인 코드, 코드 블록은 잡지 않습니다. 같은 항목은 글 하나에서 한 번만 보고합니다.
+- `날수`는 표준국어대사전의 표제어이고 법령에도 쓰인 정상 낱말입니다. 따라서 이 규칙은 틀린 말을 막는 규칙이 아니라 문체 규칙이며 `hanja-word`, `colloquial`, `native-verb`처럼 경고로 둡니다. `formal-word`는 `advisory-rules`와 `review-rules`에 들어 있습니다. 따라서 검사기는 이 규칙에 걸린 표현을 경고로 보고하고 hook은 쓰기를 막지 않습니다. PreToolUse hook은 이번에 바꾼 문단에서 새로 발생한 경고를 Claude에게 알립니다. 오류로 쓰려는 프로젝트는 `advisory-rules`에서 `formal-word`를 뺍니다. 그러면 hook이 `날수`가 든 파일 쓰기, commit, PR을 막고 Stop hook이 답변을 한 번 다시 쓰게 합니다.
+- 기존 표 세 개 가운데 어느 것도 이 규칙에 맞지 않아 새 키를 두었습니다. `colloquial-words`에 넣으면 보고 문구가 구어 표현을 썼다는 말이 되는데 `날수`는 구어가 아닙니다. `hanja-words`는 어려운 한자어를 쉬운 말로 바꾸는 표이므로 고유어가 섞인 말을 한자어로 바꾸는 이 규칙과 방향이 반대입니다. `native-verbs`는 동사 활용형을 적는 표인데 `날수`는 활용하지 않는 명사입니다.
+- 이 규칙은 `hanja-word`, `colloquial`처럼 일반 독자가 읽는 글에도 적용합니다. 코드 블록 안쪽을 다시 검사할 때는 이 표를 비워 적용하지 않습니다. `term-exempt`에 적은 구절은 이 표에도 적용합니다. 값을 비우거나 키가 없으면 검사하지 않습니다. 이 규칙의 한계는 `docs/limits.md`에 있습니다.
 - `native-verb-subjects`에 적은 낱말(이 문서에서는 사건 낱말이라고 부릅니다) 뒤에 `나다`나 `생기다`를 쓴 문장은 `native-verb` 경고입니다. `오류가 났습니다`, `비용이 생겼습니다`가 여기에 듭니다. 같은 규칙이 `견주다`를 쓴 문장도 잡습니다. `native-verb-subjects`와 `native-verbs`의 형식은 [설정](#설정) 절에 있습니다.
 - `나다`와 `생기다`는 사건 낱말이 주어일 때만 잡습니다. 검사기는 낱말 바로 뒤에 조사 `이`, `가`, `은`, `는`, `도` 가운데 하나가 붙고 그 뒤에 공백이 오는 자리에서 시작해 뒤 어절을 하나씩 보면서 활용형과 맞는 어절을 찾습니다. 사이에 낀 어절은 10개까지 봅니다. 그래서 `오류가 드물게 납니다`, `이 요금은 적어도 지난달부터 계속 나고 있습니다`, `비용은 AWS 쪽에서 생깁니다`를 잡습니다.
 - 낱말 앞에 한글이 붙어 있으면 다른 낱말로 보고 잡지 않습니다(`교통사고가 났습니다`). 낱말과 조사 사이의 괄호 설명은 건너뜁니다. 그래서 `오류(timeout)가 났습니다`는 잡습니다.
@@ -203,7 +208,7 @@ README, 문서, 블로그 글, 보고서, PR과 issue에 올리는 글, 답변�
 글을 고칠 때는 원문의 뜻을 지켜야 합니다. 따라서 자연스러운 표현을 바꾸거나 원문에 없는 사실을 덧붙여야 통과하는 규칙은 오류로 두지 않습니다.
 
 `책을 가지고 있습니다`, `예전에는 서울에 살았었습니다`는 문맥에 맞는 표현인데도 `translationese`에 걸립니다. `디스크에서 자리를 차지하는 파일입니다`와 `사과 세 개에 두 개를 더하면 다섯 개가 됩니다`도 `literal-verb`에 걸립니다.
-소유, 시제, 비유, 셈을 나타내는 정상적인 문장에도 같은 구절이 들어가므로 두 규칙은 경고로만 둡니다. `native-verb`(`견주다`와 사건 낱말 뒤의 `나다`, `생기다`), IT 용어 표의 경고 두 가지, 한자어, 구어 표현, 접속 부사 규칙도 같은 이유로 경고로만 둡니다. `두 값을 견주어 보았습니다`와 `오류가 났습니다`는 문맥에 맞는 표현이고, `시험에 이 문제가 났습니다`처럼 일어난다는 뜻이 아닌 문장에도 같은 꼴이 들어가기 때문입니다.
+소유, 시제, 비유, 셈을 나타내는 정상적인 문장에도 같은 구절이 들어가므로 두 규칙은 경고로만 둡니다. `native-verb`(`견주다`와 사건 낱말 뒤의 `나다`, `생기다`), IT 용어 표의 경고 두 가지, 한자어, 구어 표현, `formal-word`(`날수`), 접속 부사 규칙도 같은 이유로 경고로만 둡니다. `두 값을 견주어 보았습니다`와 `오류가 났습니다`는 문맥에 맞는 표현이고, `시험에 이 문제가 났습니다`처럼 일어난다는 뜻이 아닌 문장에도 같은 꼴이 들어가기 때문입니다. `날수`는 표준국어대사전의 표제어이고 법령에도 쓰이는 낱말이므로 `formal-word`는 틀린 말을 막는 규칙이 아니라 문체를 고치는 규칙입니다.
 
 `transliteration`은 말투처럼 프로젝트가 정한 표기 정책이므로 개발자가 읽는 파일, commit 메시지, PR과 issue에 올리는 글에서는 오류로 둡니다. `lowercase-start`와 `currency-notation`도 같은 이유로 오류로 둡니다. 제목 형식을 보는 `heading-form`도 프로젝트가 정한 정책이므로 같은 글에서 오류로 둡니다.
 
@@ -229,11 +234,11 @@ README, 문서, 블로그 글, 보고서, PR과 issue에 올리는 글, 답변�
 `@subject:`를 붙인 항목에서 `native-verb-noun-forms`의 활용형은 바로 뒤 어절이 `native-verb-bound-nouns`에 있을 때만 동사로 봅니다. 검사기는 어절을 비교하기 전에 앞뒤의 괄호, 따옴표, 굵은 글씨 표시, 문장 부호를 뗍니다. 두 키 가운데 하나라도 값을 비우거나 키가 없으면 `날`을 늘 동사로 봅니다.
 `translationese-patterns`와 `literal-verbs`에서 대신 쓸 표현이 여럿이면 `또는`으로 나눠 적습니다. 검사기는 나눈 표현을 하나씩 따옴표로 감싸 보여 주고 문맥에 맞는 말을 고르라고 안내합니다. `translationese-patterns`와 `literal-verbs` 항목의 `=` 뒤에 마침표로 끝나는 문장을 적으면 검사기는 그 문장을 안내로 그대로 보여 줍니다.
 제목이나 항목 이름이 낱말 하나뿐일 때만 잡을 번역투 이름은 `translationese-headings`에 `원문=후보` 형식으로 적습니다. 기본값은 `왜=문제 및 원인 또는 배경`입니다. 대신 쓸 이름이 여럿이면 `또는`으로 나눠 적습니다. 검사기는 나눈 이름을 하나씩 따옴표로 감싸 보여 줍니다. 검사기는 Markdown 제목(`## 왜`, `### 왜?`), 굵은 글씨로 쓴 줄(`**왜**`), 콜론 앞에 둔 항목 이름(`왜:`, `- **왜:**`, `**왜**:`), 표 구분 줄 바로 위에 있는 머리글 칸을 봅니다. 이 가운데 키에 적은 낱말 하나만 쓴 것을 잡습니다. `## 왜 이런 일이 생기나`처럼 `왜` 뒤에 다른 말이 붙은 제목, 문장 속 `왜`, `>`로 시작하는 인용 줄, 코드 블록과 인라인 코드, 표 본문 칸은 잡지 않습니다. 이 키에 걸린 줄은 `translationese` 규칙으로 보고합니다. `translationese-patterns`는 글 어디에서나 구절을 찾으므로 `왜`처럼 문장 안에서는 자연스러운 낱말은 `translationese-headings`에 적습니다.
-낱말 표 키(`banned-transliteration`, `ambiguous-transliteration`, `banned-translation`, `hanja-words`, `colloquial-words`)는 `원문=대신 쓸 말` 형식으로 적습니다. 원문을 `|`로 나눠 여러 표기를 한 항목에 적을 수 있습니다(`디렉터리|디렉토리=directory`). 원문 앞에 `_` 기호를 붙이면 조사나 어미 없이 홀로 쓴 낱말만 잡고 `^` 기호를 붙이면 그 가운데 문장 첫머리에 쓴 낱말만 잡습니다. `-` 기호를 붙이면 앞말에 붙여 쓴 어미만 잡습니다(`-구요`).
+낱말 표 키(`banned-transliteration`, `ambiguous-transliteration`, `banned-translation`, `hanja-words`, `colloquial-words`, `formal-words`)는 `원문=대신 쓸 말` 형식으로 적습니다. 원문을 `|`로 나눠 여러 표기를 한 항목에 적을 수 있습니다(`디렉터리|디렉토리=directory`). 원문 앞에 `_` 기호를 붙이면 조사나 어미 없이 홀로 쓴 낱말만 잡고 `^` 기호를 붙이면 그 가운데 문장 첫머리에 쓴 낱말만 잡습니다. `-` 기호를 붙이면 앞말에 붙여 쓴 어미만 잡습니다(`-구요`).
 
 ```korean-style-rules
-advisory-rules: translationese, literal-verb, comma-per-sentence, comma-segment-length, comma-after-conjunctive-adverb, comma-after-connective, sentence-too-long, nominalization, demonstrative-density, suffix-jeok-density, particle-ui-density, redundant-plural, bound-english, repeated-gloss, bold-density, contrast-density, inclusive-term, hybrid-negation, korean-required, ambiguous-transliteration, loose-translation, adverb-after-reason, hanja-word, colloquial, native-verb
-review-rules: translationese, literal-verb, redundant-plural, comma-after-conjunctive-adverb, hybrid-negation, inclusive-term, sentence-too-long, adverb-after-reason, hanja-word, colloquial, native-verb
+advisory-rules: translationese, literal-verb, comma-per-sentence, comma-segment-length, comma-after-conjunctive-adverb, comma-after-connective, sentence-too-long, nominalization, demonstrative-density, suffix-jeok-density, particle-ui-density, redundant-plural, bound-english, repeated-gloss, bold-density, contrast-density, inclusive-term, hybrid-negation, korean-required, ambiguous-transliteration, loose-translation, adverb-after-reason, hanja-word, colloquial, formal-word, native-verb
+review-rules: translationese, literal-verb, redundant-plural, comma-after-conjunctive-adverb, hybrid-negation, inclusive-term, sentence-too-long, adverb-after-reason, hanja-word, colloquial, formal-word, native-verb
 chat-advisory-rules: transliteration, lowercase-start, currency-notation, heading-form
 register: 합니다체
 banned-address: 당신
@@ -317,6 +322,7 @@ heading-form-exempt: 즐겨찾기, 길찾기, 붙여넣기, 미리보기
 heading-form-exempt: _보기, _읽기, _쓰기, _가져오기, _불러오기, _내려받기, _내보내기
 hanja-words: 향후=앞으로, 익일=다음 날, 금번=이번, 제고=높이다, 상이=다르다, 제반=모든, 소정=정해진, 의거=따라, 당해 연도=해당 연도, ^본=이, _타=다른, _동=같은
 colloquial-words: -구요=-고요, -길래=-아서 또는 -므로, 되게=매우, 근데=그런데
+formal-words: 날수=일수
 native-verb-subjects: 비용, 요금, 과금, 금액, 오류, 에러, 장애, 문제, 지연, 사고, 충돌, 손실, 예외, 실패, 경고, 버그
 native-verbs: @subject:나는-|나고|나고서|나며|나면|나면서|나서|나도|나도록|나지|나지만|나지요|나지는|나지도|나게-|나기-|나니-|나던-|나든-|나자|나자마자|나다|나므로|나요|나죠|나네|난|날|나곤|나다가|났-|납니-|난다-|나겠-|나려-|나더-|날지-|날까-=일어난다는 뜻이면 `발생하다`로 고칩니다.
 native-verbs: @subject:생기-|생겨-|생긴-|생길-|생깁-|생겼-=일어난다는 뜻이면 `발생하다`로 고칩니다.
@@ -407,7 +413,7 @@ banned-attribution: Generated with [Claude Code], Generated with Claude Code, no
 | `banned-transliteration`  | 개발자가 읽는 글에서 오류로 막을 IT 용어의 한글 음차와 대신 쓸 영어 원어입니다. 0.4.1까지의 검사기는 낱말 경계를 보지 않고 글에서 이 원문을 그대로 찾습니다. |
 | `ambiguous-transliteration`  | 일반 뜻으로도 흔히 쓰여 경고로만 알릴 IT 용어의 한글 음차와 대신 쓸 영어 원어입니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `banned-translation`  | IT 용어를 옮긴 번역어와 대신 쓸 영어 원어입니다. 0.4.1까지의 검사기는 답변에서만 이 키를 봅니다. |
-| `term-exempt`  | IT 용어 표, `hanja-words`, `colloquial-words`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
+| `term-exempt`  | IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `general-reader-globs`  | 일반 독자가 읽는 글로 볼 경로 pattern입니다. 이 경로의 파일에는 IT 용어 표 규칙을 적용하지 않습니다. 기본값은 비어 있습니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `lowercase-start-exempt`  | 문장, 제목, 목록 항목, 표 칸의 첫머리에 소문자로 써도 되는 영어 이름입니다. 기본값은 `npm`, `npx`, `pnpm`, `nginx`입니다. 값을 비우면 예외 없이 검사하고 키가 없으면 `lowercase-start` 검사를 하지 않습니다. 0.5.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `currency-symbols`  | 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. `원문=기호` 형식으로 적고 기본값은 `달러=$`입니다. 값을 비우거나 키가 없으면 검사하지 않습니다. 0.5.1까지의 검사기는 이 키를 읽지 않습니다. |
@@ -415,6 +421,7 @@ banned-attribution: Generated with [Claude Code], Generated with Claude Code, no
 | `heading-form-exempt`  | 제목 끝에 있어도 `heading-form`으로 잡지 않을 낱말입니다. 기본값은 27개입니다. 원래 명사인 낱말 16개, 프로그램 화면에 기능 이름으로 나오는 낱말 4개, 앞에 `_`를 붙인 낱말 7개입니다. 목록은 [제목 형식](#제목-형식) 절에 있습니다. 앞에 `_`를 붙인 낱말과 `보기`처럼 `heading-form-endings`의 꼴과 글자가 같은 낱말은 제목이 그 낱말 하나뿐일 때만 잡지 않습니다. 0.6.0까지의 검사기는 이 키를 읽지 않습니다. |
 | `hanja-words`  | 한자 관형사, 어려운 한자어와 대신 쓸 쉬운 말입니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `colloquial-words`  | 격식 있는 문어체에 쓰지 않는 구어 표현과 대신 쓸 말입니다. 0.4.1까지의 검사기는 이 키를 읽지 않습니다. |
+| `formal-words`  | 격식 있는 문어체에서 다른 말로 고칠 낱말과 대신 쓸 말입니다. 0.8.1까지의 검사기는 이 키를 읽지 않습니다. |
 | `native-verb-subjects`  | 주어로 쓸 때 뒤에 `나다`, `생기다` 대신 `발생하다`를 쓸 낱말입니다. 이 낱말이 주어이고 뒤에 `나다`, `생기다`를 쓰면 `native-verb`로 잡습니다. 쉼표로 나눠 적고 기본값은 16개입니다. 값을 비우면 `native-verbs`에서 `@subject:`를 붙인 항목은 검사하지 않습니다. 0.8.0까지의 검사기는 이 키를 읽지 않습니다. |
 | `native-verbs`  | `native-verb`로 잡을 동사 활용형과 대신 쓸 말입니다. `원문=대신 쓸 말` 형식으로 적고, 항목 앞에 `@subject:`를 붙이면 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. 활용형 끝의 `-`는 그 글자로 시작하는 어절을 모두 잡는다는 뜻입니다. 값을 비우면 이 검사를 하지 않습니다. 표기 방식은 [설정](#설정) 절에 있습니다. 0.8.0까지의 검사기는 이 키를 읽지 않습니다. |
 | `native-verb-noun-forms`  | `native-verbs`의 활용형 가운데 명사와 형태가 같은 활용형입니다. 쉼표로 나눠 적고 기본값은 `날`입니다. `@subject:`를 붙인 항목에서 이 활용형은 바로 뒤 어절이 `native-verb-bound-nouns`에 있을 때만 `native-verb`로 잡습니다. 이 키나 `native-verb-bound-nouns`의 값을 비우거나 키가 없으면 `날`을 늘 동사로 봅니다. 0.8.1까지의 검사기는 이 키를 읽지 않습니다. |
@@ -482,6 +489,7 @@ banned-attribution: Generated with [Claude Code], Generated with Claude Code, no
 | `heading-form` | `## 다시 설치하기`, `## 쓰는 법`, `## 설치하면 바뀌는 것`처럼 동사를 명사처럼 쓴 꼴로 끝나는 Markdown 제목입니다. `재설치`, `설치 방법`, `설치 후 변경 사항`처럼 `법`, `것`, `때`, `일`이 아닌 명사로 끝나는 명사구로 씁니다. 답변과 도구에 넘기는 글에서는 경고로 보고합니다. |
 | `hanja-word` | 한자 관형사나 어려운 한자어입니다. |
 | `colloquial` | 격식 있는 문어체에 쓰지 않는 구어 표현입니다. |
+| `formal-word` | 격식 있는 문어체에서 다른 말로 고칠 낱말입니다. |
 | `native-verb` | 사건이나 현상이 일어난 일을 `나다`, `생기다`로 쓴 문장과 `견주다`를 쓴 문장입니다. 일어난다는 뜻이 아닌 `나다`로 썼으면 그대로 둡니다. |
 | `adverb-after-reason` | 이유 문장 바로 뒤 문장을 시작한 `그래서` 같은 접속 부사입니다. 앞 문장의 일 때문에 뒤 문장의 일이 일어났으면 그대로 둡니다. |
 | `required-spelling` | 팀 표기와 다른 용어입니다. |

@@ -170,7 +170,7 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 - 규칙 문서의 `general-reader-globs`에 `notices/**`처럼 경로 pattern을 적습니다. 형식은 `doc-globs`와 같습니다.
 - 문서 파일 첫머리에 `<!-- korean-style: general-reader -->` 줄을 넣습니다. 이 줄은 문서 파일에만 쓸 수 있습니다.
 
-검사기는 격식 있는 문어체에 맞지 않는 한자 관형사와 어려운 한자어(`hanja-words`), 구어 표현(`colloquial-words`)을 경고로만 알립니다. 한자어 경고는 `hanja-words`, 구어 표현 경고는 `colloquial-words`의 값을 비우면 꺼집니다.
+검사기는 격식 있는 문어체에 맞지 않는 한자 관형사와 어려운 한자어(`hanja-words`), 구어 표현(`colloquial-words`), 다른 말로 고칠 낱말(`formal-words`)을 경고로만 알립니다. 세 경고는 각각 `hanja-words`, `colloquial-words`, `formal-words`의 값을 비우면 꺼집니다. `formal-words`의 기본값은 `날수=일수`이므로 `날수`를 쓴 글에는 `일수`로 고치라는 경고가 나옵니다.
 
 `때문입니다`처럼 이유를 밝히는 말로 끝난 문장 바로 다음 문장이 `그래서`로 시작할 때도 검사기는 경고로만 알립니다. 이유 문장이 근거와 결론 사이에 끼어 결론이 무엇을 근거로 하는지 흐려졌을 수 있다는 경고입니다. 이유를 밝히는 문장을 끝내는 말(기본값 `때문입니다`, `때문이다`, `때문이에요`, `때문이죠`)은 `reason-endings`에 적혀 있습니다. 그 문장 바로 다음 문장 첫머리에 오면 알릴 접속 부사(기본값 `그래서`)는 `result-adverbs`에 적혀 있습니다. `그래서` 경고는 `reason-endings`나 `result-adverbs`의 값을 비우면 꺼집니다.
 
