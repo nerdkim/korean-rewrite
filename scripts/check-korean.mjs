@@ -343,6 +343,12 @@ export const SELF_CHECK_CASES = [
   ['commit 메시지의 Claude 공동 작성자 줄은 위반', '변경을 정리했습니다.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', true, 'commit'],
   ['사용자가 정한 공동 작성자 줄은 통과', '변경을 정리했습니다.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>', false, 'commit'],
 
+  /* --- Bot의 글 ---  여섯째 값은 `checkText`에 넘기는 검사 option입니다. `{ bot: true }`를 넘긴 글에만 `self-reference`를 적용합니다. */
+  ['Bot의 글에서 자기 자신을 부른 `제가`는 위반', '제가 내일 다시 확인하겠습니다.', true, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글에서 1인칭 관형어 `제`는 위반', '그 작업에는 제 자격 증명에 없는 권한이 필요합니다.', true, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글이어도 다른 낱말에 든 `제가`와 `제1조`는 통과', '문제가 있어 제1조를 다시 읽었습니다.', false, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글이어도 1인칭이 아닌 `제 역할`과 `제 시간`은 통과', 'Cache가 제 역할을 하지 못했습니다. 작업은 제 시간에 끝났습니다.', false, 'chat', '합니다체', { bot: true }],
+
   /* --- 말투를 바꿔 실행하는 케이스 ---  말투마다 걸려야 하는 문장과 걸리면 안 되는 문장을 하나 이상씩 둡니다. */
   ['해요체로 정하면 해요체 문장은 통과', '확인했어요. 곧 알려 드릴게요.', false, 'chat', '해요체'],
   ['해요체로 정하면 합니다체 문장은 위반', '확인했습니다. 곧 알려 드리겠습니다.', true, 'chat', '해요체'],
@@ -356,12 +362,12 @@ function runSelfCheck(r) {
   const tool = toolRoot();
   const reference = loadRules(join(tool, 'docs', basename(tool) === '.korean-style' ? 'defaults.md' : 'rules.md'));
   let failed = 0;
-  for (const [label, input, expect, target, register = '합니다체'] of SELF_CHECK_CASES) {
+  for (const [label, input, expect, target, register = '합니다체', options = {}] of SELF_CHECK_CASES) {
     /* 자체 검사 케이스는 프로젝트 규칙 대신 도구에 들어 있는 기본 규칙으로 검사합니다. */
     const rules = withRegister(reference, register);
     let got;
     try {
-      got = checkText(input, rules, target).length > 0;
+      got = checkText(input, rules, target, options).length > 0;
     } catch (err) {
       got = `예외 ${err.message}`;
     }
@@ -372,7 +378,7 @@ function runSelfCheck(r) {
     );
     if (!ok && typeof got === 'boolean') {
       process.stdout.write(`        입력: ${JSON.stringify(input)}\n`);
-      const v = checkText(input, rules, target);
+      const v = checkText(input, rules, target, options);
       if (v.length > 0) process.stdout.write(`${formatViolations(v, rules)}\n`);
     }
   }
@@ -485,6 +491,8 @@ function main() {
     process.stderr.write(`--target은 ${TARGETS.join(', ')} 가운데 하나여야 합니다.\n`);
     process.exit(2);
   }
+  /* `--bot`을 주면 bot이 쓴 글로 보고 `self-reference` 규칙도 적용합니다. */
+  const bot = argv.includes('--bot');
 
   if (argv.includes('--text') || argv.includes('--stdin')) {
     const target = forced ?? 'chat';
@@ -500,7 +508,7 @@ function main() {
         process.exit(2);
       }
     }
-    const v = checkText(text, r, target);
+    const v = checkText(text, r, target, { bot });
     if (v.length === 0) {
       process.stdout.write(`${passLabel(r)} (${target})\n`);
       process.exit(exitCodeForPass(r));
@@ -517,7 +525,7 @@ function main() {
     }
     const path = resolve(p);
     const own = rulesFor(path);
-    const { target, violations } = checkFile(path, own.rules, own.root, forced);
+    const { target, violations } = checkFile(path, own.rules, own.root, forced, { bot });
     const rel = toProjectRelative(path, PROJECT_ROOT) ?? path;
     if (target === null) {
       process.stdout.write(`검사 대상이 아닙니다: ${rel}\n`);
@@ -551,7 +559,7 @@ function main() {
   }
 
   process.stderr.write(
-    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
+    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--bot] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
   );
   process.exit(2);
 }

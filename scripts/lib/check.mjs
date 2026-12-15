@@ -17,6 +17,7 @@ import { attributionViolations } from './rules/attribution.mjs';
 import { notationViolations } from './rules/notation.mjs';
 import { habitViolations } from './rules/habits.mjs';
 import { nativeVerbViolations } from './rules/native.mjs';
+import { selfReferenceViolations } from './rules/selfReference.mjs';
 
 /* 문서가 일반 독자가 읽는 글이라고 밝히는 줄입니다. 코드 블록 밖에 이 줄이 있으면 파일 전체에 IT 용어 표 규칙을 적용하지 않습니다. */
 export const GENERAL_READER_MARK = /^[ \t]*<!--[ \t]*korean-style:[ \t]*general-reader[ \t]*-->[ \t]*$/mu;
@@ -31,6 +32,7 @@ function isGeneralReader(text, target, path, rules) {
  * 텍스트 하나를 검사해 위반 목록을 돌려줍니다.
  * `options.path`는 파일 경로입니다. 소스 파일에서 주석을 뽑을 때와 일반 독자용 경로를 가릴 때 씁니다.
  * `options.toolInput`이 true이면 도구에 넘기는 글로 봅니다. 이때는 답변과 마찬가지로 `chat-advisory-rules`에 든 규칙에 걸린 표현을 경고로 보고합니다.
+ * `options.bot`이 true이면 bot이 쓴 글로 봅니다. 이때만 bot이 자기 자신을 1인칭으로 부른 곳을 찾는 `self-reference` 규칙을 적용합니다.
  */
 export function checkText(input, rules, target = 'chat', options = {}) {
   if (typeof input !== 'string' || input.trim().length === 0) return [];
@@ -76,12 +78,13 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     ...densityViolations(text, rules),
     ...attributionViolations(text, rules),
     ...notationViolations(text, rules, rawText),
+    ...(options.bot === true ? selfReferenceViolations(text, rules) : []),
   ];
 
   if (!inFence) {
     const fenced = onlyFenced(rawText, [RULE_FENCE]);
     if (fenced.trim().length > 0) {
-      for (const v of checkText(fenced, fenceRules(rules), target, { inFence: true, toolInput, generalReader })) {
+      for (const v of checkText(fenced, fenceRules(rules), target, { inFence: true, toolInput, generalReader, bot: options.bot === true })) {
         violations.push({
           ...v,
           detail: `${v.detail} 코드 블록 안에서 찾은 위반입니다.`,
@@ -153,11 +156,12 @@ export function formatToolViolations(problems, rules) {
   return [head, ...body, sourceNote(rules)].join('\n');
 }
 
-export function checkFile(absPath, rules, projectRoot, forcedTarget) {
+/* `options.bot`은 `checkText`에 그대로 넘깁니다. */
+export function checkFile(absPath, rules, projectRoot, forcedTarget, options = {}) {
   const rel = toProjectRelative(absPath, projectRoot) ?? absPath;
   const target = forcedTarget ?? targetForPath(rel, rules);
   if (target === null) return { rel, target: null, violations: [] };
-  const violations = checkText(readFileSync(absPath, 'utf-8'), rules, target, { path: rel });
+  const violations = checkText(readFileSync(absPath, 'utf-8'), rules, target, { path: rel, bot: options.bot === true });
   return { rel, target, violations };
 }
 

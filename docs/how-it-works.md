@@ -235,8 +235,8 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 2. **일반 독자가 읽는 글인지 판단:** 경로가 `general-reader-globs`에 들었거나, 종류가 `doc`인 글의 코드 블록 밖에 `<!-- korean-style: general-reader -->` 줄이 있으면 일반 독자가 읽는 글로 봅니다. 이런 글에는 IT 용어 표 규칙을 적용하지 않습니다.
 3. **주석 추출:** 종류가 `comment`이면 확장자별 주석 문법(`//`, `/* */`, `#`, `--`, Python docstring)으로 주석만 남기고 문자열 literal은 지웁니다. 한글이 든 줄만 남긴 뒤 `doc`으로 검사합니다.
 4. **코드 제외:** 코드 블록과 인라인 코드를 같은 길이의 공백으로 바꿉니다. 줄 수가 그대로이므로 보고하는 줄 번호가 원문과 맞습니다. 코드 블록은 백틱이나 물결표 세 개 이상으로 시작하는 줄에서 열립니다. 여는 줄과 같은 글자를 같은 개수 이상 쓰고 다른 글자는 없는 줄에서 닫힙니다. 따라서 백틱 네 개로 연 코드 블록 안에 백틱 세 개로 감싼 예제를 넣을 수 있습니다.
-5. **규칙 실행:** `scripts/lib/rules/`의 규칙 module 열두 개를 차례로 실행해 위반을 모읍니다.
-6. **코드 블록 검사:** 코드 블록 안쪽은 따로 꺼내 일부 규칙으로만 검사합니다. 금지 문자(emoji 제외), 말투, 외래어 표기, 오타 규칙을 적용합니다. 수량 표현 뒤에 쓴 복수 접미사와 차별 소지가 있는 용어, 생성 표시도 봅니다. 호칭과 팀 용어 표기는 `chat`에서만 봅니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많으므로 IT 용어 표, 한자어, 구어 표현, `native-verb`, 접속 부사 규칙은 적용하지 않습니다. 규칙 설정 블록(`korean-style-rules`)은 뺍니다.
+5. **규칙 실행:** `scripts/lib/rules/`의 규칙 module 열두 개를 차례로 실행해 위반을 모읍니다. 호출한 쪽이 `options`에 `{ bot: true }`를 넘겨 bot의 글이라고 알렸으면 `selfReference.mjs`도 실행합니다.
+6. **코드 블록 검사:** 코드 블록 안쪽은 따로 꺼내 일부 규칙으로만 검사합니다. 금지 문자(emoji 제외), 말투, 외래어 표기, 오타 규칙을 적용합니다. 수량 표현 뒤에 쓴 복수 접미사와 차별 소지가 있는 용어, 생성 표시도 봅니다. Bot의 글이면 `self-reference`도 봅니다. 호칭과 팀 용어 표기는 `chat`에서만 봅니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많으므로 IT 용어 표, 한자어, 구어 표현, `native-verb`, 접속 부사 규칙은 적용하지 않습니다. 규칙 설정 블록(`korean-style-rules`)은 뺍니다.
 7. **등급 분류:** `advisory-rules`에 든 규칙의 위반은 경고로, 나머지는 오류로 나눕니다. 종류가 `chat`인 글과 도구에 넘기는 글에서는 `chat-advisory-rules`에 든 규칙의 위반도 경고로 나눕니다. Hook은 오류가 있을 때만 막습니다.
 
 | 종류 | 검사하는 글 | 적용하는 규칙 |
@@ -253,7 +253,7 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 
 ## 규칙 module
 
-`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열두 개를 아래 표의 순서대로 실행합니다.
+`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열세 개를 아래 표의 순서대로 실행합니다. 맨 끝의 `selfReference.mjs`는 bot의 글일 때만 실행하고 나머지 열두 개는 늘 실행합니다.
 
 | Module | 보는 것 | 기본 등급 |
 | --- | --- | --- |
@@ -269,6 +269,7 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 | `density.mjs` | 조사가 붙은 영어 낱말, 같은 용어를 거듭 설명한 곳, 굵은 글씨, 대조 구문이 나오는 빈도 | 경고 |
 | `attribution.mjs` | Claude Code가 commit 메시지와 PR 설명에 붙이는 생성 표시 | 오류 |
 | `notation.mjs` | 문장, 제목, 목록 항목, 표 칸의 첫머리에 소문자로 쓴 영어 낱말, 숫자 뒤에 `달러`를 붙인 금액, 동사를 명사처럼 쓴 꼴로 끝나는 Markdown 제목 | 오류(답변과 도구에 넘기는 글에서는 경고) |
+| `selfReference.mjs` | Bot이 자기 자신을 부른 1인칭 낱말(`제가`, `저희`)과 1인칭 관형어 `제` | 오류(bot의 글에만 적용) |
 
 같은 directory의 `terms.mjs`는 규칙 module이 아니므로 `checkText`가 실행하지 않습니다. 이 module에는 낱말 표에 적은 말을 글에서 찾는 함수, 대신 쓸 말을 따옴표로 감싸 보여 주는 함수, 문장 첫머리인지 가리는 함수가 들어 있습니다. `vocabulary.mjs`, `translationese.mjs`, `notation.mjs`가 이 module의 함수를 불러 씁니다.
 
@@ -284,7 +285,7 @@ IT 용어 표는 키 세 개로 정합니다. `banned-transliteration`에 적은
 `connectives.mjs`는 같은 문단에서 `reason-endings`에 적은 말로 끝난 이유 문장 바로 다음 문장이 `result-adverbs`에 적은 접속 부사로 시작하면 `adverb-after-reason` 경고를 냅니다. `reason-endings`의 기본값은 `때문입니다`, `때문이다`, `때문이에요`, `때문이죠`이고 `result-adverbs`의 기본값은 `그래서`입니다. 앞 문장의 일 때문에 뒤 문장의 일이 일어난 글도 같은 꼴이므로 경고로만 알립니다.
 
 `required-spelling`과 `needs-gloss`는 기본값이 비어 있고 `max-bound-english-per-sentence`는 0입니다. 팀이 목록을 채우거나 한도를 0보다 크게 정하면 검사기가 그때부터 검사합니다.
-말투, 명령, 호칭, 칭찬, 오타 규칙은 따옴표 안을 보지 않으므로 인용한 문장은 이 규칙들에 걸리지 않습니다. IT 용어 표, 한자어, 구어 표현, `native-verb`, `filler`, `offer`, `lowercase-start`, `currency-notation` 규칙과 영어를 낱말 단위로 옮겨 만든 말을 찾는 규칙도 따옴표 안과 코드 블록 안을 보지 않습니다.
+말투, 명령, 호칭, 칭찬, 오타 규칙은 따옴표 안을 보지 않으므로 인용한 문장은 이 규칙들에 걸리지 않습니다. IT 용어 표, 한자어, 구어 표현, `native-verb`, `filler`, `offer`, `lowercase-start`, `currency-notation` 규칙과 영어를 낱말 단위로 옮겨 만든 말을 찾는 규칙도 따옴표 안과 코드 블록 안을 보지 않습니다. `self-reference` 규칙도 따옴표 안과 인라인 코드는 보지 않습니다. 다만 bot의 글이면 코드 블록 안쪽을 따로 꺼내 검사할 때 이 규칙을 적용하므로 코드 블록 안에 쓴 `제가`는 잡습니다.
 검사기는 문장 단위 규칙을 적용하기 전에 글을 문단, 목록 항목, 표 칸으로 나누고 마침표, 물음표, 느낌표 뒤에서 문장을 자릅니다. 제목 줄과 부호만 늘어놓은 줄은 문장으로 보지 않습니다.
 쉼표 수, 쉼표 구간 길이, 긴 문장 규칙은 두 조건을 모두 갖춘 조각만 한국어 문장으로 봅니다. 한글 비율이 `sentence-min-hangul-ratio` 이상이어야 하고 종결어미나 물음표, 느낌표로 끝나야 합니다.
 두 쉼표 규칙은 따옴표와 괄호 안, 숫자 사이의 쉼표를 계산에 넣지 않습니다. 짧은 항목을 쉼표로 늘어놓은 문장도 두 규칙에 걸리지 않습니다.
