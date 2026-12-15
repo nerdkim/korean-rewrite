@@ -470,7 +470,7 @@ function main() {
     process.stdout.write(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
     process.stdout.write(`금지 문자: ${r.bannedChar.join(', ')}\n`);
     process.stdout.write(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사 ${r.nativeVerbs.size}\n`,
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 고칠 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사 ${r.nativeVerbs.size}\n`,
     );
     process.exit(0);
   }

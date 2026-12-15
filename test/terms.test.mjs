@@ -1,4 +1,4 @@
-/* IT 용어 표기, 번역투 목록, `세다`, `미루다`, 한자어와 구어 낱말 규칙의 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
+/* IT 용어 표기, 번역투 목록, `세다`, `미루다`, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말 규칙의 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -281,4 +281,42 @@ test('관형사가 아닌 `본`, `타`, `동`, 어려운 한자어와 글자만 
   ]) {
     assert.deepEqual(caught(text, ['hanja-word', 'colloquial']), [], text);
   }
+});
+
+test('격식 있는 문어체에서 다른 말로 고칠 낱말은 조사가 붙어도 경고로 알리고 대신 쓸 말을 보여 준다', () => {
+  for (const text of [
+    '대기 날수가 지나면 다시 확인합니다.',
+    '보존 날수는 30일입니다.',
+    '경과한 날수를 계산합니다.',
+    '이 값은 판정을 기다리는 날수입니다.',
+    '실제로 거주한 날수에 비례해 지급합니다.',
+    '| 대기 날수 | 3 |',
+  ]) {
+    for (const target of ['doc', 'chat']) {
+      const found = caught(text, ['formal-word'], target);
+      assert.equal(found.length, 1, `${target}: ${text}`);
+      assert.equal(found[0].severity, 'warning', `${target}: ${text}`);
+      assert.match(found[0].detail, /"날수" → "일수"/u, `${target}: ${text}`);
+    }
+  }
+});
+
+test('`-ㄹ수록`이 붙은 `날수록`, 띄어 쓴 `날 수`, `일수`, 인용과 코드 안의 `날수`는 알리지 않는다', () => {
+  for (const text of [
+    '차이가 날수록 경고를 자주 보냅니다.',
+    '오류가 날 수 있습니다.',
+    '대기 일수가 지나면 다시 확인합니다.',
+    '오늘날 수요가 늘었습니다.',
+    '담당자님이 "날수가 지났습니다"라고 하셨습니다.',
+    '설정 이름의 `날수`를 고칩니다.',
+    '예시는 다음과 같습니다.\n\n```text\n대기 날수가 지났습니다.\n```\n',
+  ]) {
+    assert.deepEqual(caught(text, ['formal-word']), [], text);
+  }
+});
+
+test('같은 글에 `날수`가 여러 번 나와도 한 번만 알리고 `formal-words`를 비우면 알리지 않는다', () => {
+  assert.equal(caught('대기 날수가 지나면 보존 날수를 줄입니다.', ['formal-word']).length, 1);
+  const own = parseRuleBlock('formal-words:');
+  assert.deepEqual(checkText('대기 날수가 지났습니다.', own, 'doc').filter((v) => v.rule === 'formal-word'), []);
 });

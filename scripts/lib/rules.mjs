@@ -50,7 +50,7 @@ const LIST_KEYS = {
   'banned-attribution': 'bannedAttribution',
   /* 일반 독자가 읽는 글로 볼 경로 pattern입니다. 이 경로의 파일에는 IT 용어 표 규칙을 적용하지 않습니다. */
   'general-reader-globs': 'generalReaderGlobs',
-  /* IT 용어 표, 어려운 한자어, 구어 낱말 규칙에서 빼는 구절입니다. `푸시 알림`처럼 표에 적은 말이 들어 있어도 잡지 않을 구절을 적습니다. */
+  /* IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. `푸시 알림`처럼 적습니다. */
   'term-exempt': 'termExempt',
   /* `translationese-patterns`에 적은 구절이 들어 있어도 번역투로 보지 않을 구절입니다. 근거를 뜻하는 `법에 의해` 같은 구절을 적습니다. */
   'translationese-exempt': 'translationeseExempt',
@@ -98,6 +98,8 @@ const MAP_KEYS = {
   'hanja-words': 'hanjaWords',
   /* 격식 있는 문어체에 쓰지 않는 구어 표현과 대신 쓸 말입니다. */
   'colloquial-words': 'colloquialWords',
+  /* 격식 있는 문어체에서 다른 말로 고칠 낱말과 대신 쓸 말입니다. `날수` 대신 `일수`를 쓰는 것이 그 예입니다. */
+  'formal-words': 'formalWords',
   /* 일상 한자어 동사로 쓸 자리에 쓴 고유어 동사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
   'native-verbs': 'nativeVerbs',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
@@ -260,6 +262,7 @@ const FALLBACK = {
   inclusiveTerms: new Map(),
   hanjaWords: new Map(),
   colloquialWords: new Map(),
+  formalWords: new Map(),
   nativeVerbs: new Map(),
   currencySymbols: new Map(),
   chatToolFields: new Map(),
@@ -367,6 +370,7 @@ function freshRules() {
     inclusiveTerms: new Map(),
     hanjaWords: new Map(),
     colloquialWords: new Map(),
+    formalWords: new Map(),
     nativeVerbs: new Map(),
     currencySymbols: new Map(),
     chatToolFields: new Map(),
@@ -500,7 +504,7 @@ export function checksTermSpelling(rules) {
   return rules.bannedTransliteration.size + rules.ambiguousTransliteration.size + rules.bannedTranslation.size > 0;
 }
 
-/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식 규칙도 적용하지 않습니다. */
+/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식 규칙도 적용하지 않습니다. */
 export function fenceRules(rules) {
   return {
     ...rules,
@@ -517,6 +521,7 @@ export function fenceRules(rules) {
     bannedTranslation: new Map(),
     hanjaWords: new Map(),
     colloquialWords: new Map(),
+    formalWords: new Map(),
     nativeVerbs: new Map(),
     reasonEndings: [],
     resultAdverbs: [],
