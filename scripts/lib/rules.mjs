@@ -28,6 +28,12 @@ const LIST_KEYS = {
   /* 조건을 붙여 다음 작업을 해 주겠다고 제안하는 문장을 찾을 때 쓰는 조건 표현과 끝맺는 표현입니다. */
   'offer-conditions': 'offerConditions',
   'offer-endings': 'offerEndings',
+  /* Bot이 자기 자신을 부를 때 쓰면 `self-reference`로 잡을 1인칭 어절입니다. 끝에 `-`를 붙인 항목은 그 글자로 시작하는 어절을 모두 잡습니다. */
+  'bot-self-words': 'botSelfWords',
+  /* 뒤에 공백과 한글 낱말이 오면 1인칭 관형어로 보고 잡을 말입니다. */
+  'bot-self-possessive': 'botSelfPossessive',
+  /* `제 역할`, `제 시간`처럼 `제`를 1인칭이 아닌 뜻으로 자주 쓰는 구절입니다. 이 구절 안에서 시작한 말은 잡지 않습니다. */
+  'bot-self-exempt': 'botSelfExempt',
   'nominalization-endings': 'nominalizationEndings',
   demonstratives: 'demonstratives',
   'needs-gloss': 'needsGloss',
@@ -212,6 +218,9 @@ const FALLBACK = {
   fillerPhrases: [],
   offerConditions: [],
   offerEndings: [],
+  botSelfWords: [],
+  botSelfPossessive: [],
+  botSelfExempt: [],
   nominalizationEndings: [],
   demonstratives: [],
   needsGloss: [],
@@ -316,6 +325,9 @@ function freshRules() {
     fillerPhrases: [],
     offerConditions: [],
     offerEndings: [],
+    botSelfWords: [],
+    botSelfPossessive: [],
+    botSelfExempt: [],
     nominalizationEndings: [],
     demonstratives: [],
     needsGloss: [],

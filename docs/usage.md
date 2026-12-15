@@ -116,11 +116,12 @@ Skill을 요구하는 조건과 내부 동작은 [동작 원리](how-it-works.md
 ```sh
 node .korean-style/scripts/check-korean.mjs --text '확인했습니다.'
 node .korean-style/scripts/check-korean.mjs --file docs/guide.md
+node .korean-style/scripts/check-korean.mjs --bot --text '제가 확인했습니다.'
 node .korean-style/scripts/check-korean.mjs --all
 node .korean-style/scripts/check-korean.mjs --explain translationese
 ```
 
-`--stdin`을 주면 검사기가 표준 입력을 검사합니다. 글의 종류는 `--target chat|doc|comment|commit`으로 지정합니다. 설치 script의 `--target <경로>`와는 다른 option입니다. `--text`나 `--stdin`으로 검사할 때 `--target`을 주지 않으면 글의 종류를 답변(`chat`)으로 보고 검사합니다. `comment`는 파일 확장자를 보고 주석을 찾으므로 `--file`과 함께 줄 때만 검사합니다.
+`--stdin`을 주면 검사기가 표준 입력을 검사합니다. 글의 종류는 `--target chat|doc|comment|commit`으로 지정합니다. 설치 script의 `--target <경로>`와는 다른 option입니다. `--text`나 `--stdin`으로 검사할 때 `--target`을 주지 않으면 글의 종류를 답변(`chat`)으로 보고 검사합니다. `comment`는 파일 확장자를 보고 주석을 찾으므로 `--file`과 함께 줄 때만 검사합니다. `--bot`은 검사하는 글이 bot이 사람에게 보내는 글임을 알리는 option입니다. 이 option을 주면 bot이 자기 자신을 `제가`, `저희`처럼 부른 곳을 `self-reference` 오류로 잡습니다. `--text`, `--stdin`, `--file`로 검사할 때 적용되고 `--all`에는 적용되지 않습니다. Claude Code가 사용자에게 쓰는 답변에서는 `제가`가 자연스러운 표현입니다. 그래서 이 규칙은 기본으로 꺼져 있습니다. 이 도구의 hook도 bot 표시를 넘기지 않으므로 Claude Code의 답변, 파일, commit 메시지 검사에는 이 규칙이 적용되지 않습니다. 키와 찾는 방식은 [검사 규칙](rules.md#bot이-자신을-부르는-1인칭-표현)에 있습니다.
 오류가 있으면 종료 코드 1로, 사용법이 틀리면 2로 끝납니다. 규칙 문서를 읽지 못하면 위반이 없어도 1로 끝납니다. 경고만 있으면 0으로 끝나고 `--strict`를 주면 경고만 있어도 1로 끝납니다.
 검사기는 파일을 수정하지 않습니다. 기존 문서에서 오류가 나와도 설치에 실패한 것은 아닙니다.
 
