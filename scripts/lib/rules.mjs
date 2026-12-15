@@ -60,6 +60,10 @@ const LIST_KEYS = {
   'heading-form-exempt': 'headingFormExempt',
   /* 주어로 쓸 때 뒤에 `나다`, `생기다` 대신 `발생하다`를 쓸 낱말입니다. 검사기는 이 낱말이 주어일 때 뒤에 쓴 `나다`, `생기다`를 잡습니다. */
   'native-verb-subjects': 'nativeVerbSubjects',
+  /* `native-verbs`의 활용형 가운데 명사와 형태가 같은 활용형입니다. `나다`의 활용형 `날`이 그 예입니다. 이 활용형은 하루를 뜻하는 명사 `날`과 형태가 같습니다. */
+  'native-verb-noun-forms': 'nativeVerbNounForms',
+  /* `native-verb-noun-forms`의 활용형은 바로 뒤에 이 목록의 어절이 올 때만 동사로 봅니다. `수`, `때`, `것-`처럼 적습니다. */
+  'native-verb-bound-nouns': 'nativeVerbBoundNouns',
 };
 
 /* 찾을 표현과 대신 쓸 후보를 짝지은 매핑 키입니다. */
@@ -231,6 +235,8 @@ const FALLBACK = {
   headingFormEndings: [],
   headingFormExempt: [],
   nativeVerbSubjects: [],
+  nativeVerbNounForms: [],
+  nativeVerbBoundNouns: [],
   bannedTransliteration: new Map(),
   ambiguousTransliteration: new Map(),
   bannedTranslation: new Map(),
@@ -333,6 +339,8 @@ function freshRules() {
     headingFormEndings: [],
     headingFormExempt: [],
     nativeVerbSubjects: [],
+    nativeVerbNounForms: [],
+    nativeVerbBoundNouns: [],
     bannedTransliteration: new Map(),
     ambiguousTransliteration: new Map(),
     bannedTranslation: new Map(),
