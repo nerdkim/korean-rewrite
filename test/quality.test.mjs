@@ -54,6 +54,23 @@ test('영어를 낱말 단위로 옮겨 만든 말은 답변, 문서, commit 메
   }
 });
 
+test('`묶음 commit`은 답변, 문서, commit 메시지에서 막고 `묶음` 바로 뒤에 `commit`이 오지 않는 문장과 따옴표나 코드로 감싼 말은 막지 않는다', () => {
+  /* 첫 문장은 사용자가 이상하다고 알려 온 진행 보고에 든 문장의 뒷부분입니다. */
+  for (const target of ['chat', 'doc', 'commit']) {
+    for (const text of ['CPU 수와 묶음 commit이 있는지 확인합니다.', '수정 사항을 묶음 commit으로 올렸습니다.']) {
+      assert.ok(blockingViolations(checkText(text, rules, target)).some(v => v.rule === 'calque'), `${target}: ${text}`);
+    }
+  }
+  for (const text of [
+    '변경 사항을 세 묶음으로 나눠 commit했습니다.',
+    '묶음 상품과 묶음 배송을 지원합니다.',
+    '사용자가 "묶음 commit"이라고 적었습니다.',
+    '`묶음 commit` 대신 여러 변경을 합친 commit이라고 씁니다.',
+  ]) {
+    assert.ok(!checkText(text, rules).some(v => v.rule === 'calque'), text);
+  }
+});
+
 test('항목을 새로 넣는 일을 `더하다`로 쓴 문장은 경고로 알리고 다른 뜻으로 쓴 `더하다`는 알리지 않는다', () => {
   /* 첫 문장은 사용자가 알려 온 답변과 같은 꼴로 만든 문장입니다. 나머지 세 문장은 Claude가 이 도구를 설치한 프로젝트에서 쓰거나 이 repository의 지침에 쓴 문장입니다. */
   for (const text of [
@@ -366,6 +383,15 @@ test('Skill에는 사용자가 알려 온 번역투를 고치라는 지시가 �
   assert.match(skill, /`half-rack`을 `반랙`으로/);
   assert.match(skill, /영어 전치사구와 비유를 낱말 그대로 옮긴 말/);
   assert.match(skill, /항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록/);
+});
+
+test('Skill에는 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓰지 말라는 지시와 그대로 둘 `갈래`의 예가 들어 있다', () => {
+  /* 사용자는 진행 보고에 `갈래 지시문`과 `묶음 commit`을 쓴 답변을 보여 주며 이상하다고 알려 왔습니다. 검사기는 `갈래`를 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 그래서 답변에 쓴 `갈래`는 Claude가 이 지시를 따라야만 고칩니다. 따라서 이 지시가 빠지면 안 됩니다. */
+  const skill = skillFile('SKILL.md');
+  assert.match(skill, /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
+  assert.match(skill, /`갈래 지시문을 씁니다` → `Subagent에게 줄 prompt를 씁니다`/);
+  assert.match(skill, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 그대로 둡니다/);
+  assert.match(skillFile('references/examples.md'), /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
 });
 
 test('Skill에는 프로그램이 하는 일과 Claude가 할 일을 행위자 없이 이은 문장을 고치라는 지시가 들어 있다', () => {
