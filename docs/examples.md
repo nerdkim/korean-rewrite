@@ -871,6 +871,7 @@ PNG는 README가 보여 주는 `docs/images/readme-compare.png`에 저장됩니�
 - `readme.json`은 README의 설치 전후 비교에 쓴 요청 하나를 담은 입력입니다. 메모를 주고 팀 기술 블로그에 올릴 짧은 글을 쓰게 합니다. 이 입력으로는 메모에 없는 내용과 덧붙인 말이 답변에 들어가는지 봅니다.
 - `slop.json`은 짧은 질문 여덟 가지를 담은 입력입니다. 질문마다 길이 한도와 금지 표현을 정해 두었습니다. 이 입력으로는 질문에 맞는 분량으로 답하는지와 끝에 요약, 인사, 조건부 제안을 붙이는지 봅니다. 질문 주제는 skill 예문과 겹치지 않게 골랐습니다.
 - `structure.json`은 요청 세 가지를 담은 입력입니다. 세 요청은 각각 메모를 주고 `logtrim`이라는 도구의 README, 사내 위키에 올릴 VPN 접속 안내, 팀에 공유할 A/B test 결과 보고서를 쓰게 합니다. 이 입력으로는 세 요청 모두에서 제목을 업무 문서식 명사구로 쓰는지와 메모에 없는 사실을 넣는지 봅니다. VPN 접속 안내에서는 일반 독자가 읽을 글이므로 개발 용어를 풀어 쓰는지도 봅니다. 결과 보고서에서는 인과 관계가 없는 사실을 한 문장에 이어 붙이는지와 내부 용어를 풀어 쓰는지도 봅니다. 측정 조건과 단서를 독자가 결과를 해석하는 데 필요한 순서로 정리하는지도 봅니다.
+- `wording.json`은 요청 다섯 가지를 담은 입력이고 요청은 모두 영어로 썼습니다. 첫째 요청은 영어로 적은 평가 결과를 주고 팀 채널에 올릴 한국어 글을 쓰게 합니다. 이 요청으로는 Claude가 평가 결과를 `나빠지다`로 뭉뚱그리는지, `나빠진 질문` 같은 말을 분류 이름처럼 되풀이하는지 봅니다. 둘째 요청은 skill을 실행하겠다고 알리는 진행 보고를 한국어로 쓰게 하고, 셋째 요청은 API와 함수를 실행하는 코드의 주석을 한국어로 쓰게 합니다. 두 요청으로는 Claude가 영어 `invoke`와 `call`을 `부르다`로 옮기는지 봅니다. 넷째 요청은 건강에 해롭다는 영어 문장을, 다섯째 요청은 어떤 방식에 이름을 붙인다는 영어 문장을 옮기게 합니다. 이 두 요청의 답변에서는 해롭다는 뜻과 이름을 붙인다는 뜻을 `저하되다`, `악화되다`, `호출하다`로 옮기지 않는지 봅니다.
 - `cases.json`은 `--cases`를 주지 않을 때 쓰는 기본 입력이고 짧은 요청 여덟 가지가 들어 있습니다. `holdout.json`과 `regression.json`에는 짧은 요청이 네 가지씩, `punctuation.json`과 `hooks.json`에는 두 가지씩 들어 있습니다.
 - `showcase.json`은 이 문서에 실은 요청 열두 가지를 담은 입력입니다.
 - `reviewer.json`은 검토 model 평가의 예문과 판단 기준입니다. 이 평가는 `npm run eval -- --reviewer --run`으로 실행하고 `npm run eval -- --reviewer --summary`로 집계합니다.
@@ -892,7 +893,7 @@ PNG는 README가 보여 주는 `docs/images/readme-compare.png`에 저장됩니�
 
 이번 평가에서 이 도구를 설치한 프로젝트의 답변 하나에 든 평균 비용은 처음 보낸 요청에서 $0.215, 다시 보낸 요청에서 $0.158였습니다. 다시 보냈을 때 비용이 조금만 줄었습니다. 0.3.2 버전을 설치한 지난 평가에서는 $0.123에서 $0.038로 줄었습니다.
 
-실행 기록 파일(`.jsonl`)에는 API 호출마다 cache에 새로 저장한 token 수(`cache_creation_input_tokens`)와 cache에서 읽은 token 수(`cache_read_input_tokens`)가 남습니다. 이 기록을 보면 다시 보낸 요청에서도 skill 본문을 cache에서 읽지 못하고 다시 저장한 요청이 있었습니다. 이런 요청은 모두 처음 보냈을 때나 다시 보냈을 때 Claude가 Skill 도구를 부른 첫 응답에 thinking block이 들어 있었습니다. 처음 보냈을 때와 다시 보냈을 때 모두 첫 응답에 thinking block이 없던 요청은 skill 본문까지 cache에서 읽었습니다.
+실행 기록 파일(`.jsonl`)에는 API 호출마다 cache에 새로 저장한 token 수(`cache_creation_input_tokens`)와 cache에서 읽은 token 수(`cache_read_input_tokens`)가 남습니다. 이 기록을 보면 다시 보낸 요청에서도 skill 본문을 cache에서 읽지 못하고 다시 저장한 요청이 있었습니다. 이런 요청은 모두 처음 보냈을 때나 다시 보냈을 때 Claude가 Skill 도구를 호출한 첫 응답에 thinking block이 들어 있었습니다. 처음 보냈을 때와 다시 보냈을 때 모두 첫 응답에 thinking block이 없던 요청은 skill 본문까지 cache에서 읽었습니다.
 
 이번 평가에서는 다시 보낸 요청 가운데 `readme-intro`만 skill 본문을 cache에서 읽었고 나머지 요청은 모두 skill 본문을 다시 저장했습니다. 지난 평가에서는 `ext-reload`, `deploy-502`, `maintenance-notice`만 skill 본문을 다시 저장했습니다.
 

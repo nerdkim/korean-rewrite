@@ -12,7 +12,7 @@ export const MISSING_SCRIPTS_NOTICE =
 
 /*
  * Claude Code 2.1.310은 이 환경 변수에 값이 없으면 API 요청에 `thinking.display: "updates"`를 넣습니다.
- * 그러면 server는 Claude가 도구를 부르는 사이에 쓴 진행 보고 가운데 일부를 그대로 보내지 않고 요약한 문장으로 바꿔 보냅니다.
+ * 그러면 server는 Claude가 도구를 호출하는 사이에 쓴 진행 보고 가운데 일부를 그대로 보내지 않고 요약한 문장으로 바꿔 보냅니다.
  * 이 문장은 Claude가 쓴 글이 아니어서 skill과 output style을 거치지 않습니다. Hook도 이 문장을 검사하지 못합니다.
  * 값을 0으로 두면 server는 요약한 문장 대신 빈 블록을 보내고 화면에는 아무 문장도 나오지 않습니다.
  */

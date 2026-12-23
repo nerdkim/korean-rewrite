@@ -35,7 +35,7 @@ test('실제 표기 오류와 이중피동은 계속 막는다', () => {
 });
 
 test('영어를 낱말 단위로 옮겨 만든 말은 답변, 문서, commit 메시지에서 막고 풀어 쓴 말과 굳은 말, 코드나 따옴표로 감싼 말은 답변에서 막지 않는다', () => {
-  /* 이 도구를 설치한 프로젝트에서 Claude가 skill을 부른 뒤 `untracked`를 `미추적`으로 옮겨 썼습니다. 사용자는 Claude가 `비멱등`이라고 쓴 답변을 보았다고 알려 왔습니다. */
+  /* 이 도구를 설치한 프로젝트에서 Claude가 skill을 호출한 뒤 `untracked`를 `미추적`으로 옮겨 썼습니다. 사용자는 Claude가 `비멱등`이라고 쓴 답변을 보았다고 알려 왔습니다. */
   for (const target of ['chat', 'doc', 'commit']) {
     for (const text of ['비멱등 요청은 다시 보내면 안 됩니다.', 'POST는 비멱등이라 재시도하지 않습니다.', 'main checkout의 미추적 file 2개를 지웠습니다.']) {
       assert.ok(blockingViolations(checkText(text, rules, target)).some(v => v.rule === 'calque'), `${target}: ${text}`);
@@ -141,6 +141,40 @@ test('효과, 성능, 비용 같은 지표를 `재다`로 쓴 문장은 경고�
   }
 });
 
+test('함수나 도구를 실행하게 하는 일을 `부르다`로 쓴 문장은 경고로 알리고 이름을 붙이는 `부르다`와 `불러오다`는 알리지 않는다', () => {
+  /* 첫 문장은 사용자가 `부르고`가 아니라 `호출하고`에 가깝다고 지적한 진행 보고입니다. 나머지 문장은 같은 꼴로 새로 만든 문장입니다. 문장마다 경고에 나와야 할 목적어를 함께 적습니다. */
+  for (const [text, object] of [
+    ['korean-rewrite skill을 부르고 repository의 최근 변경을 확인하겠습니다.', 'skill'],
+    ['Skill을 부릅니다.', 'Skill'],
+    ['이 함수를 다시 불렀습니다.', '함수'],
+    ['Subagent 두 개를 불러 검토합니다.', 'Subagent'],
+    ['함수들을 차례로 부릅니다.', '함수'],
+    ['이 skill(korean-rewrite)을 먼저 부릅니다.', 'skill'],
+    ['이 agent는 skill을 부릅니다.', 'skill'],
+  ]) {
+    const found = checkText(text, rules, 'chat');
+    const hits = found.filter(v => v.rule === 'literal-verb');
+    assert.deepEqual(hits.map(v => v.severity), ['warning'], text);
+    assert.ok(hits[0].detail.startsWith(`목적어 ${JSON.stringify(object)} 뒤에`), `${text}\n${hits[0].detail}`);
+    assert.ok(hits[0].detail.endsWith('실행한다는 뜻이면 `호출하다`로 고칩니다.'), hits[0].detail);
+    assert.equal(blockingViolations(found).length, 0, text);
+  }
+  for (const text of [
+    'Skill을 호출하고 변경 사항을 확인하겠습니다.',
+    '이 agent를 검토 agent라고 부릅니다.',
+    '도구를 부르는 이름이 여러 가지입니다.',
+    '설정에서 plugin을 불러온 뒤 실행합니다.',
+    '이 도구는 새 사용자를 불러들입니다.',
+    'API 변경이 논란을 불러일으켰습니다.',
+    '함수를 고칩니다. 담당자를 부릅니다.',
+    '함수를 확인하려고 담당자를 불렀습니다.',
+    '`useragent`를 확인하고 노래를 부릅니다.',
+    'useragent를 부릅니다.',
+  ]) {
+    assert.ok(!checkText(text, rules, 'chat').some(v => v.rule === 'literal-verb'), text);
+  }
+});
+
 test('`승인을 묻다`는 경고로 알리고 승인 여부를 묻거나 승인을 요청하는 문장은 알리지 않는다', () => {
   /* 사용자는 이 도구를 설치한 다른 환경에서 Claude가 쓴 문단을 보여 주며 말이 이상하다고 알려 왔습니다. 경고가 나와야 하는 세 문장 가운데 첫 문장은 그 문단의 첫 문장이고 나머지 두 문장은 `묻다`의 다른 활용형으로 새로 만든 문장입니다. */
   for (const text of ['미리 계산하지 못한 unit이 있으면 승인을 묻습니다.', '관리자에게 승인을 물었습니다.', '승인을 물어보고 배포합니다.']) {
@@ -208,6 +242,18 @@ test('`object-verbs` 항목은 적어 둔 낱말이 목적어일 때만 잡는�
   assert.ok(!checkText('통합테스트를 더하고 배포합니다.', own).some(v => v.rule === 'literal-verb'), '앞에 한글이 붙은 목적어는 다른 낱말로 보고 잡지 않습니다');
   assert.ok(!checkText('파일을 더했습니다.', own).some(v => v.rule === 'literal-verb'), '적어 두지 않은 목적어는 잡지 않습니다');
   assert.ok(!checkText('저장소를 더했습니다.', parseRuleBlock('object-verbs: 저장소>')).some(v => v.rule === 'literal-verb'), '동사를 비운 항목은 잡지 않습니다');
+});
+
+test('동사가 `object-verb-exempt`에 적은 구절 안에서 시작하면 잡지 않고 이 키가 없거나 값을 비운 규칙에서는 예외 없이 잡는다', () => {
+  const verbs = 'advisory-rules: literal-verb\nobject-verbs: 함수>부릅|불러=호출합니다';
+  const caught = (block, text) => checkText(text, parseRuleBlock(block)).some(v => v.rule === 'literal-verb');
+  const own = `${verbs}\nobject-verb-exempt: 라고 부, 불러오`;
+  assert.ok(!caught(own, '이 함수를 handler라고 부릅니다.'));
+  assert.ok(!caught(own, '함수를 불러오는 코드입니다.'));
+  assert.ok(caught(own, '함수를 부릅니다.'));
+  assert.ok(caught(own, '이 함수를 handler라고 부릅니다. 이 함수를 다시 부릅니다.'), '예외 구절 뒤에 나온 문장도 봅니다');
+  assert.ok(caught(verbs, '이 함수를 handler라고 부릅니다.'), '키가 없는 규칙에는 예외가 없습니다');
+  assert.ok(caught(`${verbs}\nobject-verb-exempt:`, '이 함수를 handler라고 부릅니다.'), '값을 비운 규칙에는 예외가 없습니다');
 });
 
 test('`calques`에 적은 말 앞에 한글이 붙어 있거나 규칙에 값이 없으면 막지 않는다', () => {
@@ -440,6 +486,21 @@ test('Skill에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리�
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*(?:나쁘|나쁜|나쁩|나빠|나빴)[^`]*`/, '고친 예가 `나쁘다`나 `나빠지다`를 보여 주지 않습니다');
 });
 
+test('Skill에는 함수나 도구를 실행하게 하는 일을 `호출하다`로 쓰라는 지시가 들어 있고 Claude가 읽는 지시문도 이 지시를 따른다', () => {
+  const skill = skillFile('SKILL.md');
+  assert.match(skill, /함수, API, 도구, skill, agent, model을 실행하게 하는 일은 `호출하다`로 씁니다/);
+  assert.match(skill, /`이 파일을 규칙 문서라고 부릅니다`처럼 이름을 붙이는 `부르다`, [^\n]*그대로 둡니다/);
+  assert.match(skillFile('references/examples.md'), /^- 영어 `call`, `invoke`를 옮긴 `부르다`\. /m);
+  /* 지시문에 `skill을 부르고`라고 적으면 Claude도 같은 표현을 따라 쓰기 쉽습니다. 고쳐야 할 표현의 예는 백틱 안에 있으므로 검사기가 보지 않습니다. */
+  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  for (const [name, text] of [
+    ['SKILL.md와 참고 파일', skillWithReferences()],
+    ...['CLAUDE.md', 'output-styles/korean-style.md', 'agents/korean-writer.md', '.claude/agents/korean-reviewer.md'].map(rel => [rel, read(rel)]),
+  ]) {
+    assert.deepEqual(checkText(text, rules, 'doc').filter(v => v.detail.endsWith('`호출하다`로 고칩니다.')), [], name);
+  }
+});
+
 test('Skill은 사용자나 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따르라고 하고 검사기를 따르라고 하지 않는다', () => {
   /* 규칙 문서에서 IT 용어 표를 고쳐도 skill 지시는 바뀌지 않습니다. `required-spelling`은 답변에만 적용되므로 파일과 commit 메시지에서는 한글 표기를 요구하지 못합니다. */
   const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
@@ -481,7 +542,7 @@ test('Skill에는 직접 이유가 아니거나 서로 관계없는 사실을 �
 });
 
 test('Skill의 참고 파일 절은 `references/` 아래 파일을 모두 가리키고 SKILL.md는 없는 참고 파일을 가리키지 않는다', () => {
-  /* 참고 파일은 skill을 불러도 context에 들어가지 않으므로 SKILL.md에서 언제 읽을지 알려야 합니다. */
+  /* 참고 파일은 skill을 호출해도 context에 들어가지 않으므로 SKILL.md에서 언제 읽을지 알려야 합니다. */
   const skill = skillFile('SKILL.md');
   const section = skill.match(/^## 참고 파일\n([\s\S]*?)(?=^## )/m);
   assert.ok(section, 'SKILL.md에 참고 파일 절이 없습니다');

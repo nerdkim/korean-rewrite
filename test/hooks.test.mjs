@@ -55,7 +55,7 @@ test('회귀: symlink로 건 commit-msg hook도 규칙을 어긴 메시지를 �
   const bad = join(dir, 'bad.txt');
   writeFileSync(bad, 'fix: 결과가 보여집니다\n', 'utf-8');
   const denied = spawnSync('node', [link, bad], { encoding: 'utf-8', cwd: ROOT, env });
-  assert.equal(denied.status, 1, `symlink로 불러도 막아야 합니다\n${denied.stdout}${denied.stderr}`);
+  assert.equal(denied.status, 1, `symlink로 실행해도 막아야 합니다\n${denied.stdout}${denied.stderr}`);
   assert.match(`${denied.stdout}${denied.stderr}`, /double-passive/);
 
   const good = join(dir, 'good.txt');

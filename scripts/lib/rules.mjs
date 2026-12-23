@@ -46,6 +46,8 @@ const LIST_KEYS = {
   'plural-quantifiers': 'pluralQuantifiers',
   /* 직역 동사 규칙에서 예외로 두는 영어 목적어입니다. */
   'literal-verb-exempt': 'literalVerbExempt',
+  /* `object-verbs`의 동사가 이 구절 안에서 시작하면 잡지 않습니다. 이름을 붙이는 문장의 `라고 부`나 다른 낱말인 `불러오다`의 `불러오` 같은 구절을 적습니다. */
+  'object-verb-exempt': 'objectVerbExempt',
   /* Claude Code가 commit 메시지와 PR 설명에 붙이는 생성 표시입니다. */
   'banned-attribution': 'bannedAttribution',
   /* 일반 독자가 읽는 글로 볼 경로 pattern입니다. 이 경로의 파일에는 IT 용어 표 규칙을 적용하지 않습니다. */
@@ -128,7 +130,7 @@ const NUMBER_KEYS = {
   'density-rule-floor': 'densityRuleFloor',
   /* 밀도 규칙의 한도에 더하는 여유입니다. */
   'density-margin': 'densityMargin',
-  /* 한글이 이 수 이상 들어간 글을 쓰기 전에 Claude는 `writing-skill`에 적힌 skill을 불러야 합니다. */
+  /* 한글이 이 수 이상 들어간 글을 쓰기 전에 Claude는 `writing-skill`에 적힌 skill을 호출해야 합니다. */
   'writing-skill-min-hangul': 'writingSkillMinHangul',
   /* 한글이 이 수 이상 들어간 파일 내용, commit 메시지, PR과 issue에 올리는 글은 `writer-agent`에 적힌 agent가 써야 합니다. */
   'writer-agent-min-hangul': 'writerAgentMinHangul',
@@ -152,7 +154,7 @@ const KEYED_NUMBER_KEYS = {
 /* 값이 문자열 하나인 키입니다. */
 const STRING_KEYS = {
   register: 'register',
-  /* 한국어를 쓰기 전에 session마다 한 번 불러야 하는 skill입니다. 비워 두면 요구하지 않습니다. */
+  /* 한국어를 쓰기 전에 session마다 한 번 호출해야 하는 skill입니다. 비워 두면 요구하지 않습니다. */
   'writing-skill': 'writingSkill',
   /* 한글이 많은 글을 맡길 agent입니다. 비워 두면 요구하지 않습니다. */
   'writer-agent': 'writerAgent',
@@ -234,6 +236,7 @@ const FALLBACK = {
   sweepSkipDirs: ['.git', 'node_modules', 'dist', 'coverage', 'build', '.next', 'vendor'],
   pluralQuantifiers: [],
   literalVerbExempt: [],
+  objectVerbExempt: [],
   bannedAttribution: DEFAULT_ATTRIBUTION,
   generalReaderGlobs: [],
   termExempt: [],
@@ -342,6 +345,7 @@ function freshRules() {
     sweepSkipDirs: [],
     pluralQuantifiers: [],
     literalVerbExempt: [],
+    objectVerbExempt: [],
     /* 키가 없으면 null로 남겨 두고 `withMinimum`에서 기본 목록으로 채웁니다. */
     bannedAttribution: null,
     generalReaderGlobs: [],

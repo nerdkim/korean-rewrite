@@ -14,7 +14,7 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/scripts/hooks/userprompt.mjs\"",
-            "statusMessage": "Claude에게 skill을 먼저 부르라고 알리는 중"
+            "statusMessage": "Claude에게 skill을 먼저 호출하라고 알리는 중"
           }
         ]
       }

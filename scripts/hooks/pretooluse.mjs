@@ -431,7 +431,7 @@ function run() {
   const rules = loadRules(RULES_DOC);
 
   /*
-   * Claude가 이 session에서 한국어를 쓰기 전에 skill을 불렀는지 봅니다.
+   * Claude가 이 session에서 한국어를 쓰기 전에 skill을 호출했는지 봅니다.
    * `writerText`를 주면 그 글의 한글이 기준 이상일 때 작성 agent에게 맡겼는지 먼저 봅니다. 질문과 계획처럼 대화에 쓰는 글에는 주지 않습니다.
    */
   const requireSkill = (text, retry, writerText = null) => {

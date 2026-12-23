@@ -117,8 +117,8 @@ if (rules.reviewerModel) {
     else bad(`${event}에 검토 hook이 없거나 asyncRewake가 꺼져 있습니다. 다시 설치하면 복구됩니다.`);
   }
   const cli = spawnSync('claude', ['--version'], { encoding: 'utf-8' });
-  if (cli.status === 0) ok(`claude 명령이 있습니다. 검토 hook은 이 명령으로 검토 model(${rules.reviewerModel})을 부릅니다`);
-  else warn('claude 명령을 찾지 못해 검토 hook이 검토 model을 부르지 못합니다. hook을 실행하는 shell의 PATH에 claude가 있어야 합니다.');
+  if (cli.status === 0) ok(`claude 명령이 있습니다. 검토 hook은 이 명령으로 검토 model(${rules.reviewerModel})을 호출합니다`);
+  else warn('claude 명령을 찾지 못해 검토 hook이 검토 model을 호출하지 못합니다. Hook을 실행하는 shell의 PATH에 claude가 있어야 합니다.');
 }
 if (installed && !existsSync(join(tool, 'defaults.sha256'))) warn('기본 규칙 hash(defaults.sha256)가 없어 다시 설치해도 기존 규칙이 그대로 남습니다. 새 기본 규칙으로 바꾸려면 --force를 붙여 다시 설치해야 합니다.');
 try {

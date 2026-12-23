@@ -99,7 +99,7 @@ const HOOKS = [
     event: 'UserPromptSubmit',
     script: 'userprompt.mjs',
     command: hookCommand('userprompt'),
-    statusMessage: 'Claude에게 skill을 먼저 부르라고 알리는 중',
+    statusMessage: 'Claude에게 skill을 먼저 호출하라고 알리는 중',
   },
   {
     event: 'PreToolUse',
@@ -455,7 +455,7 @@ function main() {
   console.log(`설치했습니다. 새 hook: ${added.join(', ') || '없음'}`);
   if (!hasGit) console.log('.git이 없어서 .gitignore와 .worktreeinclude를 수정하지 않았습니다. git init 후 다시 설치하면 설치 script가 필요한 항목을 추가합니다.');
   reportCommitHook(installCommitHook(root));
-  console.log('설치한 프로젝트에서 Claude Code를 다시 시작해야 설치 내용이 적용됩니다. 그때부터 Claude는 session에서 처음 한국어를 쓰기 전에 korean-rewrite skill을 부르고 한글이 많은 글은 korean-writer agent에게 맡깁니다.');
+  console.log('설치한 프로젝트에서 Claude Code를 다시 시작해야 설치 내용이 적용됩니다. 그때부터 Claude는 session에서 처음 한국어를 쓰기 전에 korean-rewrite skill을 호출하고 한글이 많은 글은 korean-writer agent에게 맡깁니다.');
   const quoted = "'" + join(installDir, 'scripts/doctor.mjs').replaceAll("'", "'\\''") + "'";
   console.log(`점검: node ${quoted}`);
 }

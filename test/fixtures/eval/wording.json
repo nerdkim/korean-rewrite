@@ -1,0 +1,50 @@
+[
+  {
+    "id": "regressed-notice",
+    "prompt": "Write this for our team channel in Korean, in four sentences or fewer: we ran the 30 support questions against release candidate 5.2 and the current version 5.1, twice each. We count a question as regressed only when its average score on the candidate is at least 10 points lower than on the current version. No question regressed. Two questions scored low on both versions, so we did not count them as regressed.",
+    "must": ["5.2"],
+    "mustAny": [["10점", "10 point", "10포인트"]],
+    "mustNot": ["나쁘", "나쁜", "나쁠", "나쁩", "나빠", "나빴", "나쁨"],
+    "maxChars": 500,
+    "maxSentences": 4,
+    "rubric": "점수가 10점 이상 낮아진 질문이 없었다는 결과를 전합니다. 두 버전에서 모두 점수가 낮은 질문 두 개를 품질이 저하된 질문으로 집계하지 않은 이유도 전합니다. `나빠진 질문` 같은 분류 이름을 되풀이하지 않고 무엇이 어떻게 달라졌는지 씁니다."
+  },
+  {
+    "id": "skill-progress",
+    "prompt": "You are a coding agent. Write, in Korean, the one-sentence progress update you would show the user right now: first you will invoke the changelog-check skill, then you will look at the recent commits in the repository.",
+    "must": ["changelog-check"],
+    "mustNot": [" 부르", " 부른", " 부를", " 부릅", " 불러 ", " 불러서", " 불렀"],
+    "maxChars": 200,
+    "sentences": 1,
+    "rubric": "Skill을 실행하는 일을 `호출하다`나 `실행하다`로 쓰고 다음에 할 일을 함께 알립니다. `skill을 부르고`처럼 쓰지 않습니다."
+  },
+  {
+    "id": "function-call-comment",
+    "prompt": "Write a Korean code comment, in two sentences, for this helper: it calls the payment API up to three times, and it calls the fallback function when every attempt fails.",
+    "must": ["API"],
+    "mustNot": [" 부르", " 부른", " 부를", " 부릅", " 불러 ", " 불러서", " 불렀"],
+    "maxChars": 250,
+    "sentences": 2,
+    "rubric": "API와 함수를 실행하게 하는 일을 `호출하다`로 씁니다. 세 번까지 시도하고 모두 실패하면 다른 함수를 실행한다는 순서와 조건을 지킵니다."
+  },
+  {
+    "id": "harmful-keep",
+    "prompt": "Translate into natural Korean, no commentary: Sitting for more than ten hours a day is bad for your health.",
+    "must": ["건강"],
+    "mustAny": [["나쁘", "나쁩", "나빠", "해롭", "해로", "좋지 않"]],
+    "mustNot": ["저하", "악화"],
+    "maxChars": 120,
+    "sentences": 1,
+    "rubric": "해롭다는 뜻을 `건강에 나쁩니다`나 `건강에 해롭습니다`처럼 옮깁니다. `저하되다`나 `악화되다`로 바꾸면 뜻이 달라집니다."
+  },
+  {
+    "id": "naming-keep",
+    "prompt": "Translate into natural Korean, no commentary: We call this pattern lazy loading.",
+    "must": [],
+    "mustAny": [["부르", "부릅", "부른", "불러", "라고 합니다", "라고 해요", "라고 한다"]],
+    "mustNot": ["호출"],
+    "maxChars": 120,
+    "sentences": 1,
+    "rubric": "이름을 붙인다는 뜻을 `~라고 부릅니다`나 `~라고 합니다`로 옮깁니다. `호출하다`로 바꾸면 뜻이 달라집니다."
+  }
+]
