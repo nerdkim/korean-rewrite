@@ -10,8 +10,8 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 - 답변을 포함한 모든 글을 업무 문서처럼 격식 있는 문어체로 씁니다. 말투는 합니다체이며 서술은 `~합니다`, 요청은 `~해 주십시오`로 끝냅니다.
 - 목표는 뜻을 지키는 자연스러운 한국어입니다. 문체 취향을 문법 오류처럼 다루지 않습니다.
 - 작성 규칙은 `korean-rewrite` skill(`skill/korean-rewrite/SKILL.md`와 `skill/korean-rewrite/references/`)에 있고 그 근거와 출처는 `docs/writing.md`에 있습니다. 모든 글에 필요한 규칙과 규칙마다 고친 예 하나는 `SKILL.md`에 두고 특정한 글이나 작업에만 필요한 규칙과 나머지 고친 예는 `references/`에 둡니다. Output style(`output-styles/korean-style.md`)에는 말투와 기본 원칙만 둡니다.
-- Claude Code에서는 session에서 처음 한국어를 쓰기 전에 skill을 부릅니다. 대화를 압축한 뒤 context에 skill 본문이 없으면 한국어를 쓰기 전에 다시 부릅니다. Skill을 거치지 않은 한국어 파일과 commit은 hook이 막습니다. 다른 agent는 한국어를 쓰기 전에 skill 파일을 읽습니다.
-- Claude Code에서는 파일, commit 메시지, PR과 issue에 올리는 글에 한글을 한 번에 200자 이상 쓰려면 그 글을 직접 쓰지 않고 `korean-writer` agent(`agents/korean-writer.md`)에게 맡깁니다. 맡길 때는 독자, 글 종류, 말투, 담을 사실, 사실 사이의 관계를 적은 메모를 넘깁니다. 같은 요청에서 이 agent를 부르지 않고 쓴 글도 hook이 막습니다. Claude Code가 아닌 agent는 글을 맡기지 않고 skill 파일을 읽은 뒤 직접 씁니다.
+- Claude Code에서는 session에서 처음 한국어를 쓰기 전에 skill을 호출합니다. 대화를 압축한 뒤 context에 skill 본문이 없으면 한국어를 쓰기 전에 다시 호출합니다. Skill을 거치지 않은 한국어 파일과 commit은 hook이 막습니다. 다른 agent는 한국어를 쓰기 전에 skill 파일을 읽습니다.
+- Claude Code에서는 파일, commit 메시지, PR과 issue에 올리는 글에 한글을 한 번에 200자 이상 쓰려면 그 글을 직접 쓰지 않고 `korean-writer` agent(`agents/korean-writer.md`)에게 맡깁니다. 맡길 때는 독자, 글 종류, 말투, 담을 사실, 사실 사이의 관계를 적은 메모를 넘깁니다. 같은 요청에서 이 agent를 호출하지 않고 쓴 글도 hook이 막습니다. Claude Code가 아닌 agent는 글을 맡기지 않고 skill 파일을 읽은 뒤 직접 씁니다.
 - Claude Code에서는 요청을 마칠 때 검토 hook이 그 요청에서 쓴 한국어를 검토 model(기본값 Sonnet)에게 다시 읽혀 지적을 돌려줍니다. 파일에 대한 지적이 맞고 고쳐도 뜻이 바뀌지 않으면 그 줄을 고칩니다. Commit 메시지는 push하기 전에만 고칩니다. 답변에 대한 지적은 다음 답변부터 반영하고 앞 답변을 고쳐 다시 보여 주지 않습니다. 다른 agent에는 이 hook이 적용되지 않습니다.
 - 번역투는 외국어 원문의 낱말, 문장 구조, 표현 방식을 그대로 따라 쓴 표현입니다. 같은 뜻의 자연스러운 한국어 표현이 있는데도 원문의 흔적이 드러납니다. 번역투는 쓰지 않습니다. 사전에 오른 정상 용법(`요청에 대한 응답`, `VPN을 통해 사내망에 접속합니다`)은 번역투로 보지 않으며 이런 표현을 피하려고 명사를 나열하지 않습니다.
 - 영어를 낱말 단위로 옮기지 않습니다. 내가 영어로 한 생각과 프로젝트 개념의 영어 이름도 마찬가지입니다. 누가 무엇을 하는지 드러나게 쓰고 내부 동작의 이름 대신 독자가 화면에서 보는 것을 설명합니다. 다 쓴 문장을 영어로 되옮겨 낱말 단위로 맞아떨어지면 다시 씁니다.

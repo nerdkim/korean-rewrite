@@ -285,7 +285,7 @@ test('검토 model이 고칠 것이 없다고 판단한 항목만 돌려주면 h
   assert.equal(calls(dir).length, 1);
 });
 
-test('알림을 받고 고친 뒤의 Stop, 검토 model의 session, 검토를 끈 규칙에서는 검토 model을 부르지 않는다', () => {
+test('알림을 받고 고친 뒤의 Stop, 검토 model의 session, 검토를 끈 규칙에서는 검토 model을 호출하지 않는다', () => {
   const cases = [
     { input: { stop_hook_active: true } },
     { env: { KOREAN_STYLE_REVIEWING: '1' } },

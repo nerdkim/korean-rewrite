@@ -16,11 +16,11 @@ korean-rewrite는 Claude Code에서 Claude가 번역투 대신 자연스러운 �
 
 | 종류 | 이름 | 하는 일 |
 | --- | --- | --- |
-| Skill | `korean-rewrite` | Claude가 session에서 처음 한국어를 쓰기 전에 부르는 작성 규칙입니다. 번역투의 정의, 고칠 표현과 고친 예, 말투, IT 용어 표기 규칙을 담았습니다. |
-| Skill | `korean-style` | 검사 규칙을 확인하거나 어색한 표현의 원인을 찾을 때 부릅니다. |
+| Skill | `korean-rewrite` | Claude가 session에서 처음 한국어를 쓰기 전에 호출하는 skill입니다. 번역투의 정의, 고칠 표현과 고친 예, 말투, IT 용어 표기 규칙을 담았습니다. |
+| Skill | `korean-style` | 검사 규칙을 확인하거나 어색한 표현의 원인을 찾을 때 호출합니다. |
 | Subagent | `korean-writer` | 한글이 많은 글을 Claude 대신 씁니다. |
 | Output style | `korean-style` | 답변의 말투와 기본 원칙을 정합니다. |
-| Claude Code hook | `UserPromptSubmit`, `PreToolUse`, `Stop`, `SubagentStop` | Claude가 skill을 먼저 부르게 하고 Claude가 쓴 한국어를 검사기와 검토 model로 확인합니다. 설치 script가 이 네 시점에 실행되는 hook 5개를 등록합니다. Hook이 언제 무엇을 하는지는 [동작 원리](#동작-원리) 절에 있습니다. |
+| Claude Code hook | `UserPromptSubmit`, `PreToolUse`, `Stop`, `SubagentStop` | Claude가 skill을 먼저 호출하게 하고 Claude가 쓴 한국어를 검사기와 검토 model로 확인합니다. 설치 script가 이 네 시점에 실행되는 hook 5개를 등록합니다. Hook이 언제 무엇을 하는지는 [동작 원리](#동작-원리) 절에 있습니다. |
 | Git hook | `commit-msg` | 어느 프로그램으로 commit하든 commit 메시지를 검사합니다. |
 | 검사기 | `check-korean.mjs` | 규칙 문서 `.korean-style/rules.md`에 적힌 표현을 찾는 Node.js script입니다. Model과 network를 쓰지 않으므로 같은 글은 늘 같은 결과가 나옵니다. |
 
@@ -81,7 +81,7 @@ node /tmp/korean-rewrite/scripts/install.mjs --target "$PWD" --activate
 
 ### 설치 확인
 
-Claude Code를 재시작한 뒤 아래 [설치 전후 비교](#설치-전후-비교) 절의 요청을 그대로 보내 주십시오. Claude는 글을 쓰기 전에 `korean-rewrite` skill을 부릅니다. 받은 글은 그 절에 실은 두 답변과 비교해 볼 수 있습니다.
+Claude Code를 재시작한 뒤 아래 [설치 전후 비교](#설치-전후-비교) 절의 요청을 그대로 보내 주십시오. Claude는 글을 쓰기 전에 `korean-rewrite` skill을 호출합니다. 받은 글은 그 절에 실은 두 답변과 비교해 볼 수 있습니다.
 
 ## 설치 전후 비교
 
@@ -290,7 +290,7 @@ Claude Code를 재시작한 뒤 아래 [설치 전후 비교](#설치-전후-비
 
 ## 사용 방법
 
-설치하고 Claude Code를 재시작하면 따로 할 일은 없습니다. Skill을 직접 부르려면 메시지 맨 앞에 `/`와 skill 이름을 입력합니다.
+설치하고 Claude Code를 재시작하면 따로 할 일은 없습니다. Skill을 직접 호출하려면 메시지 맨 앞에 `/`와 skill 이름을 입력합니다.
 
 | Skill | 쓸 때 | 예 |
 | --- | --- | --- |
@@ -321,7 +321,7 @@ node .korean-style/scripts/check-korean.mjs --explain translationese
 - `.claude/agents/korean-writer.md`에 작성 agent를 만듭니다.
 - 프로젝트에서 고른 output style이 없으면 `korean-style`을 고릅니다. `--activate`를 붙이면 이미 고른 output style도 `korean-style`로 바꿉니다.
 - `attribution`의 `commit`과 `pr`에 값이 없으면 빈 값을 넣습니다. 그러면 Claude Code가 commit 메시지와 PR 설명에 `Co-Authored-By: Claude` 줄 같은 생성 표시를 붙이지 않습니다.
-- `env`에 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 없으면 `0`을 넣습니다. 진행 보고는 Claude가 도구를 부르는 사이에 쓰는 글입니다. Server가 이 진행 보고를 요약해 보낸 문장은 skill과 검사기를 거치지 않습니다. `0`을 넣으면 이 문장이 화면에 나오지 않습니다. 자세한 내용은 [Server가 요약한 진행 보고](docs/how-it-works.md#server가-요약한-진행-보고)에 있습니다.
+- `env`에 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 없으면 `0`을 넣습니다. 진행 보고는 Claude가 도구를 호출하는 사이에 쓰는 글입니다. Server가 이 진행 보고를 요약해 보낸 문장은 skill과 검사기를 거치지 않습니다. `0`을 넣으면 이 문장이 화면에 나오지 않습니다. 자세한 내용은 [Server가 요약한 진행 보고](docs/how-it-works.md#server가-요약한-진행-보고)에 있습니다.
 - Git repository에서는 Git의 hook directory(기본값 `.git/hooks/`)에 `commit-msg` hook을 설치합니다.
 - Git repository에서는 `.gitignore`에 검사기, hook script, skill, output style, 작성 agent의 경로를 넣습니다. 같은 경로를 `.worktreeinclude`에도 넣어 `claude --worktree`로 만든 worktree에 이 파일들이 복사되게 합니다.
 
@@ -351,7 +351,7 @@ node .korean-style/scripts/check-korean.mjs --explain translationese
 
 이 절의 첫 번째 표에 나오는 행 이름 가운데 세 가지의 뜻은 다음과 같습니다.
 
-- `Skill을 거친 답변`은 Claude가 답변을 쓰기 전에 `korean-rewrite` skill을 부른 답변입니다.
+- `Skill을 거친 답변`은 Claude가 답변을 쓰기 전에 `korean-rewrite` skill을 호출한 답변입니다.
 - `Stop hook이 다시 쓰게 한 답변`은 답변을 마칠 때 실행되는 Stop hook이 검사기 오류를 찾아 한 번 다시 쓰게 한 답변입니다.
 - `해요체로만 쓴 답변`은 검사기가 해요체 어미를 찾은 답변 가운데 합니다체로 끝난 문장이 하나도 없는 답변입니다.
 
@@ -473,7 +473,7 @@ flowchart LR
   review -- "고칠 표현" --> claude
 ```
 
-**작성 전.** Claude는 session에서 처음 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 부릅니다. 사용자가 prompt를 보낼 때마다 UserPromptSubmit hook은 Claude가 이 session에서 skill을 불렀는지 확인합니다. 아직 부르지 않았으면 한국어를 쓰기 전에 skill을 부르라고 안내하고, 이미 불렀으면 다시 부르지 말고 skill에 적힌 절차를 따르라고 안내합니다.
+**작성 전.** Claude는 session에서 처음 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출합니다. 사용자가 prompt를 보낼 때마다 UserPromptSubmit hook은 Claude가 이 session에서 skill을 호출했는지 확인합니다. 아직 호출하지 않았으면 한국어를 쓰기 전에 skill을 호출하라고 안내하고, 이미 호출했으면 다시 호출하지 말고 skill에 적힌 절차를 따르라고 안내합니다.
 
 **작성 후.** Claude가 파일에 쓰거나 `git commit`, `gh pr`, `gh issue`를 실행하기 직전에 PreToolUse hook이 글을 검사하고 오류가 있으면 막습니다. Claude가 답변을 마치면 Stop hook이 답변을 검사해 오류가 있으면 한 번 다시 쓰게 합니다.
 
@@ -504,12 +504,12 @@ flowchart LR
 
 ## 제약
 
-- Hook은 Claude가 skill을 불렀는지만 확인하고 skill에 적힌 순서를 모두 따랐는지는 확인하지 않습니다.
+- Hook은 Claude가 skill을 호출했는지만 확인하고 skill에 적힌 순서를 모두 따랐는지는 확인하지 않습니다.
 - 검사기는 규칙 문서에 적힌 형태만 찾으므로 요청에 없는 내용과 공개하면 안 되는 정보는 잡지 못합니다.
 - 검사기는 답변이 개발자에게 하는 말인지 이용자 공지 초안인지 가려내지 못하므로 답변에서는 IT 용어의 한글 음차를 경고로만 알립니다.
 - Stop hook은 답변이 화면에 나온 뒤에 실행되므로 다시 쓰기 전의 답변도 화면에 남습니다. 다시 쓴 답변은 Stop hook이 다시 검사하지 않습니다.
 - 검토 model도 번역투를 모두 찾지는 못합니다.
-- 검토 hook은 `claude` 명령으로 검토 model을 부르므로 PATH에 `claude` 명령이 있어야 합니다. 검토 model을 부를 때마다 Claude Code 계정 사용량도 늘어납니다.
+- 검토 hook은 `claude` 명령으로 검토 model을 호출하므로 PATH에 `claude` 명령이 있어야 합니다. 검토 model을 호출할 때마다 Claude Code 계정 사용량도 늘어납니다.
 - 이 도구는 기술 설명이 맞는지 확인하지 않습니다. 요청 열두 가지로 측정할 때도 이 도구를 설치한 프로젝트의 답변에 틀린 기술 설명이 있었습니다.
 
 나머지 제약은 [제약](docs/limits.md)에 있습니다.

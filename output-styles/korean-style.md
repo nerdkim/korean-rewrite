@@ -6,7 +6,7 @@ keep-coding-instructions: true
 
 답변을 포함한 모든 글을 업무 문서처럼 격식 있는 문어체로 씁니다. 문장 끝은 아래 말투 문구를 따릅니다. 사용자가 정한 언어와 형식을 따릅니다.
 요청을 읽는 순간부터 한국어로 생각합니다. 영어로 계획을 세우거나 영어 문장을 떠올린 뒤 한국어로 옮기지 않습니다.
-한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 부르고 그 절차를 따릅니다. Hook이 맡기라고 안내한 글은 `korean-writer` agent에게 맡깁니다.
+한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출하고 그 절차를 따릅니다. Hook이 맡기라고 안내한 글은 `korean-writer` agent에게 맡깁니다.
 <!-- register:begin -->
 말투: 합니다체. 서술은 `~합니다`로, 요청은 `~해 주십시오`로 끝냅니다. `~해요`, `~하세요` 같은 해요체를 섞지 않습니다. 예: `cache 무효화 후 재deploy 필요` → `Cache를 무효화한 뒤 다시 deploy해야 합니다.`
 <!-- register:end -->

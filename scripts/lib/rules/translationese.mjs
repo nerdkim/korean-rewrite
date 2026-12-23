@@ -39,7 +39,28 @@ export function advise(right) {
   return ` ${choices.map((choice) => JSON.stringify(choice.trim())).join(', ')} 가운데 문맥에 맞는 말로 고칠 수도 있습니다.`;
 }
 
-/* `translationese-exempt`에 적은 구절이 차지하는 구간입니다. */
+/* `object-verbs`의 목적어 뒤에 붙는 접미사 `-들`과 `agent 두 개를`, `skill 하나를`처럼 목적어와 조사 사이에 넣은 수량 표현입니다. */
+const PLURAL_OR_COUNT = '들?(?:\\s+(?:[가-힣0-9]+\\s*개|하나|둘|셋))?';
+
+/* 목적어와 동사 사이에 다른 목적어, 문장이 끝나는 곳, 표 칸을 나누는 기호 가운데 하나가 있는지 볼 때 씁니다. */
+const OTHER_CLAUSE = /(?:[을를]|[.!?…])\s|\|/u;
+
+/* `object-verbs` 항목 하나에 맞는 첫 자리를 찾습니다. 조사와 동사 사이에는 낱말이 두 개까지 올 수 있습니다. 사이에 다른 목적어, 문장이 끝나는 곳, 표 칸을 나누는 기호 가운데 하나가 있으면 처음 찾은 목적어 뒤에서 다시 찾습니다. 동사가 `spans`에 든 예외 구절 안에서 시작하면 건너뜁니다. */
+function objectVerbHit(text, objects, stems, spans) {
+  /* 영어 목적어는 문장 첫머리에서 `Skill을`처럼 대문자로 쓰므로 대소문자를 가리지 않습니다. `useragent`의 `agent`처럼 다른 영어 낱말의 일부인 자리는 목적어로 보지 않습니다. */
+  const re = new RegExp(
+    `(?<![가-힣])(?<![A-Za-z0-9_](?=[A-Za-z]))(${objects})${PLURAL_OR_COUNT}${PAREN_NOTE}\\s*${OBJECT_OR_TOPIC_PARTICLE}\\s+((?:\\S+\\s+){0,2}?)(${stems})`,
+    'giu',
+  );
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    const at = m.index + m[0].length - m[3].length;
+    if (!OTHER_CLAUSE.test(m[2]) && !spans.some(([from, to]) => from <= at && at < to)) return m;
+    re.lastIndex = m.index + 1;
+  }
+  return null;
+}
+
+/* `translationese-exempt`나 `object-verb-exempt`에 적은 구절이 차지하는 구간입니다. */
 function exemptSpans(text, phrases) {
   const spans = [];
   for (const phrase of phrases ?? []) {
@@ -160,13 +181,13 @@ export function translationeseViolations(text, rules) {
   }
 
   /* 3) 정해 둔 낱말이 목적어일 때만 잡는 직역 동사입니다. `>` 앞에 목적어 낱말을, 뒤에 동사 활용형을 적습니다. 낱말 앞에 한글이 붙어 있으면 `목표`, `실행`처럼 다른 낱말의 일부로 보고 잡지 않습니다. */
+  const objectSpans = exemptSpans(text, rules.objectVerbExempt);
   for (const [key, right] of rules.objectVerbs ?? []) {
     const [nouns, verbs = ''] = key.split('>');
     const objects = alternation(nouns);
     const stems = alternation(verbs);
     if (objects.length === 0 || stems.length === 0) continue;
-    /* 적어 둔 낱말과 조사 뒤에 동사가 오는 문장을 찾습니다. `literal-verbs`의 `@latin:` 항목처럼 조사와 동사 사이에 낱말이 두 개까지 올 수 있습니다. */
-    const m = new RegExp(`(?<![가-힣])(${objects})${PAREN_NOTE}\\s*${OBJECT_OR_TOPIC_PARTICLE}\\s+(?:\\S+\\s+){0,2}(?:${stems})`, 'u').exec(text);
+    const m = objectVerbHit(text, objects, stems, objectSpans);
     if (m === null) continue;
     out.push({
       rule: 'literal-verb',
