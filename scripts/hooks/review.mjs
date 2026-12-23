@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /* 이 hook은 Claude가 요청을 마칠 때와 subagent가 끝날 때 background에서 실행됩니다. 그 요청에서 Claude가 쓴 한국어나 subagent가 쓴 한국어를 검토 model에게 보냅니다. 검토 model이 파일, commit 메시지, PR과 issue 글에서 고칠 표현을 지적하면 hook이 종료 코드 2로 끝나고 Claude Code가 그 지적을 Claude에게 전달해 작업을 이어 가게 합니다. */
 import { readFileSync } from 'node:fs';
-import { blockingViolations, checkText } from '../lib/check.mjs';
+import { RECENT_REQUESTS, answerOptions, blockingViolations, checkText } from '../lib/check.mjs';
 import { isEntryPoint, projectRoot, rulesDocPath } from '../lib/paths.mjs';
 import { collectPieces, loadReviewed, reviewInput, reviewMessage, runReviewer, saveAnswerIssues, saveReviewed, splitIssues } from '../lib/review.mjs';
 import { loadRules } from '../lib/rules.mjs';
-import { agentTranscriptPath, currentTurn, lastUserPrompt } from '../lib/skill.mjs';
+import { agentTranscriptPath, currentTurn, recentUserPrompts } from '../lib/skill.mjs';
+import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
 
@@ -63,10 +64,11 @@ function run() {
   } else {
     entries = currentTurn(input.transcript_path ?? '');
     key = input.session_id;
-    prompt = lastUserPrompt(input.transcript_path ?? '');
+    const requests = recentUserPrompts(input.transcript_path ?? '', RECENT_REQUESTS);
+    prompt = requests.at(-1) ?? '';
     answer = typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '';
     /* 답변에 검사기가 막는 오류가 있으면 Stop hook이 답변을 다시 쓰게 합니다. 따라서 이 답변은 검토에서 뺍니다. */
-    if (answer.length > 0 && blockingViolations(checkText(answer, rules, 'chat')).length > 0) answer = null;
+    if (answer.length > 0 && blockingViolations(checkText(answer, rules, 'chat', answerOptions(prompt, rules, requests.join('\n')))).length > 0) answer = null;
   }
   if (entries === null || typeof input.session_id !== 'string') process.exit(0);
 
@@ -82,7 +84,7 @@ function run() {
   const { answer: answerIssues, work } = splitIssues(verdict.issues, pieces);
   if (answerIssues.length > 0) saveAnswerIssues(input.session_id, answerIssues);
   if (work.length === 0) process.exit(0);
-  process.stderr.write(reviewMessage(work, rules.reviewerModel));
+  writeOut(reviewMessage(work, rules.reviewerModel), 2);
   process.exit(2);
 }
 

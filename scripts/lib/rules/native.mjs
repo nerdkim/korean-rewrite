@@ -195,7 +195,7 @@ export function nativeVerbViolations(text, rules) {
         rule: 'native-verb',
         detail: subject
           ? `사건이나 현상이 일어난 일을 ${shown(phrase)}처럼 썼습니다.${advise(right)}`
-          : `격식 있는 문어체에서 다른 말로 고칠 동사나 형용사를 썼습니다: ${shown(phrase)}.${advise(right)}`,
+          : `격식 있는 문어체에서 다른 말로 수정할 동사나 형용사를 썼습니다: ${shown(phrase)}.${advise(right)}`,
         line: lineOf(text, hit.at),
       });
     }

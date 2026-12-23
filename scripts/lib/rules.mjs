@@ -13,6 +13,22 @@ const LIST_KEYS = {
   'review-rules': 'reviewRules',
   /* 도구에 넘기는 글과 답변에서만 경고로 낮출 규칙입니다. 파일, commit 메시지, PR과 issue에 올리는 글에서는 오류로 둡니다. */
   'chat-advisory-rules': 'chatAdvisoryRules',
+  /* 글을 막지 않고 걸린 낱말을 정해진 낱말로 변경할 규칙입니다. Hook과 답변 확인 mod는 바로 변경합니다. 명령줄에서 실행한 검사기는 위반으로 보고하고 `--fix`를 줄 때만 변경합니다. */
+  'auto-replace-rules': 'autoReplaceRules',
+  /* 답변, 질문과 파일 설명, commit 메시지, PR과 issue에 올리는 글에만 추가로 적용할 규칙입니다. */
+  'message-replace-rules': 'messageReplaceRules',
+  /* 이번 요청에 이 낱말이 있으면 답변의 음차와 `work-expressions`에 적은 낱말을 변경하지 않고 말투도 검사하지 않습니다. */
+  'wording-requests': 'wordingRequests',
+  /* 이번 요청에 이 낱말이 있으면 답변의 음차와 `work-expressions`에 적은 낱말을 변경하지 않고 IT 용어 표와 `business-terms`도 적용하지 않습니다. */
+  'general-reader-requests': 'generalReaderRequests',
+  /* 최근 요청에 이 낱말이 있으면 사용자가 말투를 정한 것으로 보고 답변의 말투를 검사하지 않습니다. */
+  'register-requests': 'registerRequests',
+  /* 개발 글이 아니어도 흔히 쓰는 외래어입니다. 답변에 든 음차가 모두 이 목록에 있고 코드나 다른 IT 용어가 없으면 영어로 바꾸지 않습니다. */
+  'everyday-loanwords': 'everydayLoanwords',
+  /* 이 낱말이 동사 바로 앞이나 뒤에 있거나 같은 문장에서 동사에 가장 가까운 목적어이면 실무 표현으로 변경하지 않습니다. 동사가 `고쳐 쓰`처럼 이 목록에 적은 구절 안에서 시작할 때도 변경하지 않습니다. */
+  'work-expression-exempt': 'workExpressionExempt',
+  /* 답변 문단에 이 규칙의 경고가 있으면 표시하기 전에 Claude에게 한 번 수정하게 합니다. 오류가 있는 문단은 이 목록과 관계없이 수정하게 합니다. */
+  'answer-rewrite-rules': 'answerRewriteRules',
   'banned-char': 'bannedChar',
   'banned-address': 'bannedAddress',
   'imperative-endings': 'imperativeEndings',
@@ -104,6 +120,10 @@ const MAP_KEYS = {
   'formal-words': 'formalWords',
   /* 격식 있는 문어체에서 다른 말로 고칠 고유어 동사와 형용사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
   'native-verbs': 'nativeVerbs',
+  /* 실무 표현으로 바꿀 낱말입니다. 동사는 `고치다=수정하다`처럼 기본형으로 적고, `그 밖에`처럼 활용하지 않는 말은 글자 그대로 적습니다. */
+  'work-expressions': 'workExpressions',
+  /* 보고서와 검토 의견에 맞지 않는 일상어와 대신 쓸 정식 용어입니다. */
+  'business-terms': 'businessTerms',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
   'currency-symbols': 'currencySymbols',
 };
@@ -123,6 +143,12 @@ const NUMBER_KEYS = {
   'max-bound-english-per-sentence': 'maxBoundEnglishPerSentence',
   'max-repeated-english-gloss': 'maxRepeatedEnglishGloss',
   'max-bold-per-unit': 'maxBoldPerUnit',
+  /* 한 문장에 쓸 수 있는 수치의 개수입니다. 날짜, 시각, 버전, 번호는 수치로 계산하지 않습니다. */
+  'max-figures-per-sentence': 'maxFiguresPerSentence',
+  /* 괄호 하나에 쓸 수 있는 글자 수입니다. */
+  'max-parenthesis-chars': 'maxParenthesisChars',
+  /* `원인:` 같은 이름표 뒤에 이어 쓸 수 있는 문장 수입니다. */
+  'max-label-sentences': 'maxLabelSentences',
   'max-demonstrative-per-1k': 'maxDemonstrativePer1k',
   'max-nominalization-per-1k': 'maxNominalizationPer1k',
   'max-suffix-jeok-per-1k': 'maxSuffixJeokPer1k',
@@ -144,6 +170,8 @@ const NUMBER_KEYS = {
   'reviewer-max-hangul': 'reviewerMaxHangul',
   /* 검토 model의 답을 기다리는 시간(초)입니다. */
   'reviewer-timeout': 'reviewerTimeout',
+  /* 한글이 이 수를 넘는 문단은 Claude에게 수정하게 하지 않고 정해진 낱말만 바꿉니다. */
+  'answer-rewrite-max-hangul': 'answerRewriteMaxHangul',
 };
 
 /* 언어마다 숫자를 따로 두는 키입니다. */
@@ -160,6 +188,8 @@ const STRING_KEYS = {
   'writer-agent': 'writerAgent',
   /* Claude가 요청에서 쓴 한국어를 따로 읽게 할 검토 model입니다. 비워 두면 검토하지 않습니다. */
   'reviewer-model': 'reviewerModel',
+  /* 답변을 표시하기 전에 할 일입니다. `rewrite`이면 정해진 낱말을 바꾸고 문제가 있는 문단은 Claude에게 수정하게 합니다. `replace`이면 낱말만 바꾸고, `off`이면 답변을 그대로 표시합니다. */
+  'answer-gate': 'answerGate',
   /* 문서에서 `<!-- 이 값 -->` 줄과 `<!-- /이 값 -->` 줄 사이는 다른 글을 그대로 옮긴 인용으로 보고 검사하지 않습니다. */
   'quote-marker': 'quoteMarker',
 };
@@ -208,6 +238,14 @@ const FALLBACK = {
   advisoryRules: [],
   reviewRules: [],
   chatAdvisoryRules: [],
+  autoReplaceRules: [],
+  messageReplaceRules: [],
+  wordingRequests: [],
+  generalReaderRequests: [],
+  registerRequests: [],
+  everydayLoanwords: [],
+  workExpressionExempt: [],
+  answerRewriteRules: [],
   register: '합니다체',
   bannedChar: ['middot', 'em-dash', 'emoji', 'hanja', 'kana'],
   bannedAddress: ['당신'],
@@ -267,6 +305,8 @@ const FALLBACK = {
   colloquialWords: new Map(),
   formalWords: new Map(),
   nativeVerbs: new Map(),
+  workExpressions: new Map(),
+  businessTerms: new Map(),
   currencySymbols: new Map(),
   chatToolFields: new Map(),
   agentToolFields: new Map(),
@@ -288,6 +328,9 @@ const FALLBACK = {
   maxBoundEnglishPerSentence: 0,
   maxRepeatedEnglishGloss: 0,
   maxBoldPerUnit: 0,
+  maxFiguresPerSentence: 0,
+  maxParenthesisChars: 0,
+  maxLabelSentences: 0,
   maxDemonstrativePer1k: 0,
   maxNominalizationPer1k: 0,
   maxSuffixJeokPer1k: 0,
@@ -309,6 +352,8 @@ const FALLBACK = {
   reviewerAnswerMinHangul: 30,
   reviewerMaxHangul: 6000,
   reviewerTimeout: 90,
+  answerGate: 'rewrite',
+  answerRewriteMaxHangul: 1500,
 };
 
 /* 목록과 표를 새로 만들어 돌려줍니다. */
@@ -318,6 +363,14 @@ function freshRules() {
     advisoryRules: [],
     reviewRules: [],
     chatAdvisoryRules: [],
+    autoReplaceRules: [],
+    messageReplaceRules: [],
+    wordingRequests: [],
+    generalReaderRequests: [],
+    registerRequests: [],
+    everydayLoanwords: [],
+    workExpressionExempt: [],
+    answerRewriteRules: [],
     bannedChar: [],
     bannedAddress: [],
     imperativeEndings: [],
@@ -376,6 +429,8 @@ function freshRules() {
     colloquialWords: new Map(),
     formalWords: new Map(),
     nativeVerbs: new Map(),
+    workExpressions: new Map(),
+    businessTerms: new Map(),
     currencySymbols: new Map(),
     chatToolFields: new Map(),
     agentToolFields: new Map(),
@@ -512,6 +567,10 @@ export function checksTermSpelling(rules) {
 export function fenceRules(rules) {
   return {
     ...rules,
+    autoReplaceRules: [],
+    messageReplaceRules: [],
+    workExpressions: new Map(),
+    businessTerms: new Map(),
     lowercaseStartExempt: null,
     currencySymbols: new Map(),
     headingFormEndings: [],
@@ -549,6 +608,9 @@ export function fenceRules(rules) {
     maxBoundEnglishPerSentence: 0,
     maxRepeatedEnglishGloss: 0,
     maxBoldPerUnit: 0,
+    maxFiguresPerSentence: 0,
+    maxParenthesisChars: 0,
+    maxLabelSentences: 0,
     maxDemonstrativePer1k: 0,
     maxNominalizationPer1k: 0,
     maxSuffixJeokPer1k: 0,

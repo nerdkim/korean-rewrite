@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * README에 싣는 설치 전후 비교 이미지를 만드는 script입니다.
- * 요청 원문, 두 답변, 비교 항목 파일을 읽어 HTML을 만듭니다. HTML에는 비교 항목마다 카드를 한 장씩 그립니다. 그다음 headless Chrome으로 이 HTML을 PNG로 저장합니다.
+ * 요청 원문, 두 답변, 비교 항목 파일을 읽어 HTML을 만듭니다. HTML에는 두 답변 전체를 나란히 놓고 오른쪽 답변 아래에 비교 항목의 설명을 씁니다. 그다음 headless Chrome으로 이 HTML을 PNG로 저장합니다.
  * 이미지를 만들기 전에 비교 항목 파일의 형식을 확인하고 파일에 적은 구절을 답변에서 찾습니다. 이미지에 들어갈 문장도 검사기로 검사합니다.
  * 외부 package 없이 Node.js 표준 module과 이 repository의 `scripts/lib/` module만 씁니다.
  */
@@ -31,9 +31,10 @@ const DEFAULT_CHROME = '/usr/bin/google-chrome';
 const WIDTH = 900;
 const SCALE = 2;
 
-/* 카드의 두 열에 붙이는 이름과 오류 메시지에서 두 답변을 부르는 이름입니다. */
+/* 두 열에 붙이는 이름, 오류 메시지에서 두 답변을 부르는 이름, 결과 파일에 프로필이 여럿일 때 읽을 프로필입니다. */
 const LABELS = { left: '이 도구가 없는 프로젝트', right: '이 도구를 설치한 프로젝트' };
 const SIDE_NAMES = { left: '왼쪽 답변', right: '오른쪽 답변' };
+const PROFILES = { left: 'baseline', right: 'installed' };
 
 /* 이미지에 쓰는 글꼴입니다. 글꼴이 설치되지 않은 컴퓨터에서는 Chrome이 대체 글꼴로 그립니다. 그래서 이 script는 PNG를 저장한 뒤 실제로 쓰인 글꼴을 확인합니다. */
 const FONTS = { sans: 'Noto Sans CJK KR', mono: 'Noto Sans Mono CJK KR' };
@@ -61,8 +62,10 @@ const USAGE = `사용법: node scripts/render-compare.mjs --request <경로> --l
   --annotations <경로>  비교 항목 파일입니다. 기본값은 ${DEFAULT_ANNOTATIONS}입니다.
   --out <경로>          PNG 파일의 경로입니다. 기본값은 ${DEFAULT_OUT}입니다.
                         .png로 끝나지 않는 경로는 directory로 보고 그 안에 ${PNG_NAME} 파일을 저장합니다.
-  --keep-html           PNG로 캡처한 HTML 파일을 지우지 않고 PNG와 같은 directory에 남깁니다.
-                        파일 이름은 PNG 파일 이름에서 확장자만 .html로 바꾼 이름입니다.
+  --keep-html           PNG로 캡처한 HTML 파일을 삭제하지 않고 PNG와 같은 directory에 남깁니다.
+                        파일 이름은 PNG 파일 이름에서 확장자만 .html로 변경한 이름입니다.
+  --id <요청 id>        results.json에 요청이 여럿일 때 읽을 요청의 id입니다.
+                        결과에 프로필이 여럿이면 --left에서는 ${PROFILES.left} 프로필, --right에서는 ${PROFILES.right} 프로필의 답변을 읽습니다.
   --run <번호>          results.json에서 읽을 run 번호입니다. 기본값은 1입니다.
   --check               비교 항목 파일만 검사하고 이미지는 만들지 않습니다.
   --chrome <경로>       Chrome 실행 파일입니다. 기본값은 ${DEFAULT_CHROME}입니다.
@@ -93,12 +96,14 @@ function readJson(path, shown = path) {
   }
 }
 
-/* results.json의 `results`에서 `run` 값이 argument `run`과 같은 결과를 찾아 그 결과의 첫 답변을 돌려줍니다. */
-function answerOf(data, run, shown) {
-  const hits = (Array.isArray(data?.results) ? data.results : []).filter((result) => result?.run === run);
-  if (hits.length !== 1) throw new CliError(`${shown}: \`results\`에서 \`run\` 값이 ${run}인 결과가 ${hits.length}개입니다. 정확히 하나여야 합니다.`);
+/* results.json의 `results`에서 `run` 번호, 요청 id, 프로필이 맞는 결과를 찾아 그 결과의 첫 답변을 돌려줍니다. */
+function answerOf(data, { run, id, profile }, shown) {
+  let hits = (Array.isArray(data?.results) ? data.results : []).filter((result) => result?.run === run && (id === undefined || result.answers?.[0]?.id === id));
+  if (new Set(hits.map((result) => result.profile)).size > 1) hits = hits.filter((result) => result.profile === profile);
+  const wanted = `\`run\` 값이 ${run}${id === undefined ? '' : `이고 요청 id가 ${id}`}인 결과`;
+  if (hits.length !== 1) throw new CliError(`${shown}: \`results\`에서 ${wanted}가 ${hits.length}개입니다. 정확히 하나여야 합니다. --run과 --id로 결과 하나를 지정해 주십시오.`);
   const answer = hits[0].answers?.[0];
-  if (typeof answer?.text !== 'string') throw new CliError(`${shown}: \`run\` 값이 ${run}인 결과에 \`answers[0].text\` 값이 없습니다.`);
+  if (typeof answer?.text !== 'string') throw new CliError(`${shown}: ${wanted}에 \`answers[0].text\` 값이 없습니다.`);
   return { id: answer.id, text: answer.text };
 }
 
@@ -145,7 +150,7 @@ function locate(source, phrase) {
 }
 
 /* 비교 항목과 구절 객체에 쓸 수 있는 key입니다. 철자가 틀린 key를 놓치지 않으려고 이 밖의 key는 오류로 봅니다. */
-const ITEM_KEYS = new Set(['number', 'name', 'what', 'why', 'excerpt', 'left', 'right', 'leftNote', 'rightNote']);
+const ITEM_KEYS = new Set(['number', 'name', 'what', 'why', 'left', 'right']);
 const PHRASE_KEYS = new Set(['text', 'in']);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -176,20 +181,13 @@ export function validateAnnotations(data, sources) {
     for (const key of ['name', 'what', 'why']) {
       if (typeof item[key] !== 'string' || item[key].trim() === '') errors.push(`${where}: \`${key}\` 값은 비어 있지 않은 문자열이어야 합니다.`);
     }
-    const excerpt = item.excerpt ?? 'sentence';
-    if (!['sentence', 'phrase'].includes(excerpt)) errors.push(`${where}: \`excerpt\` 값은 \`sentence\`나 \`phrase\`여야 합니다.`);
     const ranges = { left: [], right: [] };
     for (const side of ['left', 'right']) {
-      const note = item[`${side}Note`];
-      if (note !== undefined && (typeof note !== 'string' || note.trim() === '')) {
-        errors.push(`${where}: \`${side}Note\` 값은 비어 있지 않은 문자열이어야 합니다.`);
-      }
       const phrases = item[side];
       if (!Array.isArray(phrases)) {
         errors.push(`${where}: \`${side}\` 배열이 없습니다.`);
         continue;
       }
-      if (phrases.length === 0 && note === undefined) errors.push(`${where}: \`${side}\` 배열이 비어 있으면 \`${side}Note\` 값을 적어 주십시오.`);
       phrases.forEach((phrase, i) => {
         const label = `${where}, ${SIDE_NAMES[side]}의 ${i + 1}번째 구절`;
         if (isObject(phrase)) {
@@ -202,12 +200,13 @@ export function validateAnnotations(data, sources) {
         else ranges[side].push({ start: found.start, end: found.end, num: number });
       });
     }
-    return { number, name: item.name, what: item.what, why: item.why, excerpt, leftNote: item.leftNote, rightNote: item.rightNote, ranges };
+    if (item.left?.length === 0 && item.right?.length === 0) errors.push(`${where}: \`left\`와 \`right\` 가운데 하나에는 구절을 적어 주십시오.`);
+    return { number, name: item.name, what: item.what, why: item.why, ranges };
   });
   return { items, errors };
 }
 
-/* 구절이 화면에 글자로 보이는 범위와 겹치는지 봅니다. 제목의 `#`이나 코드 블록을 여닫는 줄만 가리키는 구절은 카드에 아무것도 칠하지 못합니다. */
+/* 구절이 화면에 글자로 보이는 범위와 겹치는지 봅니다. 제목의 `#`이나 코드 블록을 여닫는 줄만 가리키는 구절은 이미지에 아무것도 칠하지 못합니다. */
 function visible(blocks, range) {
   return blocks.some((block) => block.segments.some((seg) => seg.start < range.end && range.start < seg.end));
 }
@@ -435,13 +434,9 @@ const badge = (num, extra = '') => `<span class="badge c${num}${extra}">${num}</
 
 /*
  * 원문의 `start`부터 `end`까지를 HTML로 바꾸고 구절에 든 글자는 그 비교 항목의 색으로 칠합니다.
- * `ctx`는 `{ src, ranges, clip, quotes }`입니다. 구절이 겹치면 더 짧은 구절의 색을 씁니다. `clip`이 있으면 그 범위 밖의 글자는 버립니다.
+ * `ctx`는 `{ src, ranges, quotes }`입니다. 구절이 겹치면 더 짧은 구절의 색을 쓰고, 구절이 끝나는 곳에는 번호를 붙입니다.
  */
 function paintText(ctx, start, end) {
-  if (ctx.clip) {
-    start = Math.max(start, ctx.clip[0]);
-    end = Math.min(end, ctx.clip[1]);
-  }
   if (end <= start) return '';
   const cuts = new Set([start, end]);
   for (const r of ctx.ranges) {
@@ -458,13 +453,20 @@ function paintText(ctx, start, end) {
       .reduce((best, r) => (best === null || r.end - r.start < best.end - best.start ? r : best), null);
     const text = escapeHtml(ctx.src.slice(p, q));
     html += top ? `<span class="hl c${top.num}">${text}</span>` : text;
+    /* 번호만 다음 줄로 넘어가지 않게 번호 앞에 줄바꿈을 막는 문자(U+2060)를 넣습니다. */
+    for (const r of ctx.ranges) if (r.end === q) html += `&#8288;${badge(r.num)}`;
   }
   return html;
 }
 
-/* 같은 비교 항목의 구절이 같은 줄에서 공백만 두고 이어지면 구절 하나로 합칩니다. 구절 사이의 공백도 함께 칠하므로 칠한 부분이 끊겨 보이지 않습니다. */
+/* 구절 양끝의 Markdown 기호를 빼고, 같은 비교 항목의 구절이 같은 줄에서 공백만 두고 이어지면 구절 하나로 합칩니다. 구절 사이의 공백도 함께 칠하므로 칠한 부분이 끊겨 보이지 않습니다. */
 function mergeAdjacent(src, ranges) {
-  const sorted = [...ranges].sort((x, y) => x.start - y.start);
+  const bare = ({ start, end, num }) => {
+    while (end > start && /[*_`]/.test(src[end - 1])) end--;
+    while (start < end && /[*_`]/.test(src[start])) start++;
+    return { start, end, num };
+  };
+  const sorted = ranges.map(bare).sort((x, y) => x.start - y.start);
   const merged = [];
   for (const r of sorted) {
     const prev = merged.findLast((m) => m.num === r.num);
@@ -522,9 +524,9 @@ function paintBlock(ctx, block) {
   }
 }
 
-/* 요청 원문처럼 칠할 구절이 없는 Markdown 글 전체를 HTML로 바꿉니다. */
-function renderMarkdown(src) {
-  const ctx = { src, ranges: [] };
+/* Markdown 글 전체를 HTML로 바꿉니다. `ranges`에 적은 구절은 칠합니다. */
+function renderMarkdown(src, ranges = []) {
+  const ctx = { src, ranges };
   return parseBlocks(src)
     .map((block) => paintBlock(ctx, block))
     .join('\n');
@@ -532,124 +534,6 @@ function renderMarkdown(src) {
 
 /* 설명 문장에서는 Markdown 문법 가운데 인라인 코드, 굵은 글씨, 기울임꼴, link만 HTML로 바꿉니다. 한글이 든 인라인 코드를 고정폭 글꼴로 보여 주면 글자 사이가 벌어지므로 본문 글꼴로 보여 줍니다. */
 const renderPlain = (text) => paintInline({ src: text, ranges: [], quotes: true }, 0, text.length);
-
-/* ---------- 카드에 넣을 발췌 ---------- */
-
-/* `k` 위치의 글자가 문장을 끝내는 부호인지 봅니다. 닫는 따옴표와 괄호는 건너뜁니다. 숫자 바로 뒤의 마침표는 `1.2`의 소수점일 수 있으므로 문장 끝으로 보지 않습니다. */
-function endsSentence(src, k, floor) {
-  let j = k;
-  while (j > floor && /["'”’)\]*`]/.test(src[j])) j--;
-  return /[.?!。]/.test(src[j]) && !/\d/.test(src[j - 1] ?? '');
-}
-
-/* `seg` 안에서 `pos`가 든 문장이 시작하는 위치입니다. */
-function sentenceStart(src, seg, pos) {
-  for (let k = pos - 1; k > seg.start; k--) {
-    if (/\s/.test(src[k]) && endsSentence(src, k - 1, seg.start)) {
-      let s = k;
-      while (s < pos && /\s/.test(src[s])) s++;
-      return s;
-    }
-  }
-  return seg.start;
-}
-
-/* `seg` 안에서 `pos`가 든 문장이 끝나는 위치입니다. */
-function sentenceEnd(src, seg, pos) {
-  for (let k = Math.max(pos - 1, seg.start); k < seg.end; k++) {
-    if (endsSentence(src, k, seg.start) && (k + 1 >= seg.end || /\s/.test(src[k + 1]))) return k + 1;
-  }
-  return seg.end;
-}
-
-/* 코드 블록 안에서 `start`부터 `end`까지에 걸쳐 있는 줄 전체의 범위입니다. */
-function lineBounds(src, seg, start, end) {
-  const a = Math.max(seg.start, src.lastIndexOf('\n', start - 1) + 1);
-  const nl = src.indexOf('\n', Math.max(end - 1, start));
-  return [a, Math.min(seg.end, nl === -1 ? src.length : nl)];
-}
-
-/* 같은 segment 안에서 앞 발췌의 끝과 다음 발췌의 시작 사이가 이 글자 수 이하이면 두 발췌를 하나로 합칩니다. */
-const MERGE_GAP = 400;
-
-/*
- * 구절마다 카드에 보여 줄 발췌 범위를 정합니다.
- * `sentence` 방식은 구절이 든 문장 전체를 보여 줍니다. 구절이 제목이나 표 칸에 있으면 그 제목이나 칸 전체를 보여 줍니다. 코드 블록에 있으면 구절이 든 줄 전체를 보여 줍니다.
- * `phrase` 방식은 구절만 보여 줍니다.
- */
-function excerptsFor(src, blocks, ranges, mode) {
-  const segments = blocks.flatMap((block) => block.segments.map((seg) => ({ ...seg, block })));
-  const segmentAt = (pos) => segments.find((seg) => seg.start <= pos && pos <= seg.end);
-  const found = [];
-  for (const r of ranges) {
-    const first = segmentAt(r.start) ?? segments.find((seg) => seg.end > r.start);
-    const last = segmentAt(r.end - 1) ?? first;
-    let start = r.start;
-    let end = r.end;
-    if (mode !== 'phrase') {
-      if (first.kind === 'code') start = lineBounds(src, first, r.start, r.end)[0];
-      else if (first.kind === 'heading' || first.kind === 'cell') start = first.start;
-      else start = sentenceStart(src, first, Math.max(r.start, first.start));
-      if (last.kind === 'code') end = lineBounds(src, last, r.start, r.end)[1];
-      else if (last.kind === 'heading' || last.kind === 'cell') end = last.end;
-      else end = sentenceEnd(src, last, Math.min(r.end, last.end));
-    }
-    found.push({ first, last, start, end, ranges: [r] });
-  }
-  found.sort((x, y) => x.start - y.start);
-  const merged = [];
-  for (const ex of found) {
-    const prev = merged[merged.length - 1];
-    if (prev && mode !== 'phrase' && prev.last === ex.first && ex.start <= prev.end + MERGE_GAP) {
-      prev.end = Math.max(prev.end, ex.end);
-      prev.last = ex.last;
-      prev.ranges.push(...ex.ranges);
-    } else merged.push(ex);
-  }
-  return { list: merged, segments };
-}
-
-/* 발췌 하나를 HTML로 바꿉니다. `bare`가 true이면 제목 기호와 목록 기호 없이 글자만 그립니다. 굵은 글씨 같은 짧은 구절을 chip으로 보여 줄 때 씁니다. */
-function renderExcerpt(src, segments, ex, bare = false) {
-  const ctx = { src, ranges: ex.ranges, clip: [ex.start, ex.end] };
-  const touched = segments.filter((seg) => seg.end > ex.start && seg.start < ex.end);
-  return touched
-    .map((seg) => {
-      if (seg.kind === 'code') {
-        const code = paintText(ctx, seg.start, seg.end);
-        return bare ? `<code>${code}</code>` : `<pre><code>${code}</code></pre>`;
-      }
-      const body = paintInline(ctx, seg.start, seg.end);
-      if (bare) return body;
-      if (seg.kind === 'heading') return `<div class="ex-h"><span class="mk">${'#'.repeat(seg.level)}</span>${body}</div>`;
-      if (seg.kind === 'item') return `<div class="ex-li"><span class="mk">${escapeHtml(seg.marker)}</span>${body}</div>`;
-      return `<div class="ex-p">${body}</div>`;
-    })
-    .join(bare ? ' ' : '');
-}
-
-/* 카드 한 칸을 그립니다. 칸 이름 아래에 발췌를 놓고 `leftNote`나 `rightNote`가 있으면 그 문장을 덧붙입니다. */
-function renderSide(src, blocks, item, side) {
-  const ranges = mergeAdjacent(src, item.ranges[side]);
-  const label = `<div class="sl">${LABELS[side]}</div>`;
-  const text = item[`${side}Note`];
-  const note = text ? `<div class="note">${renderPlain(text)}</div>` : '';
-  if (ranges.length === 0) return label + note;
-  const { list, segments } = excerptsFor(src, blocks, ranges, item.excerpt);
-  if (item.excerpt === 'phrase') {
-    return `${label}<div class="chips">${list.map((ex) => `<span class="chip">${renderExcerpt(src, segments, ex, true)}</span>`).join('')}</div>${note}`;
-  }
-  /* 제목만 담은 발췌가 이어지면 상자 하나에 모읍니다. */
-  const boxes = [];
-  for (const ex of list) {
-    const html = renderExcerpt(src, segments, ex);
-    const heading = ex.first.kind === 'heading' && ex.last.kind === 'heading';
-    const prev = boxes[boxes.length - 1];
-    if (heading && prev?.heading) prev.html += html;
-    else boxes.push({ heading, html });
-  }
-  return `${label}${boxes.map((box) => `<div class="ex">${box.html}</div>`).join('')}${note}`;
-}
 
 /* ---------- HTML ---------- */
 
@@ -674,41 +558,45 @@ code,pre{font-family:"${FONTS.mono}",monospace;}
 .request p{margin:0 0 6px;}
 .request ul{margin:0 0 6px;padding-left:18px;}
 .hl{background:var(--tint);border-bottom:2px solid var(--ink);-webkit-box-decoration-break:clone;box-decoration-break:clone;}
-.badge{display:inline-block;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--ink);color:#fff;font:700 10px/16px "${FONTS.sans}",sans-serif;text-align:center;vertical-align:1px;margin:0 3px 0 1px;white-space:nowrap;font-style:normal;letter-spacing:0;}
-.text code,.ex code,.chip code,.note code{background:#eff1f3;border-radius:4px;padding:1px 4px;font-size:0.88em;}
+.badge{padding:0 5px;border-radius:8px;background:var(--ink);color:#fff;font:700 10px/16px "${FONTS.sans}",sans-serif;vertical-align:1px;margin:0 1px;white-space:nowrap;font-style:normal;letter-spacing:0;}
+.text code{background:#eff1f3;border-radius:4px;padding:1px 4px;font-size:0.88em;}
 code.q{font-family:"${FONTS.sans}",sans-serif;font-size:0.95em;}
 `;
 
-const CARD_CSS = `
-.card{margin-top:14px;border:1px solid #d0d7de;border-left:5px solid var(--ink);border-radius:6px;padding:10px 14px 12px;}
-.card .title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;line-height:1.4;}
-.badge.big{min-width:22px;height:22px;border-radius:11px;font-size:12px;line-height:22px;vertical-align:middle;margin:0;}
-.pair{display:grid;grid-template-columns:1fr 1fr;column-gap:14px;margin-top:8px;align-items:start;}
-.side{display:flex;flex-direction:column;gap:6px;min-width:0;}
-.sl{font-size:11px;font-weight:700;color:#8c959f;line-height:1.4;margin-bottom:-2px;}
-.ex{background:#f6f8fa;border-radius:5px;padding:6px 9px;font-size:12.5px;line-height:1.7;}
-.ex pre{margin:0;font-size:11px;line-height:1.65;white-space:pre-wrap;word-break:normal;}
-.ex-h{font-weight:700;}
-.ex-h+.ex-h,.ex-p+.ex-p,.ex-li+.ex-li{margin-top:2px;}
-.mk{color:#8c959f;font-family:"${FONTS.mono}",monospace;font-size:11px;font-weight:400;margin-right:6px;}
-.chips{display:flex;flex-wrap:wrap;gap:6px;}
-.chip{background:#f6f8fa;border-radius:5px;padding:3px 8px;font-size:12.5px;line-height:1.7;}
-.note{color:#59636e;font-size:12.5px;line-height:1.6;padding:6px 9px;border:1px dashed #c4ccd4;border-radius:5px;}
-.explain{display:grid;grid-template-columns:96px 1fr;column-gap:10px;row-gap:4px;margin:10px 0 0;font-size:12.5px;line-height:1.65;}
-.explain dt{color:#59636e;font-weight:700;}
-.explain dd{margin:0;}
+const COMPARE_CSS = `
+.pair{display:grid;grid-template-columns:1fr 1fr;column-gap:14px;margin-top:14px;align-items:start;}
+.side{border:1px solid #d0d7de;border-radius:6px;min-width:0;overflow:hidden;}
+.sl{display:flex;justify-content:space-between;padding:7px 14px;background:#f6f8fa;border-bottom:1px solid #d0d7de;font-size:12.5px;font-weight:700;color:#424a53;}
+.after .sl{background:#e6f4ea;color:#1a5632;}
+.answer{padding:10px 14px 4px;font-size:12.5px;line-height:1.75;}
+.answer p{margin:0 0 9px;}
+.answer h1,.answer h2,.answer h3,.answer h4{font-size:13.5px;line-height:1.5;margin:12px 0 6px;}
+.answer ul,.answer ol{margin:0 0 9px;padding-left:20px;}
+.answer li{margin-bottom:3px;}
+.answer hr{border:0;border-top:1px solid #d0d7de;margin:12px 0;}
+.answer blockquote{margin:0 0 9px;padding-left:10px;border-left:3px solid #d0d7de;color:#59636e;}
+.answer pre{margin:0 0 9px;padding:6px 9px;background:#f6f8fa;border-radius:5px;font-size:11px;line-height:1.6;white-space:pre-wrap;word-break:normal;}
+.answer table{border-collapse:collapse;margin:0 0 9px;font-size:12px;}
+.answer th,.answer td{border:1px solid #d0d7de;padding:3px 8px;text-align:left;}
+.items{margin-top:16px;}
+.items .label{font-size:12.5px;font-weight:700;color:#424a53;margin-bottom:8px;}
+.item{padding:0 0 9px;font-size:12px;line-height:1.65;}
+.item .title{font-size:12.5px;font-weight:700;}
+.item p{margin:0 0 0 23px;}
+.item .why{color:#59636e;}
 `;
 
-/* 요청 상자 아래에 비교 항목 카드를 차례로 놓은 HTML 문서입니다. 두 칸의 이름은 카드마다 붙이므로 맨 위에는 따로 두지 않습니다. */
+/* 요청 상자 아래에 두 답변 전체를 나란히 놓고 오른쪽 답변 아래에 비교 항목의 설명을 놓은 HTML 문서입니다. */
 function pageHtml(request, sources, items) {
-  const blocks = { left: parseBlocks(sources.left), right: parseBlocks(sources.right) };
-  const cards = items
+  const side = (name, extra) => {
+    const ranges = mergeAdjacent(sources[name], items.flatMap((item) => item.ranges[name]));
+    return `<section class="side ${extra}"><div class="sl"><span>${LABELS[name]}</span><span>${[...sources[name]].length.toLocaleString('en-US')}자</span></div>
+<div class="answer text">${renderMarkdown(sources[name], ranges)}</div></section>`;
+  };
+  const notes = items
     .map(
-      (item) => `<section class="card c${item.number}">
-<div class="title">${badge(item.number, ' big')}<span>${escapeHtml(item.name)}</span></div>
-<div class="pair"><div class="side">${renderSide(sources.left, blocks.left, item, 'left')}</div><div class="side">${renderSide(sources.right, blocks.right, item, 'right')}</div></div>
-<dl class="explain"><dt>달라진 점</dt><dd class="text">${renderPlain(item.what)}</dd><dt>달라진 이유</dt><dd class="text">${renderPlain(item.why)}</dd></dl>
-</section>`,
+      (item) => `<section class="item c${item.number}"><div class="title">${badge(item.number)} ${escapeHtml(item.name)}</div>
+<p class="text">${renderPlain(item.what)}</p><p class="text why">${renderPlain(item.why)}</p></section>`,
     )
     .join('\n');
   return `<!doctype html>
@@ -718,11 +606,12 @@ function pageHtml(request, sources, items) {
 <title>설치 전후 비교</title>
 <style>${BASE_CSS}
 ${paletteCss(items)}
-${CARD_CSS}</style>
+${COMPARE_CSS}</style>
 </head>
 <body><main class="page">
 <section class="request"><div class="label">요청</div>${renderMarkdown(request)}</section>
-${cards}
+<div class="pair">${side('left', 'before')}<div>${side('right', 'after')}
+<div class="items"><div class="label">달라진 점과 이유</div>${notes}</div></div></div>
 </main></body>
 </html>
 `;
@@ -874,7 +763,7 @@ async function screenshot(chrome, htmlPath, pngPath) {
 }
 
 /* 글꼴을 확인할 요소입니다. 이 요소 안의 inline 요소에 든 글자도 함께 집계됩니다. */
-const TEXT_BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,td,th,pre,dt,dd,.label,.title,.text,.ex-h,.ex-p,.ex-li,.chip,.note,.sl';
+const TEXT_BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,td,th,pre,.label,.title,.sl';
 
 /* 글자가 든 요소마다 실제로 쓰인 글꼴을 Chrome에 물어 모읍니다. */
 async function usedFonts(call) {
@@ -912,8 +801,8 @@ function imageProblems(shot, png) {
 
 /* ---------- 이미지에 들어갈 문장 검사 ---------- */
 
-/* 이미지에 들어가는 한국어 문장이 든 key입니다. `name`은 카드 제목이므로 앞에 `## ` 기호를 붙여 Markdown 제목으로 검사합니다. 그래서 제목 규칙도 적용됩니다. */
-const PROSE_FIELDS = ['name', 'what', 'why', 'leftNote', 'rightNote'];
+/* 이미지에 들어가는 한국어 문장이 든 key입니다. `name`은 항목 제목이므로 앞에 `## ` 기호를 붙여 Markdown 제목으로 검사합니다. 그래서 제목 규칙도 적용됩니다. */
+const PROSE_FIELDS = ['name', 'what', 'why'];
 
 /* 비교 항목의 문장을 문서와 같은 규칙으로 검사합니다. 위반마다 어느 항목의 어느 key에서 찾았는지 `where`에 적어 돌려줍니다. */
 function proseViolations(items, rules) {
@@ -972,11 +861,9 @@ const SAMPLE = [
 function selfCheckCases() {
   const at = (text) => SAMPLE.indexOf(text);
   const range = (text) => ({ start: at(text), end: at(text) + text.length, num: 1 });
-  const excerpts = (texts, mode = 'sentence') =>
-    excerptsFor(SAMPLE, parseBlocks(SAMPLE), texts.map(range), mode).list.map((ex) => SAMPLE.slice(ex.start, ex.end));
   const sources = { left: SAMPLE, right: SAMPLE };
   const valid = () => ({
-    items: [{ number: 1, name: '수치 표기', left: ['1.2초'], right: [], rightNote: '해당하는 문장이 없습니다.', what: '왼쪽은 수치를 씁니다.', why: '예로 든 항목입니다.' }],
+    items: [{ number: 1, name: '수치 표기', left: ['1.2초'], right: [], what: '왼쪽은 수치를 씁니다.', why: '예로 든 항목입니다.' }],
   });
   /* 올바른 비교 항목 하나를 `change`로 고친 뒤 찾은 문제 가운데 `pattern`에 맞는 것이 있는지 봅니다. */
   const reports = (change, pattern) => {
@@ -998,16 +885,20 @@ function selfCheckCases() {
       return html.includes('<strong>굵은 항목</strong>') && html.includes('<code>a&lt;b&gt;</code>');
     }],
     ['설명 문장에서 한글이 든 인라인 코드만 본문 글꼴로 보여 준다', () => renderPlain('`쿼리`와 `query`') === '<code class="q">쿼리</code>와 <code>query</code>'],
-    ['문장 가운데의 구절은 소수점에서 끊지 않고 그 문장 전체를 보여 준다', () => excerpts(['1.2']).join('|') === '응답 시간은 1.2초였습니다.'],
-    ['제목 안의 구절은 제목 줄 전체를 보여 준다', () => excerpts(['시간 개선']).join('|') === '응답 시간 개선'],
-    ['코드 블록 안의 구절은 그 줄 전체를 보여 준다', () => excerpts(['orders']).join('|') === 'SELECT * FROM orders;'],
-    ['`phrase` 방식은 구절만 보여 준다', () => excerpts(['1.2초'], 'phrase').join('|') === '1.2초'],
-    ['같은 문단의 가까운 구절은 발췌 하나로 합친다', () => excerpts(['첫 문장', '셋째']).join('|') === '첫 문장입니다. 응답 시간은 1.2초였습니다. 셋째 문장입니다.'],
+    ['칠한 구절의 끝에 비교 항목 번호를 붙인다', () => renderMarkdown(SAMPLE, [range('1.2초')]).includes('<span class="hl c1">1.2초</span>&#8288;<span class="badge c1">1</span>')],
+    ['굵은 글씨 기호로 끝나는 구절에도 번호를 붙인다', () => renderMarkdown(SAMPLE, mergeAdjacent(SAMPLE, [range('**굵은 항목**')])).includes('<span class="badge c1">1</span></strong>')],
+    ['같은 줄에서 이어지는 같은 항목의 구절은 하나로 합쳐 번호를 한 번만 붙인다', () => {
+      const merged = mergeAdjacent(SAMPLE, [range('첫 문장입니다.'), range('응답 시간은 1.2초였습니다.')]);
+      return merged.length === 1 && renderMarkdown(SAMPLE, merged).split('class="badge').length === 2;
+    }],
+    ['두 답변 전체와 글자 수를 함께 보여 준다', () => {
+      const html = pageHtml('요청입니다.', sources, validateAnnotations(valid(), sources).items);
+      return html.split('셋째 문장입니다.').length === 3 && html.split(`${[...SAMPLE].length}자`).length === 3;
+    }],
     ['올바른 비교 항목은 통과한다', () => validateAnnotations(valid(), sources).errors.length === 0],
     ['`number`가 겹치면 알린다', () => reports((data, item) => data.items.push({ ...item }), /`number` 값이 다른 항목과 겹칩니다/)],
     ['`what`이 빠지면 알린다', () => reports((data, item) => delete item.what, /`what` 값은 비어 있지 않은 문자열이어야 합니다/)],
-    ['빈 구절 목록에 설명이 없으면 알린다', () => reports((data, item) => delete item.rightNote, /`rightNote` 값을 적어 주십시오/)],
-    ['`excerpt` 값이 잘못되면 알린다', () => reports((data, item) => (item.excerpt = 'word'), /`excerpt` 값은 `sentence`나 `phrase`여야 합니다/)],
+    ['두 답변에 모두 구절이 없으면 알린다', () => reports((data, item) => (item.left = []), /가운데 하나에는 구절을 적어 주십시오/)],
     ['알 수 없는 key를 알린다', () => reports((data, item) => (item.exerpt = 'phrase'), /알 수 없는 key가 있습니다\(exerpt\)/)],
     ['화면에 보이는 글자가 없는 구절을 알린다', () => reports((data, item) => (item.left = ['```sql']), /화면에 보이는 글자가 없습니다/)],
     ['이미지에 들어갈 문장의 오류에 항목 번호와 key를 붙인다', () => {
@@ -1056,6 +947,7 @@ function parseOptions(argv) {
         annotations: { type: 'string' },
         out: { type: 'string' },
         'keep-html': { type: 'boolean' },
+        id: { type: 'string' },
         run: { type: 'string' },
         check: { type: 'boolean' },
         chrome: { type: 'string' },
@@ -1082,8 +974,9 @@ async function main(argv) {
   const run = Number(values.run ?? '1');
   if (!Number.isInteger(run) || run < 1) throw new CliError('--run 값은 1 이상의 정수여야 합니다.', 2);
 
-  const left = answerOf(readJson(resolve(values.left), values.left), run, values.left);
-  const right = answerOf(readJson(resolve(values.right), values.right), run, values.right);
+  const answer = (side) => answerOf(readJson(resolve(values[side]), values[side]), { run, id: values.id, profile: PROFILES[side] }, values[side]);
+  const left = answer('left');
+  const right = answer('right');
   const request = requestOf(readJson(resolve(values.request), values.request), [left.id, right.id], values.request);
   const sources = { left: left.text, right: right.text };
   const annotationsShown = values.annotations ?? DEFAULT_ANNOTATIONS;

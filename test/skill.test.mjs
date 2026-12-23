@@ -21,6 +21,7 @@ import {
   loadedSkill,
   needsSkill,
   needsWriter,
+  recentUserPrompts,
   skillInstalled,
   skillRequest,
   usedSkill,
@@ -127,6 +128,14 @@ test('이번 요청은 사용자가 직접 보낸 마지막 메시지 뒤에서 
   const entries = currentTurn(path);
   assert.ok(entries.every((entry) => JSON.stringify(entry).includes('지난') === false), '지난 요청이 섞이면 안 됩니다');
   assert.ok(usedSkill(entries, 'korean-rewrite'), 'skill 본문이 든 줄을 요청의 시작으로 보면 skill 호출을 놓칩니다');
+});
+
+test('최근 요청은 정한 개수까지 오래된 순서로 모은다', () => {
+  const path = transcript([prompt('첫 요청'), said('첫 답변'), prompt('둘째 요청'), ...SKILL_CALL, said('둘째 답변'), prompt('셋째 요청')]);
+  assert.deepEqual(recentUserPrompts(path, 2), ['둘째 요청', '셋째 요청']);
+  assert.deepEqual(recentUserPrompts(path, 5), ['첫 요청', '둘째 요청', '셋째 요청']);
+  assert.deepEqual(recentUserPrompts(join(scratch(), 'none.jsonl'), 5), []);
+  assert.equal(lastUserPrompt(path), '셋째 요청');
 });
 
 test('background agent가 끝났다는 알림은 이번 요청의 시작으로 보지 않는다', () => {
@@ -332,6 +341,19 @@ test('skill을 거친 답변이나 이미 한 번 다시 쓴 답변이면 다시
   assert.equal(runHook('stop.mjs', { transcript_path: skipped, last_assistant_message: KOREAN, stop_hook_active: true }), null);
 });
 
+test('사용자가 최근 요청에서 말투를 정했으면 그 말투로 쓴 답변을 다시 쓰라고 요구하지 않는다', () => {
+  const text = '내일은 상담을 쉬어요. 모레 아침 아홉 시에 다시 열어요.';
+  const stop = (...requests) => {
+    const path = transcript([...requests.flatMap((request) => [prompt(request), ...SKILL_CALL, said(text)])]);
+    return runHook('stop.mjs', { transcript_path: path, last_assistant_message: text, stop_hook_active: false });
+  };
+  assert.match(stop('휴무 안내를 써 줘').reason, /wrong-register/);
+  assert.match(stop('휴무 안내를 합니다체로 써 줘').reason, /wrong-register/);
+  assert.equal(stop('휴무 안내를 해요체로 써 줘'), null);
+  assert.equal(stop('휴무 안내를 해요체로 써 줘', '조금 더 짧게 써 줘'), null);
+  assert.match(stop('휴무 안내를 해요체로 써 줘', '하나', '둘', '셋', '넷', '다섯').reason, /wrong-register/, '다섯 번보다 앞선 요청은 보지 않습니다');
+});
+
 test('Skill도 호출하지 않고 오류도 있으면 두 가지를 함께 알린다', () => {
   const text = `${KOREAN} 작업이 완료됬습니다.`;
   const path = transcript([prompt('설치 방법을 알려 주십시오'), said(text)]);
@@ -383,7 +405,7 @@ test('`korean-writer` agent를 호출했으면 `korean-rewrite` skill을 호출�
 });
 
 test('PreToolUse hook은 agent를 호출하지 않은 요청에서 한글이 200자 이상인 Write를 막는다', () => {
-  /* 막는 이유에는 agent 이름과 메모에 적을 항목(독자, 글 종류, 말투, 담을 사실, 사실 사이의 관계)이 들어 있습니다. Agent를 호출한 요청에서는 막지 않습니다. */
+  /* 막는 이유에는 agent 이름과 메모에 적을 항목이 들어 있습니다. Agent를 호출한 요청에서는 막지 않습니다. */
   const input = (path) => ({
     tool_name: 'Write',
     tool_input: { file_path: join(ROOT, 'docs', 'writer-test.md'), content: `${LONG_KOREAN}\n` },
@@ -393,7 +415,7 @@ test('PreToolUse hook은 agent를 호출하지 않은 요청에서 한글이 200
   assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
   const reason = denied.hookSpecificOutput.permissionDecisionReason;
   assert.ok(reason.includes(WRITER_MISSING));
-  for (const word of ['korean-writer', '독자', '글 종류', '말투', '담을 사실', '사실 사이의 관계']) assert.ok(reason.includes(word), word);
+  for (const word of ['korean-writer', '독자', '글 종류와 분야', '말투', '상대가 확인하려는 질문과 답', '꼭 담을 내용', '참고할 사실']) assert.ok(reason.includes(word), word);
   assert.equal(runHook('pretooluse.mjs', input(transcript([prompt('문서를 써 주십시오'), ...WRITER_CALL]))), null);
   const short = { ...input(transcript([prompt('문서를 써 주십시오'), ...SKILL_CALL])), tool_input: { file_path: join(ROOT, 'docs', 'writer-test.md'), content: `${KOREAN}\n` } };
   assert.equal(runHook('pretooluse.mjs', short), null, '한글이 200자보다 적은 글은 skill만 호출하면 됩니다');
@@ -428,7 +450,8 @@ test('PreToolUse hook은 질문, 계획, 소스 파일의 문자열에는 작성
   /* 작성 agent는 대화에 쓰는 글과 코드를 맡지 않습니다. 따라서 한글이 200자 이상인 계획과 질문도 skill만 호출하면 막지 않습니다. 소스 파일에서는 주석의 한글만 계산에 넣습니다. */
   const turn = transcript([prompt('계획을 세워 주십시오'), ...SKILL_CALL]);
   assert.equal(runHook('pretooluse.mjs', { tool_name: 'ExitPlanMode', tool_input: { plan: LONG_KOREAN }, transcript_path: turn }), null);
-  assert.equal(runHook('pretooluse.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: `${LONG_KOREAN} 어떻게 하시겠습니까?`, header: '확인', options: [{ label: '진행', description: '진행합니다.' }, { label: '중단', description: '중단합니다.' }], multiSelect: false }] }, transcript_path: turn }), null);
+  const asked = runHook('pretooluse.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: `${LONG_KOREAN} 어떻게 하시겠습니까?`, header: '확인', options: [{ label: '진행', description: '진행합니다.' }, { label: '중단', description: '중단합니다.' }], multiSelect: false }] }, transcript_path: turn });
+  assert.equal(asked?.hookSpecificOutput.permissionDecision, undefined);
   const source = `export const MESSAGES = ${JSON.stringify(LONG_KOREAN.split(' '))};\n`;
   assert.equal(runHook('pretooluse.mjs', { tool_name: 'Write', tool_input: { file_path: join(ROOT, 'scripts', 'writer-test.mjs'), content: source }, transcript_path: turn }), null);
   const commented = `/* ${LONG_KOREAN} */\nexport const x = 1;\n`;

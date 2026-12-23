@@ -35,8 +35,8 @@ export function advise(right) {
   if (right.length === 0) return '';
   if (right.endsWith('.')) return ` ${right}`;
   const choices = right.split(/\s+또는\s+/u).filter((choice) => choice.trim().length > 0);
-  if (choices.length < 2) return ` ${quoteChoices(right)}처럼 고칠 수도 있습니다.`;
-  return ` ${choices.map((choice) => JSON.stringify(choice.trim())).join(', ')} 가운데 문맥에 맞는 말로 고칠 수도 있습니다.`;
+  if (choices.length < 2) return ` ${quoteChoices(right)}처럼 수정할 수도 있습니다.`;
+  return ` ${choices.map((choice) => JSON.stringify(choice.trim())).join(', ')} 가운데 문맥에 맞는 말로 수정할 수도 있습니다.`;
 }
 
 /* `object-verbs`의 목적어 뒤에 붙는 접미사 `-들`과 `agent 두 개를`, `skill 하나를`처럼 목적어와 조사 사이에 넣은 수량 표현입니다. */
@@ -124,7 +124,7 @@ function headingLineOf(lines, word) {
 function adviseNames(right) {
   const names = right.split(/\s+또는\s+/u).map((name) => name.trim()).filter((name) => name.length > 0);
   const like = names.length > 0 ? `${names.map((name) => JSON.stringify(name)).join(' 또는 ')}처럼 ` : '';
-  return ` 그 절이나 항목에 담은 내용이 드러나게 ${like}고칠 수도 있습니다.`;
+  return ` 그 절이나 항목에 담은 내용이 드러나게 ${like}수정할 수도 있습니다.`;
 }
 
 export function translationeseViolations(text, rules) {

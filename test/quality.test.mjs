@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadRules, parseRuleBlock } from '../scripts/lib/rules.mjs';
 import { checkText, blockingViolations } from '../scripts/lib/check.mjs';
 import { targetForPath } from '../scripts/lib/targets.mjs';
-import { answersOf, assessAnswer, formatSummary, summarize } from '../scripts/eval-korean.mjs';
+import { answersOf, assessAnswer, contamination, environmentOf, formatSummary, removeSessionLogs, summarize } from '../scripts/eval-korean.mjs';
+import { inParallel } from '../scripts/lib/eval.mjs';
 
 const rulesPath = fileURLToPath(new URL('../docs/rules.md', import.meta.url));
 const rules = loadRules(rulesPath);
@@ -156,7 +159,7 @@ test('함수나 도구를 실행하게 하는 일을 `부르다`로 쓴 문장�
     const hits = found.filter(v => v.rule === 'literal-verb');
     assert.deepEqual(hits.map(v => v.severity), ['warning'], text);
     assert.ok(hits[0].detail.startsWith(`목적어 ${JSON.stringify(object)} 뒤에`), `${text}\n${hits[0].detail}`);
-    assert.ok(hits[0].detail.endsWith('실행한다는 뜻이면 `호출하다`로 고칩니다.'), hits[0].detail);
+    assert.ok(hits[0].detail.endsWith('실행한다는 뜻이면 `호출하다`로 수정합니다.'), hits[0].detail);
     assert.equal(blockingViolations(found).length, 0, text);
   }
   for (const text of [
@@ -282,6 +285,20 @@ test('산문의 가운뎃점과 줄표는 막고 백틱으로 감싼 문자와 �
   }
 });
 
+test('깨진 글자는 코드 블록에서도 오류로 잡고 그 글자를 다시 표시하지 않은 채 위치를 알린다', () => {
+  const found = (text, target) => blockingViolations(checkText(text, rules, target)).filter((v) => v.rule === 'banned-char');
+  for (const target of ['chat', 'doc']) {
+    const [prose] = found('공지의 앞부분은 정기 결\ufffd까지입니다.', target);
+    assert.match(prose.detail, /깨진 글자\(U\+FFFD\)가 "앞부분은 정기 결" 뒤에 있습니다/);
+    assert.doesNotMatch(prose.detail, /\ufffd/);
+    const [fenced] = found('공지의 끝부분입니다.\n\n```text\n\ufffd제 안내\n```\n', target);
+    assert.equal(fenced.line, 4);
+    assert.match(fenced.detail, /줄 첫머리에 있습니다/);
+    /* 깨진 글자 자체를 설명할 때는 백틱으로 감쌉니다. */
+    assert.deepEqual(found('한글이 깨지면 `\ufffd`로 표시됩니다.', target), []);
+  }
+});
+
 test('Hook이 Claude에게 알릴 규칙은 모두 경고 규칙이고 규칙 이름 표에 있다', () => {
   /* 오류 규칙을 넣으면 쓰기가 막혀 알릴 기회가 없습니다. 이름을 잘못 적으면 그 규칙의 알림이 아무 표시 없이 꺼집니다. */
   const reported = new Set([...readFileSync(rulesPath, 'utf8').matchAll(/^\| `([a-z-]+)` \|/gm)].map(m => m[1]));
@@ -324,12 +341,16 @@ test('실제 model로 평가할 때 답변이 빠지거나 중복되거나 제�
   assert.deepEqual(assessAnswer({ text: '사용자가 데이터를 내보내는 것을 허용합니다.' }, calque).forbidden, ['것을 허용']);
   assert.deepEqual(assessAnswer({ text: '사용자가 데이터를 내보낼 수 있습니다.' }, calque).forbidden, []);
   assert.deepEqual(assessAnswer({ text: '끝났습니다.' }, { must: [], maxChars: 100 }).forbidden, []);
+  /* 띄어쓰기와 대소문자만 다른 말은 빠뜨린 것으로 보지 않습니다. */
+  const spelling = { must: ['1,850만원'], mustAny: [['staging', '시험 환경']], maxChars: 100 };
+  assert.deepEqual(assessAnswer({ text: 'Staging의 요금은 1,850만 원입니다.' }, spelling).missing, []);
+  assert.deepEqual(assessAnswer({ text: '운영 환경의 요금은 185만 원입니다.' }, spelling).missing, ['1,850만원', 'staging / 시험 환경']);
 });
 
 test('저장된 평가 결과를 프로필마다 항목별로 집계해 README에 옮길 표로 만든다', () => {
   const rows = [
     { profile: 'baseline', skills: [], costUsd: 0.04, seconds: 10, answers: [{ id: 'a', text: '서버를 확인했어요. ✅' }] },
-    { profile: 'baseline', skills: [], costUsd: 0.06, seconds: 12, hookResponses: [{ event: 'Stop', output: 'JSON이 아닌 출력', exitCode: 0 }], answers: [{ id: 'b', text: '이슈 분류·정리를 마쳤습니다.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' }] },
+    { profile: 'baseline', skills: [], costUsd: 0.06, seconds: 12, hookResponses: [{ event: 'Stop', output: 'JSON이 아닌 출력', exitCode: 0 }], answers: [{ id: 'b', text: '태그 분류·정리를 마쳤습니다.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>' }] },
     { profile: 'installed', skills: ['korean-rewrite'], costUsd: 0.08, seconds: 15, hookResponses: [{ event: 'Stop', output: '{"decision":"block","reason":"다시 쓰십시오."}', exitCode: 0 }, { event: 'Stop', output: '', exitCode: 0 }], answers: [{ id: 'a', text: '배포를 확인했습니다.' }] },
     { profile: 'installed', skills: ['korean-rewrite'], costUsd: 0.1, seconds: 17, hookResponses: [{ event: 'PreToolUse', output: '{"decision":"block"}', exitCode: 0 }], answers: [{ id: 'b', text: '`확인해요`와 `캐시`라는 낱말을 지웠습니다.' }] },
   ];
@@ -407,89 +428,172 @@ test('평가 결과를 집계할 때 답변이 없는 프로필과 잘못된 입
   assert.equal(({}).answers, undefined, '다른 객체에 속성이 생기면 안 됩니다');
 });
 
-test('Session마다 system prompt에 들어가는 output style의 분량을 제한한다', () => {
+test('평가 script는 작업을 정한 수까지만 동시에 실행하고 하나가 실패하면 새 작업을 시작하지 않는다', async () => {
+  let running = 0;
+  let most = 0;
+  const finished = [];
+  await inParallel([1, 2, 3, 4, 5], 2, async (task) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    running -= 1;
+    finished.push(task);
+  });
+  assert.equal(most, 2);
+  assert.deepEqual(finished.sort(), [1, 2, 3, 4, 5]);
+  const started = [];
+  await assert.rejects(inParallel([1, 2, 3, 4], 1, async (task) => {
+    started.push(task);
+    if (task === 2) throw new Error('중단');
+  }), /중단/);
+  assert.deepEqual(started, [1, 2]);
+});
+
+test('평가 script는 이 도구를 설치하지 않은 프로젝트에 이 도구가 적용됐거나 설치한 프로젝트에 적용되지 않았으면 이유를 알린다', () => {
+  /* 이 도구를 사용자 설정 directory에 설치한 컴퓨터에서 평가하면 이 도구를 설치하지 않은 프로젝트의 답변에도 이 도구가 적용될 수 있습니다. 그래서 측정할 때마다 Claude Code가 알려 준 session 설정을 확인합니다. */
+  const environment = (init) => environmentOf([{ type: 'system', subtype: 'init', ...init }]);
+  const ours = environment({ output_style: 'korean-style', skills: ['korean-rewrite', 'pdf'], agents: ['korean-writer', 'general-purpose'], plugins: [{ name: 'korean-answer' }] });
+  assert.deepEqual(ours, { outputStyle: 'korean-style', skills: ['korean-rewrite'], agents: ['korean-writer'], plugins: ['korean-answer'] });
+  assert.equal(contamination(ours, true), null);
+  assert.match(contamination(ours, false), /korean-rewrite, korean-writer, korean-answer/);
+  const plain = environment({ output_style: 'default', skills: ['pdf'], agents: ['general-purpose'], plugins: [] });
+  assert.equal(contamination(plain, false), null);
+  assert.match(contamination(plain, true), /적용되지 않았습니다/);
+});
+
+test('Output style과 skill 본문의 분량을 제한한다', () => {
+  /* Output style은 session마다 system prompt에 들어가고 skill 본문은 호출할 때마다 context에 들어갑니다. */
   const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
-  assert.ok([...style].length <= 1900, '긴 설명은 skill이나 docs/ 아래 문서에 둡니다');
+  assert.ok([...style].length <= 2600, '긴 설명은 skill이나 docs/ 아래 문서에 둡니다');
   assert.match(style, /keep-coding-instructions: true/);
+  assert.ok([...skillFile('SKILL.md')].length <= 10500, '낱말 목록과 예외는 references/ 아래 파일에 둡니다');
 });
 
 test('Output style에는 처음부터 한국어로 생각하라는 지시와 생성 표시를 넣지 말라는 지시가 들어 있다', () => {
   /* Output style이 영어이거나 어느 언어로 생각할지 적혀 있지 않으면 Claude는 영어로 구상한 뒤 한국어로 옮기기 쉽습니다. */
   const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
-  assert.match(style, /한국어로 생각합니다/);
+  assert.match(style, /요청을 읽는 순간부터 한국어로 생각하고, 영어 문장을 떠올린 뒤 한국어로 옮기지 않습니다/);
   assert.match(style, /Generated with \[Claude Code\]/);
 });
 
-test('Skill에는 사용자가 알려 온 번역투를 고치라는 지시가 들어 있다', () => {
-  /* 사용자는 Claude가 항목을 새로 넣는 일을 `더하다`로, 지표를 구하는 일을 `재다`로 쓴 답변을 보았다고 알려 왔습니다. `반랙`, `코드 밖에서 만든`, 항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록도 보았다고 알려 왔습니다. 검사기는 이 가운데 일부만 잡으므로 지시가 빠지면 안 됩니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /영어 `add`, `measure`를 옮긴 `더하다`, `재다`/);
-  assert.match(skill, /항목을 새로 넣는 일은 `추가하다`로 쓰고/);
-  assert.match(skill, /지표를 구하는 일은 `측정하다`로 씁니다/);
-  assert.match(skill, /`half-rack`을 `반랙`으로/);
-  assert.match(skill, /영어 전치사구와 비유를 낱말 그대로 옮긴 말/);
-  assert.match(skill, /항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록/);
-});
-
-test('Skill에는 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓰지 말라는 지시와 그대로 둘 `갈래`의 예가 들어 있다', () => {
-  /* 사용자는 진행 보고에 `갈래 지시문`과 `묶음 commit`을 쓴 답변을 보여 주며 이상하다고 알려 왔습니다. 검사기는 `갈래`를 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 그래서 답변에 쓴 `갈래`는 Claude가 이 지시를 따라야만 고칩니다. 따라서 이 지시가 빠지면 안 됩니다. */
+test('Skill은 상대가 확인하려는 질문을 먼저 정하고 결론, 사유, 예외, 다음 조치 순서로 쓰라고 지시한다', () => {
+  /* 이전 skill의 규칙은 대부분 표현을 수정하는 것이었습니다. 당시 Claude는 조사한 내용을 모두 적고 문장만 다듬은 글을 썼습니다. */
   const skill = skillFile('SKILL.md');
-  assert.match(skill, /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
-  assert.match(skill, /`갈래 지시문을 씁니다` → `Subagent에게 줄 prompt를 씁니다`/);
-  assert.match(skill, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 그대로 둡니다/);
+  assert.match(skill, /1\. \*\*상대가 확인하려는 질문을 정합니다\.\*\*/);
+  assert.match(skill, /상대의 심정을 짐작하지 않고 실제로 한 말에서 찾습니다/);
+  assert.match(skill, /사실마다 이 내용이 없으면 상대의 판단이나 행동이 달라지는지 확인하고, 달라지지 않으면 삭제합니다/);
+  assert.match(skill, /\*\*결론, 사유, 예외, 다음 조치 순서로 씁니다\.\*\*/);
+  assert.match(skill, /문장을 짧게 나눈 뒤에도 이유는 `~기 때문입니다`로, 결과는 `그래서`로, 결론은 `따라서`로, 예외는 `다만,`으로 이어 관계를 밝힙니다/);
+  assert.ok(skill.indexOf('## 작성 순서') < skill.indexOf('## 실무 표현'), '내용을 정한 뒤에 표현을 고릅니다');
+});
+
+test('Skill과 output style은 글의 종류와 분야에 맞는 용어를 쓰라고 지시하고 전문 용어를 일상어로 풀라고 하지 않는다', () => {
+  /* 사용자는 보험 검토 보고서에 `배상할 돈`을 쓴 답변을 보여 주며 보고서에 쓸 단어가 아니라고 알려 왔습니다. 당시 skill에는 보고서에 그 분야의 정식 용어를 쓰라는 지시가 없었습니다. */
+  const skill = skillFile('SKILL.md');
+  const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
+  assert.match(skill, /그 분야의 계약서, 법령, 약관, 공문에 나오는 용어를 씁니다/);
+  assert.match(skill, /전문 용어를 일상어로 풀어 쓴다는 뜻이 아닙니다/);
+  assert.match(skill, /\| `배상할 돈` \| `손해배상금` \|/);
+  assert.match(skill, /법적 의미가 다른 용어는 서로 바꾸지 않습니다/);
+  assert.match(style, /`배상할 돈`이 아니라 `손해배상금`/);
+  assert.match(readFileSync(new URL('../agents/korean-writer.md', import.meta.url), 'utf8'), /글의 종류와 분야에 맞는 정식 용어를 씁니다/);
+  assert.match(readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8'), /\*\*글의 상황에 맞지 않는 단어:\*\*/);
+});
+
+test('Skill과 output style은 완료 보고를 한 문장으로 쓰라고 지시하고 skill은 당연한 내용과 이름표로 시작하는 문단을 쓰지 말라고 지시한다', () => {
+  /* 사용자는 완료 보고와 비용 보고를 보여 주며 이런 글이 다시 나오지 않게 해 달라고 요청했습니다. 완료 보고에는 수정한 항목 여섯 개가 괄호에 나열돼 있었습니다. 비용 보고에는 `원인:`과 `절감액 계산:` 뒤에 수치가 나열돼 있었습니다. */
+  const skill = skillFile('SKILL.md');
+  const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
+  assert.match(skill, /완료 보고는 무엇을 했는지 한 문장으로 씁니다/);
+  assert.match(skill, /요청하지 않았는데 당연히 지킨 내용은 쓰지 않습니다/);
+  assert.match(skill, /수정한 항목은 이름을 나열하지 않고 건수만 씁니다/);
+  assert.match(skill, /이름표로 시작하는 문단/);
+  assert.match(style, /완료 보고는 무엇을 했는지 한 문장으로 씁니다/);
+  assert.match(style, /실패한 결과와 완료하지 못한 일은 반드시 씁니다/);
+});
+
+test('Skill은 회사에서 실제로 쓰는 표현을 쓰라고 지시하고 그 표현을 다른 말로 고치게 하지 않는다', () => {
+  /* 이전 skill은 `향후`를 `앞으로`로, 앞에 꾸미는 말이 없는 `이외`를 `그 밖의`로 고치게 했습니다. 사용자는 회사에서는 `이외`와 `리스트업`을 쓴다고 알려 왔습니다. */
+  const skill = skillFile('SKILL.md');
+  assert.match(skill, /`이외 리스트업 하지 않은 이슈가 2건 더 존재합니다\.`/);
+  assert.match(skill, /\| `그 밖에`, `앞으로` \| `이외`, `향후` \|/);
+  assert.match(skill, /`이슈`, `리스트업`, `리스크`, `케이스`, `체크`, `스펙`, `디벨롭`, `어레인지`, `니즈`는 사용해도 됩니다/);
+  for (const text of [skillWithReferences(), readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8')]) {
+    assert.doesNotMatch(text, /`향후` → `앞으로`|`그 밖의`로 (?:고칩|수정합)니다|꾸미는 말이 없으면 `그 밖의`/);
+  }
+});
+
+test('Skill 참고 파일에는 사용자가 알려 온 번역투를 고치라는 지시가 들어 있다', () => {
+  /* 사용자는 Claude가 항목을 새로 넣는 일을 `더하다`로, 지표를 구하는 일을 `재다`로 쓴 답변을 보았다고 알려 왔습니다. `반랙`, `코드 밖에서 만든`, 항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록도 보았다고 알려 왔습니다. 검사기는 이 가운데 일부만 잡으므로 지시가 빠지면 안 됩니다. */
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /영어 `add`, `measure`를 옮긴 `더하다`, `재다`/);
+  assert.match(wording, /항목을 새로 넣는 일은 `추가하다`로 쓰고/);
+  assert.match(wording, /지표를 구하는 일은 `측정하다`로 씁니다/);
+  assert.match(wording, /`half-rack`을 `반랙`으로/);
+  assert.match(wording, /영어 전치사구와 비유를 낱말 그대로 옮긴 말/);
+  assert.match(wording, /항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록/);
+});
+
+test('Skill 참고 파일에는 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓰지 말라는 지시와 그대로 둘 `갈래`의 예가 들어 있다', () => {
+  /* 사용자는 진행 보고에 `갈래 지시문`과 `묶음 commit`을 쓴 답변을 보여 주며 이상하다고 알려 왔습니다. */
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
+  assert.match(wording, /`갈래 지시문을 씁니다` → `Subagent에게 줄 prompt를 씁니다`/);
+  assert.match(wording, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 그대로 둡니다/);
   assert.match(skillFile('references/examples.md'), /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
+  assert.match(skillFile('SKILL.md'), /상대가 모르는 내부 이름과 새로 지은 용어/);
 });
 
-test('Skill에는 프로그램이 하는 일과 Claude가 할 일을 행위자 없이 이은 문장을 고치라는 지시가 들어 있다', () => {
+test('Skill 참고 파일에는 프로그램이 하는 일과 Claude가 할 일을 행위자 없이 이은 문장을 고치라는 지시가 들어 있다', () => {
   /* 사용자는 이 도구를 설치한 다른 환경에서 Claude가 쓴 문단을 보여 주며 말이 이상하다고 알려 왔습니다. 그 문단에는 무엇에서 지우는지와 무엇의 이유인지가 빠져 있었습니다. 검사기는 이런 문장을 잡지 못하므로 지시가 빠지면 안 됩니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /프로그램이 하는 일과 내가 할 일을 행위자 없이 이은 문장/);
-  assert.match(skill, /내가 할 일에는 무엇을 어디에서 바꾸는지 쓰고/);
-  assert.match(skill, /`승인을 묻습니다` → `승인을 요청합니다` 또는 `승인할지 묻습니다`/);
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /프로그램이 하는 일과 내가 할 일을 행위자 없이 이은 문장/);
+  assert.match(wording, /내가 할 일에는 무엇을 어디에서 변경하는지 쓰고/);
+  assert.match(wording, /`승인을 묻습니다` → `승인을 요청합니다` 또는 `승인할지 묻습니다`/);
 });
 
-test('Skill에는 영어 `Why`를 옮긴 `왜` 제목을 그 절에 담은 내용이 드러나는 이름으로 고치라는 지시가 들어 있다', () => {
-  /* 검사기는 `왜` 하나만 쓴 제목과 항목 이름을 경고로만 알립니다. Hook은 경고 때문에 답변을 다시 쓰게 하지 않으므로 skill에서 이 지시가 빠지면 안 됩니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /영어 제목과 항목 이름을 낱말 그대로 옮긴 것/);
-  assert.match(skill, /`## 왜` → `## 문제 및 원인`/);
+test('Skill 참고 파일에는 영어 `Why`를 옮긴 `왜` 제목을 그 절에 담은 내용이 드러나는 이름으로 고치라는 지시가 들어 있다', () => {
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /영어 제목과 항목 이름을 낱말 그대로 옮긴 것/);
+  assert.match(wording, /`## 왜` → `## 문제 및 원인`/);
 });
 
-test('Skill에는 흔한 한자어 동사는 그대로 쓰고 프로젝트 지침에 든 고칠 표현은 따라 쓰지 말라는 지시가 들어 있다', () => {
-  /* 한때 skill의 한자어 항목 예시는 `호출`, `제거`까지 고유어로 바꾼 문장이었습니다. 그 무렵 이 도구를 설치한 프로젝트에서 Claude는 `더하다`, `재다`를 자주 썼습니다. 이 예시가 원인인지는 확인하지 못했습니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /개발 문서에서 흔히 쓰는 한자어 동사는 그대로 씁니다/);
-  assert.doesNotMatch(skill, /같은 함수를 부르던 코드를 지워/);
+test('Skill과 참고 파일에는 개발 문서에서 흔히 쓰는 동사를 그대로 쓰라는 지시와 프로젝트 지침에 든 고칠 표현을 따라 쓰지 말라는 지시가 들어 있다', () => {
+  /* 한때 skill에서 한자어를 고치는 예로 든 문장은 `호출`, `제거`까지 `부르다`, `지우다`로 바꾼 것이었습니다. 그 무렵 이 도구를 설치한 프로젝트에서 Claude는 `더하다`, `재다`를 자주 썼습니다. 이 예시가 원인인지는 확인하지 못했습니다. */
+  assert.match(skillFile('references/wording.md'), /개발 문서에서 흔히 쓰는 동사는 그대로 씁니다/);
+  assert.doesNotMatch(skillWithReferences(), /같은 함수를 부르던 코드를 지워/);
   /* CLAUDE.md에 `버그를 고치면 회귀 테스트를 더합니다.`를 적어 둔 프로젝트에서 Claude는 같은 내용의 규칙을 쓸 때 `회귀 테스트를 더합니다`를 따라 썼습니다. */
-  assert.match(skill, /프로젝트 지침, 기존 문서, 앞선 답변에 아래 고칠 표현이 있어도 표현을 맞추려고 따라 쓰지 않습니다/);
+  assert.match(skillFile('SKILL.md'), /프로젝트 지침, 기존 문서, 앞선 답변에 아래 표현이 있어도 표현을 맞추려고 따라 쓰지 않습니다/);
 });
 
-test('Skill에는 사건이나 현상이 일어난 일을 `발생하다`로, 차이를 살피는 일을 `비교하다`로 쓰라는 지시와 그대로 둘 표현이 들어 있다', () => {
-  /* 사용자는 이 도구를 설치한 다른 프로젝트에서 Claude가 `비용이 나는 원인은`처럼 썼다고 알려 왔습니다. 검사기는 이 표현을 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 그래서 답변에서 이 표현을 고치게 하는 것은 skill의 지시뿐입니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /`이후`, `이전`, `발생`, `비교`를 고유어나 구어로 바꾸지 않습니다/);
-  assert.match(skill, /사건이나 현상이 일어난 것은 `발생하다`로 씁니다/);
-  assert.match(skill, /`비용이 나는 원인은` → `비용이 발생한 원인은`/);
-  assert.match(skill, /돈이 든다는 뜻의 `비용이 들다`도 그대로 둡니다/);
-  assert.match(skill, /`견주다` 대신 `비교하다`로 씁니다/);
+test('Skill 참고 파일에는 사건이나 현상이 일어난 일을 `발생하다`로, 차이를 살피는 일을 `비교하다`로 쓰라는 지시와 그대로 둘 표현이 들어 있다', () => {
+  /* 사용자는 이 도구를 설치한 다른 프로젝트에서 Claude가 `비용이 나는 원인은`처럼 썼다고 알려 왔습니다. */
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /`이후`, `이전`, `발생`, `비교`를 대화에서 쓰는 말로 변경하지 않습니다/);
+  assert.match(wording, /사건이나 현상이 일어난 것은 `발생하다`로 씁니다/);
+  assert.match(wording, /`비용이 나는 원인은` → `비용이 발생하는 원인은`/);
+  assert.match(wording, /지출을 뜻하는 `비용이 들다`도 그대로 둡니다/);
+  assert.match(wording, /`견주다` 대신 `비교하다`로 씁니다/);
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*오류가 납니다[^`]*`/, '고친 예가 `오류가 납니다`를 보여 주지 않습니다');
 });
 
-test('Skill에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리지 말라는 지시와 그대로 둘 표현이 들어 있다', () => {
-  /* 사용자는 평가 결과를 알리는 글을 보여 주며 `나쁘다`를 남발한다고 알려 왔습니다. 그 글에는 `나빠진 사례`가 네 번 나왔습니다. 검사기는 이 표현을 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 검토 hook도 답변에 대한 지적은 다음 요청 때 전달합니다. 그래서 지금 쓰는 답변에서는 Claude가 skill의 지시를 따라 스스로 고쳐 써야 합니다. */
+test('Skill 참고 파일에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리지 말라는 지시와 그대로 둘 표현이 들어 있다', () => {
+  /* 사용자는 평가 결과를 알리는 글을 보여 주며 `나쁘다`를 남발한다고 알려 왔습니다. 그 글에는 `나빠진 사례`가 네 번 나왔습니다. */
   const rule = '- 평가, 측정, 비교 결과는 `나쁘다`, `나빠지다`로 뭉뚱그리지 않고 무엇이 어떻게 달라졌는지 씁니다.';
-  assert.ok(skillFile('SKILL.md').includes(rule));
-  assert.ok(skillFile('references/examples.md').includes(rule), '참고 파일의 규칙 이름은 SKILL.md와 같아야 합니다');
-  assert.match(skillFile('SKILL.md'), /품질과 성능은 `저하되다`, 상황과 상태는 `악화되다`, 점수와 통과율은 `낮아지다`로 씁니다/);
-  assert.match(skillFile('SKILL.md'), /`나쁘다`\(`건강에 나쁩니다`, `날씨가 나쁩니다`\)는 그대로 둡니다/);
+  const wording = skillFile('references/wording.md');
+  assert.ok(wording.includes(rule));
+  assert.ok(skillFile('references/examples.md').includes(rule), 'examples.md의 규칙 이름은 wording.md와 같아야 합니다');
+  assert.match(wording, /품질과 성능은 `저하되다`, 상황과 상태는 `악화되다`, 점수와 통과율은 `낮아지다`로 씁니다/);
+  assert.match(wording, /`나쁘다`\(`건강에 나쁩니다`, `날씨가 나쁩니다`\)는 그대로 둡니다/);
   assert.match(skillFile('references/genres.md'), /그 기준을 한 번만 밝힙니다/);
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*(?:나쁘|나쁜|나쁩|나빠|나빴)[^`]*`/, '고친 예가 `나쁘다`나 `나빠지다`를 보여 주지 않습니다');
 });
 
 test('Skill에는 함수나 도구를 실행하게 하는 일을 `호출하다`로 쓰라는 지시가 들어 있고 Claude가 읽는 지시문도 이 지시를 따른다', () => {
-  const skill = skillFile('SKILL.md');
-  assert.match(skill, /함수, API, 도구, skill, agent, model을 실행하게 하는 일은 `호출하다`로 씁니다/);
-  assert.match(skill, /`이 파일을 규칙 문서라고 부릅니다`처럼 이름을 붙이는 `부르다`, [^\n]*그대로 둡니다/);
+  assert.match(skillFile('SKILL.md'), /`skill을 부르고` → `skill을 호출하고`/);
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /함수, API, 도구, skill, agent, model을 실행하게 하는 일은 `호출하다`로 씁니다/);
+  assert.match(wording, /`이 파일을 규칙 문서라고 부릅니다`처럼 이름을 붙이는 `부르다`, [^\n]*그대로 둡니다/);
   assert.match(skillFile('references/examples.md'), /^- 영어 `call`, `invoke`를 옮긴 `부르다`\. /m);
   /* 지시문에 `skill을 부르고`라고 적으면 Claude도 같은 표현을 따라 쓰기 쉽습니다. 고쳐야 할 표현의 예는 백틱 안에 있으므로 검사기가 보지 않습니다. */
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
@@ -497,47 +601,47 @@ test('Skill에는 함수나 도구를 실행하게 하는 일을 `호출하다`�
     ['SKILL.md와 참고 파일', skillWithReferences()],
     ...['CLAUDE.md', 'output-styles/korean-style.md', 'agents/korean-writer.md', '.claude/agents/korean-reviewer.md'].map(rel => [rel, read(rel)]),
   ]) {
-    assert.deepEqual(checkText(text, rules, 'doc').filter(v => v.detail.endsWith('`호출하다`로 고칩니다.')), [], name);
+    assert.deepEqual(checkText(text, rules, 'doc').filter(v => v.detail.endsWith('`호출하다`로 수정합니다.')), [], name);
   }
 });
 
-test('Skill은 사용자나 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따르라고 하고 검사기를 따르라고 하지 않는다', () => {
+test('Skill은 사용자나 프로젝트 지침이 IT 용어의 다른 표기를 정했으면 그 표기를 따르라고 하고 검사기를 따르라고 하지 않는다', () => {
   /* 규칙 문서에서 IT 용어 표를 고쳐도 skill 지시는 바뀌지 않습니다. `required-spelling`은 답변에만 적용되므로 파일과 commit 메시지에서는 한글 표기를 요구하지 못합니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /사용자나 `CLAUDE\.md` 같은 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따릅니다/);
-  assert.doesNotMatch(skill, /검사기가 다른 표기를 요구하면 검사기를 따릅니다/);
+  assert.match(skillFile('SKILL.md'), /사용자나 프로젝트 지침이 다른 표기를 정했으면 그 지침을 따릅니다/);
+  assert.match(skillFile('references/wording.md'), /사용자나 `CLAUDE\.md` 같은 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따릅니다/);
+  assert.doesNotMatch(skillWithReferences(), /검사기가 다른 표기를 요구하면 검사기를 따릅니다/);
 });
 
-test('Output style과 skill에는 독자에게 필요한 내용만 고르고 공개하는 글에 내부 정보와 개인 정보를 넣지 말라는 지시가 들어 있다', () => {
+test('Output style과 skill에는 공개하는 글에 내부 정보와 개인 정보를 넣지 말라는 지시가 들어 있다', () => {
   /* 이 도구를 설치한 프로젝트에서도 Claude는 개인정보 처리방침에 사이트 주인의 실명과 개발 server 주소를 넣었습니다. 검사기는 이런 내용을 잡지 못하므로 지시가 빠지면 안 됩니다. */
   const style = readFileSync(new URL('../output-styles/korean-style.md', import.meta.url), 'utf8');
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
+  const skill = skillFile('SKILL.md');
   assert.match(style, /누가 읽는지 정하고/);
   assert.match(style, /공개하는 글에 넣지 않습니다/);
-  assert.match(skill, /^## 내용 선정$/m);
-  assert.match(skill, /공개하는 글에는 내부 정보와 개인 정보를 넣지 않습니다/);
-  assert.ok(skill.indexOf('## 내용 선정') < skill.indexOf('## 작성 순서'), '내용을 고른 뒤에 문장을 씁니다');
+  assert.match(skill, /^## 공개하는 글$/m);
+  assert.match(skill, /내부 주소, local 경로, 계정 이름, 사내 채널과 사내 issue 번호, 비공개 프로젝트 이름, 담당자 실명/);
 });
 
 test('Skill에는 제목을 업무 문서식 명사구로 쓰라는 지시가 들어 있고 `-하기` 제목을 권하지 않는다', () => {
   /* 한때 skill은 동작을 가리키는 제목에 `-하기`를 붙이라고 했고 블로그 글 제목의 고친 예도 `-기` 제목이었습니다. 그 무렵 이 도구를 설치한 프로젝트에서 Claude는 블로그 글 답변에 `## 상품 정보를 한 번에 조회하기` 같은 제목을 달았습니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /^### 제목$/m);
-  assert.match(skill, /Markdown 제목은 업무 문서식 명사구로 씁니다/);
-  assert.match(skill, /`## 빠르게 시작하기` → `## 설치 방법`/);
-  assert.match(skill, /`## 다시 설치하기` → `## 재설치`/);
+  assert.match(skillFile('SKILL.md'), /제목은 `설치 방법`, `재설치`처럼 업무 문서식 명사구로 씁니다/);
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /^### 제목$/m);
+  assert.match(wording, /Markdown 제목은 업무 문서식 명사구로 씁니다/);
+  assert.match(wording, /`## 빠르게 시작하기` → `## 설치 방법`/);
+  assert.match(wording, /`## 다시 설치하기` → `## 재설치`/);
   assert.doesNotMatch(skillWithReferences(), /`-하기`를 붙입니다/);
   assert.doesNotMatch(skillWithReferences(), /→ `#{1,6} [^`]*(?:하기|바꾸기|쓰기|보기)`/, '고친 예로 `-기` 제목을 들지 않습니다');
 });
 
-test('Skill에는 직접 이유가 아니거나 서로 관계없는 사실을 이어 붙이지 말고 측정 결과의 단서를 수치 바로 옆에 두라는 지시가 들어 있다', () => {
+test('Skill 참고 파일에는 직접 이유가 아니거나 서로 관계없는 사실을 이어 붙이지 말고 측정 결과의 단서를 수치 바로 옆에 두라는 지시가 들어 있다', () => {
   /* README의 측정 결과 절에는 검사 기준과 집계 결과를 `~으므로`로 이으면서 중간 단계와 용어 설명을 뺀 문장이 있었습니다. */
-  const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /직접 이유가 아니거나 중간 단계를 뺀 사실을 `~으므로`로 이은 문장과 서로 관계없는 사실을 `~고`, `~며`로 이은 문장/);
-  assert.match(skill, /같은 주제의 사실을 나란히 이은 문장은 고치지 않습니다/);
-  assert.match(skill, /독자가 모르는 내부 용어를 설명 없이 쓴 문장/);
-  assert.match(skillFile('references/genres.md'), /- 측정 결과와 보고서:/);
-  assert.match(skill, /`~기 때문입니다`를 떼어 이유를 근거 문장 앞에 두고 `그래서`로 잇습니다/);
+  const wording = skillFile('references/wording.md');
+  assert.match(wording, /직접 이유가 아니거나 중간 단계를 뺀 사실을 `~으므로`로 이은 문장과 서로 관계없는 사실을 `~고`, `~며`로 이은 문장/);
+  assert.match(wording, /같은 주제의 사실을 나란히 이은 문장은 수정하지 않습니다/);
+  assert.match(wording, /독자가 모르는 내부 용어를 설명 없이 쓴 문장/);
+  assert.match(skillFile('references/genres.md'), /^## 측정 결과 보고서$[\s\S]*?그 수치 바로 옆에 씁니다/m);
+  assert.match(wording, /`~기 때문입니다`를 떼어 이유를 근거 문장 앞에 두고 `그래서`로 잇습니다/);
   assert.doesNotMatch(skillWithReferences(), /이유를 앞 문장 안으로 옮깁니다/);
 });
 
@@ -549,4 +653,28 @@ test('Skill의 참고 파일 절은 `references/` 아래 파일을 모두 가리
   const named = (text) => [...new Set([...text.matchAll(/`references\/([^`/]+)`/g)].map((m) => m[1]))].sort();
   assert.deepEqual(named(section[1]), REFERENCE_FILES);
   for (const name of named(skill)) assert.ok(REFERENCE_FILES.includes(name), `없는 참고 파일을 가리킵니다: references/${name}`);
+});
+
+test('SKILL.md와 참고 파일은 실제로 있는 절만 가리킨다', () => {
+  /* SKILL.md의 절을 `wording.md`로 옮긴 뒤에도 옛 절 이름을 가리키는 문장이 남아 있었습니다. */
+  const headings = new Set([...skillWithReferences().matchAll(/^#{2,3} (.+)$/gm)].map((m) => m[1]));
+  for (const rel of ['SKILL.md', ...REFERENCE_FILES.map((name) => `references/${name}`)]) {
+    for (const m of skillFile(rel).matchAll(/'([^'\n]{2,30})' 절/g)) assert.ok(headings.has(m[1]), `${rel}에서 가리키는 '${m[1]}' 절이 없습니다`);
+  }
+});
+
+test('평가를 마치면 평가용 임시 프로젝트의 transcript만 삭제하고 다른 프로젝트의 transcript는 남긴다', () => {
+  const config = mkdtempSync(join(tmpdir(), 'korean-config-'));
+  try {
+    const kept = ['-home-user-korean-bench', '-tmp-korean-bench-Zz9Yy8-installed', '-tmp-korean-bench-Ab1Cd23-installed'];
+    for (const name of [...kept, '-tmp-korean-bench-Ab1Cd2-installed', '-private-tmp-korean-bench-Ab1Cd2-previous']) {
+      mkdirSync(join(config, 'projects', name), { recursive: true });
+      writeFileSync(join(config, 'projects', name, 'session.jsonl'), '{}\n');
+    }
+    removeSessionLogs('/tmp/korean-bench-Ab1Cd2', config);
+    assert.deepEqual(readdirSync(join(config, 'projects')).sort(), kept.sort());
+    removeSessionLogs('/tmp/korean-bench-Ab1Cd2', join(config, '없는-directory'));
+  } finally {
+    rmSync(config, { recursive: true, force: true });
+  }
 });

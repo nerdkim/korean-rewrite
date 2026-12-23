@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,11 +63,11 @@ test('일반 독자용 표시 줄이 있는 파일에는 IT 용어 표 규칙을
   assert.equal(run(['--file', developer]).status, 1);
 });
 
-test('--rules는 일반 뜻도 있는 음차, 번역어, 번역투, 어려운 한자어, 구어, 고칠 낱말, 사건 낱말, 고유어 동사와 형용사 목록의 항목 수도 보여 준다', () => {
+test('--rules는 일반 뜻도 있는 음차, 번역어, 번역투, 어려운 한자어, 구어, 수정할 낱말, 사건 낱말, 고유어 동사와 형용사 목록의 항목 수도 보여 준다', () => {
   const r = run(['--rules']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /일반 뜻도 있는 음차 \d+, 번역어 \d+, 번역투 \d+/);
-  assert.match(r.stdout, /어려운 한자어 \d+, 구어 \d+, 고칠 낱말 1, 사건 낱말 16, 고유어 동사와 형용사 5/);
+  assert.match(r.stdout, /어려운 한자어 \d+, 구어 \d+, 수정할 낱말 1, 사건 낱말 16, 고유어 동사와 형용사 5/);
 });
 
 test('회귀: --text 다음에 문장이 없으면 통과라고 보고하지 않는다', () => {
@@ -141,6 +141,25 @@ test('규칙 문서를 못 읽으면 --all이 통과로 끝나지 않는다', ()
   assert.match(r.stdout, /통과로 보지 않습니다/);
 });
 
+test('--all은 Git이 무시하는 파일을 검사하지 않고 Git이 추적하는 파일과 새 파일은 검사한다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'korean-style-cli-'));
+  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir, encoding: 'utf-8' }).status, 0, args.join(' '));
+  const all = () => spawnSync('node', [CLI, '--all'], { cwd: dir, encoding: 'utf-8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, KOREAN_STYLE_RULES: join(ROOT, 'docs', 'rules.md') } });
+  mkdirSync(join(dir, 'notes'));
+  for (const file of ['new.md', 'notes/private.md', 'notes/tracked.md']) writeFileSync(join(dir, file), `${REGISTER_VIOLATION}\n`);
+  /* Git repository가 아니면 파일을 모두 검사합니다. */
+  assert.match(all().stdout, /notes\/private\.md/);
+  git('init', '-q');
+  writeFileSync(join(dir, '.gitignore'), 'notes/\n');
+  git('add', '-f', 'notes/tracked.md');
+  const r = all();
+  assert.equal(r.status, 1, r.stdout);
+  assert.doesNotMatch(r.stdout, /notes\/private\.md/);
+  assert.match(r.stdout, /notes\/tracked\.md/);
+  assert.match(r.stdout, /new\.md/);
+});
+
 test('규칙 문서를 못 읽으면 --self-check가 통과로 끝나지 않는다', () => {
   const r = run(['--self-check'], { rules: missingRulesPath() });
   assert.notEqual(r.status, 0);
@@ -191,6 +210,12 @@ test('규칙 블록이 없는 문서를 읽으면 통과로 끝나지 않는다'
 test('알 수 없는 --target 값은 사용법 오류다', () => {
   const r = run(['--text', CLEAN, '--target', 'nowhere']);
   assert.equal(r.status, 2);
+});
+
+test('--all과 --fix를 함께 주면 파일을 변경하지 않고 사용법 오류로 끝난다', () => {
+  const r = run(['--all', '--fix']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--file <경로> --fix/);
 });
 
 test('--target을 주지 않으면 chat으로 본다', () => {

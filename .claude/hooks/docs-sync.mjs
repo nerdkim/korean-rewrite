@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
 
 /* 바꾸면 문서도 확인해야 하는 경로입니다. `/`로 끝나면 그 directory 아래의 파일을 모두 가리킵니다. */
-const BEHAVIOR_PATHS = ['scripts/', 'skill/', 'agents/', 'output-styles/', 'package.json', 'test/fixtures/eval/'];
+const BEHAVIOR_PATHS = ['scripts/', 'skill/', 'agents/', 'output-styles/', 'plugin/', 'package.json', 'test/fixtures/eval/'];
 
 /* 규칙 문서는 규칙 블록이 바뀌었을 때만 동작을 바꾼 것으로 봅니다. */
 const RULES_DOC = 'docs/rules.md';
@@ -87,14 +87,14 @@ function message({ labels, touched }) {
   const list = (items) => items.join(', ');
   const docs = list(DOCS.map((doc) => `\`${doc}\``));
   const done = touched.length === 0
-    ? 'Push하지 않은 변경에서 아직 고친 문서는 없습니다.'
-    : `Push하지 않은 변경에서 이미 고친 문서(${list(touched.map((doc) => `\`${doc}\``))})가 있습니다.`;
+    ? 'Push하지 않은 변경에서 아직 수정한 문서는 없습니다.'
+    : `Push하지 않은 변경에서 이미 수정한 문서(${list(touched.map((doc) => `\`${doc}\``))})가 있습니다.`;
   return [
-    `아직 push하지 않은 변경에 동작을 바꾸는 파일(${list(labels)})이 있습니다.`,
+    `아직 push하지 않은 변경에 동작에 영향을 주는 파일(${list(labels)})이 있습니다.`,
     `요청을 마치기 전에 문서(${docs})에서 이 변경과 관련된 설명을 찾아 지금 동작과 맞는지 확인하십시오.`,
-    '맞지 않는 설명은 고친 뒤 `npm run gate`로 확인하십시오.',
+    '맞지 않는 설명은 수정한 뒤 `npm run gate`로 확인하십시오.',
     done,
-    '최종 답변에는 고친 문서를 적고, 고칠 곳이 없었으면 그 이유를 한 문장으로 적으십시오.',
+    '최종 답변에는 수정한 문서를 적고, 수정할 곳이 없었으면 그 이유를 한 문장으로 적으십시오.',
     '이 hook은 같은 변경에는 이 안내를 다시 보내지 않습니다.',
   ].join(' ');
 }

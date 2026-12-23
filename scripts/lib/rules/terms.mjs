@@ -21,7 +21,7 @@ const REST = new RegExp(`^${SUFFIX}{0,2}(?:${PARTICLE}{1,3}|${COPULA}|${VERB})?$
 /* 한글이나 숫자가 바로 앞에 붙은 자리는 다른 낱말의 일부로 봅니다. `1분기`, `블로그`, `나머지`가 그런 예입니다. */
 const WORD_START = /(?<![가-힣0-9])[가-힣]/gu;
 
-/* 항목 앞에 붙이는 표시입니다. `_` 표시를 붙인 항목은 조사나 어미 없이 홀로 쓴 낱말만 잡습니다. `^` 표시를 붙인 항목은 그 가운데 문장 첫머리에 쓴 낱말만 잡습니다. `-` 표시를 붙인 항목은 앞말에 붙여 쓴 어미만 잡습니다. */
+/* 항목 앞에 붙이는 표시입니다. `_` 표시를 붙인 항목은 조사나 어미 없이 홀로 쓴 낱말만 잡습니다. `^` 표시를 붙인 항목은 그 가운데 문장 첫머리에 쓴 낱말만 잡습니다. `-` 표시를 붙인 항목은 앞말에 붙여 쓴 어미만 잡습니다. `물어내-`처럼 `-` 표시를 뒤에 붙인 항목은 뒤에 어떤 어미가 이어져도 잡습니다. */
 const PREFIX_KINDS = { _: 'alone', '^': 'start', '-': 'ending' };
 
 /* 표의 왼쪽 값을 `|`로 나눠 찾을 꼴을 만듭니다. */
@@ -32,7 +32,8 @@ function formsOf(key) {
     .filter((part) => part.length > 0)
     .map((part) => {
       const kind = PREFIX_KINDS[part[0]];
-      return kind === undefined ? { text: part, kind: 'word' } : { text: part.slice(1).trim(), kind };
+      if (kind !== undefined) return { text: part.slice(1).trim(), kind };
+      return part.endsWith('-') ? { text: part.slice(0, -1).trim(), kind: 'stem' } : { text: part, kind: 'word' };
     })
     .filter((form) => form.text.length > 0);
 }
@@ -137,7 +138,7 @@ export function findTableWords(text, tables, exemptPhrases = []) {
       if (entry.kind === 'alone' || entry.kind === 'start') {
         if (rest.length > 0 || (plain[end] !== ' ' && plain[end] !== '\t')) continue;
         if (entry.kind === 'start' && !isSentenceStart(plain, at)) continue;
-      } else if (!REST.test(rest)) continue;
+      } else if (entry.kind === 'word' && !REST.test(rest)) continue;
       hits.push({ ...entry, index: at, end });
       next = end;
       break;

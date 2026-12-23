@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { INSTALLED_DIR, isEntryPoint } from './lib/paths.mjs';
-import { canonicalRegister } from './lib/rules.mjs';
+import { canonicalRegister, loadRules } from './lib/rules.mjs';
 import { readSettings, localSettingsPaths, installCommitHook, reportCommitHook, hookCommand, isOffValue, PROGRESS_SUMMARY_ENV } from './lib/setup.mjs';
 export { installCommitHook, reportCommitHook } from './lib/setup.mjs';
 
@@ -56,13 +56,25 @@ const agentPathFor = (name) => join('.claude', 'agents', `${name}.md`);
 /* .gitignore와 경로 검사에 쓰는 POSIX 형식 agent 경로입니다. */
 const agentPathPosixFor = (name) => `.claude/agents/${name}.md`;
 
+/* 답변을 화면에 표시하기 전에 확인하는 Claude Code mod입니다. Claude Code는 `.claude/skills/` 아래에 있는 plugin을 load합니다. */
+const PLUGIN_NAME = 'korean-answer';
+const PLUGIN_DIR = join('.claude', 'skills', PLUGIN_NAME);
+const PLUGIN_DIR_POSIX = `.claude/skills/${PLUGIN_NAME}`;
+const PLUGIN_MANIFEST = '.claude-plugin/plugin.json';
+
+/* 이 도구가 설치한 plugin인지 확인할 때 보는 manifest의 homepage 값입니다. */
+const PLUGIN_HOMEPAGE = 'https://github.com/nerdkim/korean-rewrite';
+
 /* 이 도구가 설치한 agent 파일에 든 문구입니다. 이 문구가 없는 같은 이름의 파일은 사용자가 만든 파일로 보고 덮어쓰지 않습니다. */
 const AGENT_MARKER = 'korean-style이 설치한 파일입니다.';
 
 /* 설치할 agent 파일의 frontmatter 첫 줄에 설치 표시 문구를 YAML 주석으로 넣습니다. 이 repository의 원본에는 이 문구를 두지 않습니다. */
 export function agentWithMarker(body) {
-  return body.replace(/^---\n/, `---\n# ${AGENT_MARKER} 직접 고친 내용은 다시 설치할 때 설치 script가 덮어씁니다.\n`);
+  return body.replace(/^---\n/, `---\n# ${AGENT_MARKER} 직접 수정한 내용은 재설치할 때 설치 script가 덮어씁니다.\n`);
 }
+
+/* 이 도구의 repository에서만 쓰는 script입니다. 경로는 `scripts/`를 기준으로 적습니다. */
+export const REPOSITORY_ONLY_SCRIPTS = ['install.mjs', 'eval-korean.mjs', 'eval-judge.mjs', 'eval-reviewer.mjs', 'render-compare.mjs', 'lib/eval.mjs'];
 
 /* .gitignore에서 이 도구가 넣은 줄을 알아볼 때 쓰는 주석 줄입니다. */
 const GITIGNORE_MARKER = '# korean-style이 설치한 파일입니다. 이 가운데 직접 고쳐도 되는 파일은 rules.md뿐입니다.';
@@ -81,6 +93,7 @@ export const GITIGNORE_LINES = [
   `!${INSTALLED_DIR}/rules.md`,
   `!${INSTALLED_DIR}/defaults.sha256`,
   ...SKILL_NAMES.map((name) => `${skillDirPosixFor(name)}/`),
+  `${PLUGIN_DIR_POSIX}/`,
   `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`,
   ...AGENT_NAMES.map(agentPathPosixFor),
 ];
@@ -145,6 +158,21 @@ export const REGISTER_SLOT = /<!-- register:begin -->[\s\S]*?<!-- register:end -
 export function skillWithRegister(body, fragment) {
   const filled = `<!-- register:begin -->\n${fragment.trim()}\n<!-- register:end -->`;
   return body.replace(REGISTER_SLOT, () => filled);
+}
+
+/* Plugin의 manifest에 이 도구의 버전을 적습니다. */
+export function pluginManifest(body, version) {
+  const { name, ...rest } = JSON.parse(body);
+  return `${JSON.stringify({ name, version, ...rest }, null, 2)}\n`;
+}
+
+/* 이 도구가 설치한 plugin이면 true를 돌려줍니다. Manifest를 읽지 못하면 사용자가 만든 plugin으로 봅니다. */
+function ownsPlugin(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')).homepage === PLUGIN_HOMEPAGE;
+  } catch {
+    return false;
+  }
 }
 
 /* Hook 설정을 합칩니다. */
@@ -276,6 +304,13 @@ function selfCheck() {
     '설치할 agent 파일마다 frontmatter에 설치 표시 문구가 들어간다',
   );
 
+  /* 설치할 plugin의 manifest에는 이 도구가 설치했다는 표시와 버전이 있어야 합니다. */
+  const manifest = JSON.parse(pluginManifest(readFileSync(join(SOURCE_ROOT, 'plugin', PLUGIN_NAME, PLUGIN_MANIFEST), 'utf8'), '1.2.3'));
+  report(
+    manifest.name === PLUGIN_NAME && manifest.version === '1.2.3' && manifest.homepage === PLUGIN_HOMEPAGE,
+    '설치할 plugin의 manifest에 이름, 버전, homepage가 들어간다',
+  );
+
   /* 생성 표시 설정은 빠진 값만 채웁니다. */
   report(
     JSON.stringify(mergeAttribution({}).attribution) === JSON.stringify({ commit: '', pr: '' }) &&
@@ -388,7 +423,7 @@ function main() {
   const includeBefore = existsSync(includePath) ? readFileSync(includePath, 'utf8') : '';
   const include = hasGit ? mergeGitignore(includeBefore) : { text: includeBefore, added: false };
 
-  for (const rel of [INSTALLED_DIR, '.claude/settings.json', ...SKILL_NAMES.map(skillDirPosixFor),
+  for (const rel of [INSTALLED_DIR, '.claude/settings.json', ...SKILL_NAMES.map(skillDirPosixFor), PLUGIN_DIR_POSIX,
     `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`, ...AGENT_NAMES.map(agentPathPosixFor),
     ...(hasGit ? ['.gitignore', WORKTREE_INCLUDE] : [])]) assertWritablePath(root, rel);
   if (!before) {
@@ -404,25 +439,28 @@ function main() {
       throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${agentPathPosixFor(name)}`);
     }
   }
+  if (existsSync(join(root, PLUGIN_DIR)) && !ownsPlugin(join(root, PLUGIN_DIR, PLUGIN_MANIFEST))) {
+    throw new Error(`같은 이름의 기존 plugin은 덮어쓰지 않습니다: ${PLUGIN_DIR_POSIX}. 이 plugin을 다른 곳으로 옮기거나 삭제한 뒤 다시 설치해야 합니다.`);
+  }
   // Local 설정은 진단만 합니다. 다른 worktree의 settings.local.json도 바꾸지 않습니다.
   console.log(`설치할 프로젝트: ${root}\n말투: ${register}\n${refresh ? '새 기본 규칙을 씁니다.' : '기존 규칙을 그대로 둡니다.'}`);
   if (!refresh) console.log('새 기본 규칙이 필요하면 --force를 붙여 다시 설치해야 합니다. 이때 설치 script가 기존 규칙을 backup합니다.');
   if (backup) console.log(`규칙 backup: ${backup}`);
-  if (style.settings.outputStyle !== OUTPUT_STYLE_NAME) console.log('기존 output style을 유지합니다. korean-style로 바꾸려면 --activate를 붙여 다시 설치해야 합니다.');
+  if (style.settings.outputStyle !== OUTPUT_STYLE_NAME) console.log('기존 output style을 유지합니다. korean-style로 변경하려면 --activate를 붙여 다시 설치해야 합니다.');
   const effective = Object.assign({}, style.settings, ...local.map(x => x.settings));
   if (effective.disableAllHooks) console.log('주의: disableAllHooks가 켜져 있습니다. 이 설정을 꺼야 hook이 실행됩니다.');
   if (effective.outputStyle !== style.settings.outputStyle) console.log('주의: settings.local.json의 outputStyle이 프로젝트 설정보다 우선합니다.');
   /* Claude Code는 설정 파일의 `env`를 키마다 합치고 같은 키는 local 설정의 값을 씁니다. 따라서 여기서도 프로젝트 설정, local 설정 순서로 놓고 값이 있는 마지막 파일의 값을 봅니다. */
   const summary = [style.settings, ...local.map(x => x.settings)].map(s => s?.env?.[PROGRESS_SUMMARY_ENV]).filter(v => v !== undefined).at(-1);
-  if (!isOffValue(summary)) console.log(`주의: env의 ${PROGRESS_SUMMARY_ENV} 값이 요약을 끄는 값이 아니어서 server가 요약한 진행 보고가 화면에 나옵니다. server가 요약한 문장은 skill과 검사기를 거치지 않습니다.`);
+  if (!isOffValue(summary)) console.log(`주의: env의 ${PROGRESS_SUMMARY_ENV} 값이 요약을 끄는 값이 아니어서 server가 요약한 진행 보고가 화면에 나옵니다. Server가 요약한 문장은 skill과 검사기를 거치지 않습니다.`);
   if (args['dry-run']) { reportCommitHook(installCommitHook(root, true)); console.log('--dry-run: 파일을 쓰지 않았습니다.'); return; }
 
   mkdirSync(installDir, { recursive: true });
   if (backup && !existsSync(backup)) writeFileSync(backup, before, { flag: 'wx' });
   for (const dir of ['scripts', 'docs']) rmSync(join(installDir, dir), { recursive: true, force: true });
   cpSync(join(SOURCE_ROOT, 'scripts'), join(installDir, 'scripts'), { recursive: true });
-  /* 설치한 프로젝트에서는 이 네 script를 실행해 다시 설치하거나 답변과 검토 model을 평가하거나 README의 비교 이미지를 만드는 일이 없으므로 남기지 않습니다. */
-  for (const name of ['install.mjs', 'eval-korean.mjs', 'eval-reviewer.mjs', 'render-compare.mjs']) rmSync(join(installDir, 'scripts', name));
+  /* 재설치, 평가, 비교 이미지 생성은 이 도구의 repository에서만 하므로 그때 쓰는 script는 설치한 프로젝트에 남기지 않습니다. */
+  for (const name of REPOSITORY_ONLY_SCRIPTS) rmSync(join(installDir, 'scripts', name));
   mkdirSync(join(installDir, 'docs'), { recursive: true });
   cpSync(join(SOURCE_ROOT, 'docs/limits.md'), join(installDir, 'docs/limits.md'));
   cpSync(join(SOURCE_ROOT, 'docs/rules.md'), join(installDir, 'docs/defaults.md'));
@@ -448,6 +486,11 @@ function main() {
     mkdirSync(dirname(join(root, agentPathFor(name))), { recursive: true });
     writeFileSync(join(root, agentPathFor(name)), agentWithMarker(readFileSync(join(SOURCE_ROOT, 'agents', `${name}.md`), 'utf8')));
   }
+  const pluginTarget = join(root, PLUGIN_DIR);
+  rmSync(pluginTarget, { recursive: true, force: true });
+  cpSync(join(SOURCE_ROOT, 'plugin', PLUGIN_NAME), pluginTarget, { recursive: true });
+  const manifestPath = join(pluginTarget, PLUGIN_MANIFEST);
+  writeFileSync(manifestPath, pluginManifest(readFileSync(manifestPath, 'utf8'), JSON.parse(readFileSync(join(SOURCE_ROOT, 'package.json'), 'utf8')).version));
   mkdirSync(dirname(settingsPath), { recursive: true });
   writeFileSync(settingsPath, JSON.stringify(style.settings, null, 2) + '\n');
   if (ignore.added) writeFileSync(ignorePath, ignore.text);
@@ -456,6 +499,7 @@ function main() {
   if (!hasGit) console.log('.git이 없어서 .gitignore와 .worktreeinclude를 수정하지 않았습니다. git init 후 다시 설치하면 설치 script가 필요한 항목을 추가합니다.');
   reportCommitHook(installCommitHook(root));
   console.log('설치한 프로젝트에서 Claude Code를 다시 시작해야 설치 내용이 적용됩니다. 그때부터 Claude는 session에서 처음 한국어를 쓰기 전에 korean-rewrite skill을 호출하고 한글이 많은 글은 korean-writer agent에게 맡깁니다.');
+  if (loadRules(rulesTarget).answerGate === 'rewrite') console.log('Claude Code 2.1.287 버전부터는 답변을 문단마다 확인한 뒤 표시합니다. 확인하지 않게 하려면 .korean-style/rules.md의 answer-gate 값을 off로 변경해야 합니다.');
   const quoted = "'" + join(installDir, 'scripts/doctor.mjs').replaceAll("'", "'\\''") + "'";
   console.log(`점검: node ${quoted}`);
 }

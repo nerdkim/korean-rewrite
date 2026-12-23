@@ -1,4 +1,4 @@
-/* IT 용어 표기, 번역투 목록, `세다`, `미루다`, `갈래`, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말 규칙의 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
+/* IT 용어 표기, 번역투 목록, `세다`, `미루다`, `갈래`, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말, 보고서에 맞지 않는 일상어 규칙의 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
@@ -21,7 +21,8 @@ test('개발자가 읽는 문서와 commit 메시지에 쓴 IT 용어의 한글 
     ['커밋하기 전에 확인합니다.', 'commit'], ['머지한 뒤 확인합니다.', 'merge'], ['리포지토리를 만들었습니다.', 'repository'],
     ['브랜치를 나눴습니다.', 'branch'], ['빌드가 끝났습니다.', 'build'], ['캐시를 비웠습니다.', 'cache'],
     ['파이프라인을 고쳤습니다.', 'pipeline'], ['스크립트를 실행합니다.', 'script'], ['디렉터리를 만듭니다.', 'directory'],
-    ['회귀 테스트를 추가합니다.', 'test'], ['서버를 띄웁니다.', 'server'], ['데이터를 옮겼습니다.', 'data'],
+    ['회귀 테스트를 추가합니다.', 'test'], ['서버를 띄웁니다.', 'server'], ['서버리스로 전환합니다.', 'serverless'],
+    ['온디맨드 요금이 줄었습니다.', 'on-demand'], ['커넥션 풀을 늘렸습니다.', 'connection pool'], ['로드밸런서를 추가했습니다.', 'load balancer'],
     ['브라우저에서 엽니다.', 'browser'], ['폴더를 지웠습니다.', 'folder'], ['모델을 바꿨습니다.', 'model'],
     ['프롬프트를 고쳤습니다.', 'prompt'], ['세션이 끊겼습니다.', 'session'], ['토큰이 만료됐습니다.', 'token'],
     ['로그를 읽었습니다.', 'log'], ['옵션을 켰습니다.', 'option'],
@@ -42,7 +43,7 @@ test('음차 뒤에 조사, `-하다`, `-되다`, 접미사가 붙어도 잡고 
   }
 });
 
-test('다른 낱말에 든 음차, 뒤에 다른 말이 이어진 음차, 숫자 바로 뒤의 낱말은 잡지 않는다', () => {
+test('다른 낱말에 든 음차, 뒤에 다른 말이 이어진 음차, 숫자 바로 뒤의 낱말, `데이터`와 `이슈`처럼 그대로 쓰는 외래어는 잡지 않는다', () => {
   for (const text of [
     '나머지 파일은 지웠습니다.',
     '머지않아 새 버전이 나옵니다.',
@@ -54,6 +55,9 @@ test('다른 낱말에 든 음차, 뒤에 다른 말이 이어진 음차, 숫자
     '로그라이크 게임입니다.',
     '캐시미어 소재입니다.',
     '모델하우스를 둘러봤습니다.',
+    '데이터를 정리했습니다.',
+    '이슈가 2건 더 있습니다.',
+    '도커피숍에서 만났습니다.',
     '폴더폰을 샀습니다.',
     '커밋먼트가 필요합니다.',
     '1분기 매출을 정리했습니다.',
@@ -75,6 +79,8 @@ test('`term-exempt`에 적은 구절 안의 낱말은 잡지 않는다', () => {
 
 test('한 자리에서 여러 항목이 맞으면 가장 긴 항목 하나만 잡는다', () => {
   assert.deepEqual(caught('로그인 화면을 고쳤습니다.', TERM_RULES).map((v) => v.detail.match(/"[^"]+"/)[0]), ['"로그인"']);
+  /* 회사가 제공하는 기능의 이름은 그 화면에 나오는 대로 둡니다. */
+  for (const name of ['카카오 로그인', '네이버 로그인', '구글 로그인', '애플 로그인']) assert.deepEqual(caught(`${name}을 사용하면 인증을 간편하게 처리할 수 있습니다.`, TERM_RULES), [], name);
   assert.deepEqual(caught('데이터베이스를 옮겼습니다.', TERM_RULES).map((v) => v.detail.match(/"[^"]+"/)[0]), ['"데이터베이스"']);
   /* `코드 리뷰`는 오류 항목이고 `리뷰`는 경고 항목이지만 같은 자리를 두 번 보고하지 않습니다. */
   assert.deepEqual(caught('코드 리뷰를 부탁드립니다.', TERM_RULES).map((v) => v.rule), ['transliteration']);
@@ -82,7 +88,7 @@ test('한 자리에서 여러 항목이 맞으면 가장 긴 항목 하나만 �
 
 test('일반 뜻도 있는 음차와 일반 뜻과 겹치는 번역어는 경고로만 알린다', () => {
   for (const [text, rule] of [
-    ['이슈를 정리했습니다.', 'ambiguous-transliteration'],
+    ['태그를 정리했습니다.', 'ambiguous-transliteration'],
     ['리뷰를 부탁드립니다.', 'ambiguous-transliteration'],
     ['보도자료를 배포했습니다.', 'loose-translation'],
     ['저장소에 올렸습니다.', 'loose-translation'],
@@ -130,7 +136,7 @@ test('`chat-advisory-rules`를 비우면 답변에서도 음차를 오류로 막
 test('일반 독자가 읽는 글에는 IT 용어 표 규칙을 적용하지 않고 다른 규칙은 그대로 적용한다', () => {
   const notice = '<!-- korean-style: general-reader -->\n# 점검 안내\n\n서버 점검 동안 로그인할 수 없습니다. 배포는 내일 마칩니다.';
   assert.deepEqual(caught(notice, TERM_RULES), []);
-  assert.ok(caught(`${notice}\n\n향후 일정은 따로 알립니다.`, ['hanja-word']).length > 0, '어려운 한자어 규칙은 그대로 적용합니다');
+  assert.ok(caught(`${notice}\n\n금번 일정은 따로 알립니다.`, ['hanja-word']).length > 0, '어려운 한자어 규칙은 그대로 적용합니다');
   /* 코드 블록 안에 적은 표시 줄은 이 파일이 일반 독자용이라는 뜻이 아닙니다. */
   assert.ok(caught('```\n<!-- korean-style: general-reader -->\n```\n\n서버 점검입니다.', ['transliteration']).length > 0);
   /* 경로 pattern으로도 정할 수 있습니다. */
@@ -155,7 +161,7 @@ test('`loanword-spelling`과 IT 용어 표가 같은 낱말을 서로 다르게 
   /* 답변에서는 음차가 경고이므로 틀린 표기는 계속 오류로 막습니다. */
   assert.deepEqual(checkText('워크플로우를 고쳤습니다.', RULES, 'chat').map((v) => `${v.rule}/${v.severity}`).sort(), ['loanword-spelling/error', 'transliteration/warning']);
   /* 일반 뜻도 있는 음차는 경고이므로 틀린 표기를 함께 알립니다. */
-  assert.deepEqual(checkText('타겟을 정했습니다.', RULES, 'doc').map((v) => v.rule).sort(), ['ambiguous-transliteration', 'loanword-spelling']);
+  assert.deepEqual(checkText('타깃을 정했습니다.', RULES, 'doc').map((v) => v.rule).sort(), ['ambiguous-transliteration', 'loanword-spelling']);
 });
 
 /* ---------------------------------------------------------------------------  번역투 목록  --------------------------------------------------------------------------- */
@@ -189,7 +195,7 @@ test('동작 명사에 붙은 `~을 통해`와 행위자를 붙인 `~에 의해`
   assert.equal(action[0].severity, 'warning');
   const agent = caught('설정 값은 server에 의해 결정됩니다.', ['translationese']);
   assert.equal(agent.length, 1);
-  assert.match(agent[0].detail, /번역투일 수 있습니다: "에 의해"\. .*능동문으로 고칩니다\. 근거를 뜻하는 말이면 그대로 둡니다\./);
+  assert.match(agent[0].detail, /번역투일 수 있습니다: "에 의해"\. .*능동문으로 수정합니다\. 근거를 뜻하는 말이면 그대로 둡니다\./);
   /* 근거를 뜻하는 구절 밖에서 다시 나오면 잡습니다. */
   assert.equal(caught('법에 의해 보호받는 값을 server에 의해 지웁니다.', ['translationese']).length, 1);
 });
@@ -262,7 +268,6 @@ test('하나에서 갈라져 나간 부분을 뜻하는 `갈래`, 부사 `갈래
 
 test('한자 관형사와 어려운 한자어, 구어 표현은 경고로 알린다', () => {
   for (const [text, rule] of [
-    ['향후 일정을 정리했습니다.', 'hanja-word'],
     ['익일 오전에 반영합니다.', 'hanja-word'],
     ['금번 변경을 정리했습니다.', 'hanja-word'],
     ['응답 속도를 제고합니다.', 'hanja-word'],
@@ -284,9 +289,10 @@ test('한자 관형사와 어려운 한자어, 구어 표현은 경고로 알린
   }
 });
 
-test('관형사가 아닌 `본`, `타`, `동`, 어려운 한자어와 글자만 겹치는 낱말, 다른 뜻의 `되게`는 알리지 않는다', () => {
+test('관형사가 아닌 `본`, `타`, `동`, 업무 문서에서 쓰는 `향후`, 어려운 한자어와 글자만 겹치는 낱말, 다른 뜻의 `되게`는 알리지 않는다', () => {
   for (const text of [
     '앞에서 본 문서입니다.',
+    '향후 일정을 정리했습니다.',
     '본인 확인을 마쳤습니다.',
     '본 적이 없습니다.',
     '불이 타는 냄새가 납니다.',
@@ -337,4 +343,48 @@ test('같은 글에 `날수`가 여러 번 나와도 한 번만 알리고 `forma
   assert.equal(caught('대기 날수가 지나면 보존 날수를 줄입니다.', ['formal-word']).length, 1);
   const own = parseRuleBlock('formal-words:');
   assert.deepEqual(checkText('대기 날수가 지났습니다.', own, 'doc').filter((v) => v.rule === 'formal-word'), []);
+});
+
+/* ---------------------------------------------------------------------------  보고서와 검토 의견의 용어  --------------------------------------------------------------------------- */
+
+test('보고서와 답변에 쓴 일상어는 경고로 알리고 계약서와 법령에 나오는 용어를 보여 준다', () => {
+  /* 사용자는 보험 검토 보고서에 `배상할 돈`을 쓴 답변을 보여 주며 보고서에 쓸 단어가 아니라고 알려 왔습니다. */
+  for (const [text, word] of [
+    ['사고 피해자에게 배상할 돈을 보장하는 보험입니다.', '손해배상금'],
+    ['거래처에서 받을 돈이 2,000만원입니다.', '미수금'],
+    ['외상값을 회수하지 못했습니다.', '미수금'],
+    ['계약을 먼저 끝내면 위약금을 물어내야 합니다.', '배상하다'],
+    ['고객사가 맡긴 개인정보를 처리합니다.', '위탁한 개인정보'],
+    ['상담은 맡은 회사가 진행합니다.', '수탁사'],
+    ['보관 장비를 추가하면 돈이 더 듭니다.', '비용'],
+    ['내년에 직원을 뽑을 예정입니다.', '채용하다'],
+    ['지난달에 인원을 뽑았습니다.', '채용하다'],
+    ['거래처에 위약금을 물어줬습니다.', '지급하다'],
+    ['고객사가 맡긴 데이터를 보관합니다.', '위탁한 데이터'],
+  ]) {
+    for (const target of ['doc', 'chat']) {
+      const found = caught(text, ['business-term'], target);
+      assert.equal(found.length, 1, `${target}: ${text}`);
+      assert.equal(found[0].severity, 'warning', `${target}: ${text}`);
+      assert.ok(found[0].detail.includes(word), `${target}: ${found[0].detail}`);
+    }
+  }
+});
+
+test('정식 용어, 글자만 겹치는 말, agent에게 작업을 맡겼다는 문장, 인용과 코드, 일반 독자용 글에는 일상어 경고를 표시하지 않는다', () => {
+  for (const text of [
+    '손해배상금을 보장하는 보험입니다.',
+    '위탁한 개인정보를 처리합니다.',
+    'Main에서 돈 CI 결과를 확인했습니다.',
+    'Agent에게 검토를 맡겼습니다.',
+    'Agent에게 맡긴 일이 끝났습니다.',
+    '문의로 물어주신 내용에 답변합니다.',
+    '두 회사는 돈독한 관계를 유지합니다.',
+    '점심으로 돈가스를 주문했습니다.',
+    '표본을 뽑아 확인했습니다.',
+    '고객이 "받을 돈이 있습니다"라고 문의했습니다.',
+    '`배상할 돈`은 보고서에 쓰지 않습니다.',
+  ]) assert.deepEqual(caught(text, ['business-term']), [], text);
+  assert.deepEqual(caught('돌려받을 돈이 있으면 고객센터로 문의해 주십시오.', ['business-term'], 'doc', { generalReader: true }), []);
+  assert.deepEqual(checkText('배상할 돈을 계산합니다.', parseRuleBlock('business-terms:'), 'doc').filter((v) => v.rule === 'business-term'), []);
 });

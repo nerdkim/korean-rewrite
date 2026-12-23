@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { isEntryPoint, projectRoot, rulesDocPath, toolRoot } from '../lib/paths.mjs';
 import { loadRules, projectRulesResolver } from '../lib/rules.mjs';
-import { GENERAL_READER_MARK, checkText, checkToolCall, formatToolViolations, formatViolations, blockingViolations, toolFieldTexts } from '../lib/check.mjs';
+import { GENERAL_READER_MARK, autoReplace, checkText, checkToolCall, formatToolViolations, formatViolations, blockingViolations, toolFieldTexts } from '../lib/check.mjs';
 import { koreanCommentsOf } from '../lib/comments.mjs';
 import { isGeneralReaderPath, targetForPath, toProjectRelative } from '../lib/targets.mjs';
 import { blankQuoteRegions, stripCode } from '../lib/text.mjs';
-import { needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
+import { lastUserPrompt, needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
+import { describeChanges, wordsIn } from '../lib/replace.mjs';
+import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
 const RULES_DOC = rulesDocPath(PROJECT_ROOT);
@@ -66,6 +68,77 @@ function currentText(filePath) {
   } catch {
     return null;
   }
+}
+
+/* 파일에 쓸 글에서 정해진 낱말을 바꾼 도구 입력입니다. 편집하기 전에도 있던 줄은 그대로 둡니다. */
+export function replacedFileInput(toolName, toolInput, before, rules, target, path) {
+  const changes = [];
+  /* 일반 독자용 표시 줄은 이번에 고친 부분에 없을 수 있으므로 편집하기 전의 파일도 봅니다. */
+  const generalReader = isGeneralReaderPath(path, rules) || (target === 'doc' && [before, toolInput.content].some((text) => typeof text === 'string' && GENERAL_READER_MARK.test(stripCode(text))));
+  const fix = (text, old) => {
+    if (typeof text !== 'string') return text;
+    const fixed = autoReplace(text, rules, target, { path, generalReader, before: old ?? undefined });
+    changes.push(...fixed.changes);
+    return fixed.text;
+  };
+  /* 고친 부분만 보면 그 부분이 코드 블록 안에 있는지 알 수 없습니다. 그래서 편집을 적용한 파일 내용을 만든 뒤 고친 부분의 낱말만 바꿉니다. */
+  let current = before;
+  const fixEdit = (edit) => {
+    const old = edit.old_string ?? '';
+    const at = typeof current === 'string' && old !== '' ? current.indexOf(old) : -1;
+    if (at === -1 || typeof edit.new_string !== 'string') return fix(edit.new_string, old);
+    const tail = current.slice(at + old.length);
+    const whole = current.slice(0, at) + edit.new_string + tail;
+    const fixed = autoReplace(whole, rules, target, { path, generalReader, before: current, range: [at, at + edit.new_string.length] });
+    changes.push(...fixed.changes);
+    const text = fixed.text.slice(at, fixed.text.length - tail.length);
+    current = edit.replace_all === true ? current.split(old).join(text) : fixed.text;
+    return text;
+  };
+  const input = { ...toolInput };
+  if (toolName === 'Write') input.content = fix(toolInput.content, before);
+  else if (toolName === 'NotebookEdit') input.new_source = fix(toolInput.new_source, null);
+  else if (toolName === 'MultiEdit' && Array.isArray(toolInput.edits)) input.edits = toolInput.edits.map((edit) => ({ ...edit, new_string: fixEdit(edit) }));
+  else input.new_string = fixEdit(toolInput);
+  return { input: changes.length > 0 ? input : toolInput, changes };
+}
+
+/* Commit 메시지, PR과 issue에 올릴 글이 든 명령에서 정해진 낱말을 바꿉니다. 바꾸기 전의 줄을 명령에서 글자 그대로 찾지 못하면 그 줄은 건너뜁니다. */
+export function replacedCommand(command, texts, rules) {
+  const changes = [];
+  let out = command;
+  for (const text of texts) {
+    const lines = autoReplace(text, rules, 'commit').text.split('\n');
+    let start = 0;
+    text.split('\n').forEach((line, i) => {
+      const range = [start, start + line.length];
+      start = range[1] + 1;
+      const at = line === lines[i] ? -1 : out.indexOf(line);
+      if (at === -1) return;
+      out = out.slice(0, at) + lines[i] + out.slice(at + line.length);
+      changes.push(...autoReplace(text, rules, 'commit', { range }).changes);
+    });
+  }
+  return { command: out, changes };
+}
+
+/* 질문과 파일 설명처럼 사용자에게 보여 주는 필드에서 정해진 낱말을 바꾼 도구 입력입니다. */
+export function replacedFields(toolName, toolInput, rules, request) {
+  const wanted = rules.chatToolFields.get(toolName) ?? new Set();
+  const changes = [];
+  const walk = (value, key) => {
+    if (typeof value === 'string') {
+      if (!wanted.has(key)) return value;
+      const fixed = autoReplace(value, rules, 'chat', { request, toolInput: true });
+      changes.push(...fixed.changes);
+      return fixed.text;
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, key));
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, walk(item, name)]));
+  };
+  const input = walk(toolInput, '');
+  return { input: changes.length > 0 ? input : toolInput, changes };
 }
 
 /* 검사할 산문만 남긴 글입니다. 소스 파일에서는 주석 밖을, 문서에서는 인용 구간을 공백으로 바꾸고 어느 쪽이든 코드 블록과 인라인 코드도 공백으로 바꿉니다. 줄을 지우지 않으므로 줄 수는 그대로입니다. */
@@ -200,8 +273,8 @@ const shellQuote = (s) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\
 export function formatReviewNotes(notes, where, checker = 'check-korean.mjs') {
   const shown = notes.slice(0, MAX_REVIEW_NOTES);
   const head =
-    `한국어 검사: 이번에 ${where}에 쓴 문단에서 경고 ${notes.length}건이 나왔습니다. 파일 쓰기는 막지 않았습니다. ` +
-    '어색한 표현이면 고치고 문맥에 맞으면 그대로 두십시오. 고쳤는지 그대로 두었는지는 답변에 적지 마십시오.';
+    `이번에 ${where}에 쓴 문단에서 한국어 검사 경고 ${notes.length}건이 나왔습니다. 파일 쓰기는 막지 않았습니다. ` +
+    '어색한 표현이면 수정하고 문맥에 맞으면 그대로 두십시오. 수정했는지 그대로 두었는지는 답변에 적지 마십시오.';
   const body = shown.map((v) => `  [${v.rule}] ${v.line}줄: ${v.detail}`);
   const rest = notes.length > shown.length
     ? [`  나머지 ${notes.length - shown.length}건은 \`node ${shellQuote(checker)} --file ${shellQuote(where)}\` 명령으로 확인하십시오.`]
@@ -386,7 +459,7 @@ export function shellWritePaths(command, rules, projectRoot, cwd) {
 }
 
 function deny(reason) {
-  process.stdout.write(
+  writeOut(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -398,18 +471,23 @@ function deny(reason) {
   process.exit(0);
 }
 
-/* 도구 호출을 막지 않고 Claude에게 내용을 전하기만 합니다. `permissionDecision`을 넣지 않으므로 사용자 승인 절차는 그대로입니다. */
-function note(context) {
-  process.stdout.write(
+/* 도구 호출을 막지 않고 Claude에게 내용을 전하거나 도구 입력을 바꿉니다. `permissionDecision`을 넣지 않으므로 사용자 승인 절차는 그대로입니다. */
+function pass({ context = '', updatedInput } = {}) {
+  if (context === '' && updatedInput === undefined) process.exit(0);
+  writeOut(
     JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        additionalContext: context,
+        ...(updatedInput === undefined ? {} : { updatedInput }),
+        ...(context === '' ? {} : { additionalContext: context }),
       },
     }),
   );
   process.exit(0);
 }
+
+/* 바꾼 낱말이 있으면 바꾼 입력과 안내를 `pass`에 넘길 꼴로 만듭니다. */
+const changed = ({ changes }, updatedInput, where) => (changes.length === 0 ? {} : { updatedInput, context: describeChanges(changes, where) });
 
 function readStdin() {
   try {
@@ -445,8 +523,12 @@ function run() {
   /* 1) 사람이 읽을 산문을 담는 도구입니다. */
   if (rules.chatToolFields.has(toolName)) {
     requireSkill(toolFieldTexts(toolName, ti, rules).map((field) => field.text).join('\n'), '다시 시도하십시오.');
-    const problems = blockingViolations(checkToolCall(toolName, ti, rules));
-    if (problems.length === 0) process.exit(0);
+    const request = lastUserPrompt(input.transcript_path);
+    const keep = wordsIn(request, rules);
+    /* 계획과 auto mode에서 넘긴 글은 바꾸지 않습니다. 계획은 Claude Code가 파일에서 다시 읽으므로 입력을 바꿔도 반영되지 않습니다. Auto mode에서는 입력을 바꾼 질문이 거부될 수 있습니다. */
+    const fixed = toolName === 'ExitPlanMode' || input.permission_mode === 'auto' ? { input: ti, changes: [] } : replacedFields(toolName, ti, rules, request);
+    const problems = blockingViolations(checkToolCall(toolName, fixed.input, rules, 'chat', { keep }));
+    if (problems.length === 0) pass(changed(fixed, fixed.input, '도구에 넘긴 글'));
     deny(formatToolViolations(problems, rules));
   }
 
@@ -459,8 +541,9 @@ function run() {
 
   /* 3) `git commit`으로 남기는 commit 메시지와 `gh`로 PR이나 issue에 올리는 글입니다. 새로 쓰는 글이므로 글 전체를 검사합니다. */
   if (toolName === 'Bash') {
-    const messages = commitMessagesIn(ti.command);
-    const posts = pullRequestTextsIn(ti.command);
+    const fixed = replacedCommand(ti.command, [...commitMessagesIn(ti.command), ...pullRequestTextsIn(ti.command)], rules);
+    const messages = commitMessagesIn(fixed.command);
+    const posts = pullRequestTextsIn(fixed.command);
     const posted = [...messages, ...posts].join('\n');
     requireSkill(posted, messages.length > 0 ? '다시 commit하십시오.' : '명령을 다시 실행하십시오.', posted);
     for (const [texts, where] of [[messages, 'commit 메시지'], [posts, 'PR이나 issue에 올릴 글']]) {
@@ -472,16 +555,16 @@ function run() {
     const writes = shellWritePaths(ti.command, rules, PROJECT_ROOT, input.cwd);
     if (writes.length > 0) {
       deny(
-        `shell 명령으로 검사 대상 파일에 쓰려 했습니다: ${writes.join(', ')}\n\n` +
+        `Shell 명령으로 검사 대상 파일에 쓰려 했습니다.\n파일: ${writes.join(', ')}\n\n` +
           '이 hook은 shell 명령이 무엇을 쓸지 미리 알 수 없어서 쓰려는 글을 검사하지 못합니다.\n' +
-          'Write 또는 Edit 도구로 같은 일을 하십시오. 두 도구로 쓰는 내용은 쓰기 직전에 검사합니다.\n' +
+          'Write나 Edit 도구로 다시 쓰십시오. 두 도구로 쓰는 내용은 쓰기 직전에 검사합니다.\n' +
           `검사하지 않는 경로에는 shell 명령으로 써도 됩니다. 어떤 파일을 검사할지는 확장자와 규칙 문서(${RULES_DOC})에 적힌 경로 pattern으로 정합니다.` +
           (process.env.KOREAN_STYLE_RULES
             ? ''
             : '\n규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 하위 프로젝트의 `.korean-style/rules.md`에 적힌 경로 pattern으로 검사할지 정합니다.'),
       );
     }
-    process.exit(0);
+    pass(changed(fixed, { ...ti, command: fixed.command }, messages.length > 0 ? 'commit 메시지' : 'PR이나 issue에 올릴 글'));
   }
 
   /* 4) 파일 쓰기입니다. */
@@ -509,19 +592,18 @@ function run() {
    * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 발생한 오류만 막습니다.
    * 새 파일을 만드는 Write처럼 편집 전 파일이 없거나 읽지 못하면 쓰는 글 전체를 검사합니다. NotebookEdit 도구로 쓰는 셀도 셀 전체를 검사합니다.
    */
-  const after = resultOfEdit(toolName, ti, filePath);
   const before = toolName === 'NotebookEdit' ? null : currentText(filePath);
+  const fixed = replacedFileInput(toolName, ti, before, own.rules, target, ownRel);
+  const after = resultOfEdit(toolName, fixed.input, filePath);
   const violations = newErrors(before, after, own.rules, target, ownRel);
   if (violations.length > 0) deny(formatViolations(violations, own.rules, `${rel}, --target ${target}`));
 
   /* 새로 발생한 오류가 없으면 이번에 바뀐 문단에 새로 발생한 경고를 찾아 그 가운데 review-rules에 든 규칙의 경고만 Claude에게 알립니다. NotebookEdit 도구로 셀을 고칠 때는 바뀌기 전 셀과 비교하지 않습니다. */
   const notes = reviewNotes(before ?? '', after, own.rules, target, ownRel);
-  if (notes.length > 0) {
-    /* 검사기 경로는 설치한 프로젝트에서 `.korean-style/scripts/check-korean.mjs`가 됩니다. */
-    const checker = relative(PROJECT_ROOT, join(toolRoot(), 'scripts', 'check-korean.mjs')).split(sep).join('/');
-    note(formatReviewNotes(notes, rel, checker));
-  }
-  process.exit(0);
+  const update = changed(fixed, fixed.input, rel);
+  /* 검사기 경로는 설치한 프로젝트에서 `.korean-style/scripts/check-korean.mjs`가 됩니다. */
+  const checker = relative(PROJECT_ROOT, join(toolRoot(), 'scripts', 'check-korean.mjs')).split(sep).join('/');
+  pass({ ...update, context: [update.context, notes.length > 0 ? formatReviewNotes(notes, rel, checker) : ''].filter(Boolean).join('\n') });
 }
 
 /* 직접 실행할 때만 동작합니다. */

@@ -19,7 +19,7 @@ export function attributionViolations(text, rules) {
     if (!hit) return;
     out.push({
       rule: 'ai-attribution',
-      detail: `Claude Code가 붙이는 생성 표시입니다: ${JSON.stringify(line.trim())}. 이 줄을 지우십시오. 공동 작성자를 밝혀야 하면 사용자가 정한 이름과 이메일 주소를 쓰십시오.`,
+      detail: `Claude Code가 붙이는 생성 표시입니다: ${JSON.stringify(line.trim())}. 이 줄을 삭제하십시오. 공동 작성자를 밝혀야 하면 사용자가 정한 이름과 이메일 주소를 쓰십시오.`,
       line: i + 1,
     });
   });

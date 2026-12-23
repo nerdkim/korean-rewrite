@@ -11,6 +11,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE = join(ROOT, 'test/fixtures/eval/reviewer.json');
 const DEFAULT_OUT = '.eval/reviewer/latest.json';
 
+/* 검토 model이 지적해야 하는 문장의 종류입니다. `natural` 문장은 지적하면 안 됩니다. */
+const FLAWED = { english: '번역투가 든 문장', everyday: '보고서에 일상어를 쓴 문장', filler: '필요 없는 내용이 든 문장' };
+
 export function batchInput(batch) {
   return reviewInput(batch.pieces.map((piece) => ({
     label: piece.label,
@@ -62,8 +65,7 @@ export function summarizeReviewer(fixture, runs) {
   api.sort((a, b) => a - b);
   const counted = runs.length - failed;
   return {
-    english: { flagged: total('english', 'flagged'), judged: total('english', 'judged') },
-    natural: { flagged: total('natural', 'flagged'), judged: total('natural', 'judged') },
+    ...Object.fromEntries([...Object.keys(FLAWED), 'natural'].map((kind) => [kind, { flagged: total(kind, 'flagged'), judged: total(kind, 'judged') }])),
     items: Object.fromEntries([...items].map(([id, item]) => [id, { kind: item.kind, flagged: item.flagged, judged: item.judged }])),
     calls: runs.length,
     failed,
@@ -76,9 +78,12 @@ export function summarizeReviewer(fixture, runs) {
 export function formatReviewerSummary(summary, meta = {}) {
   const lines = [];
   if (meta.model) lines.push(`검토 model ${meta.model}에게 묶음을 ${summary.calls}번 보냈습니다. 답을 읽지 못한 경우는 ${summary.failed}번입니다.`);
-  const caught = summary.english.flagged === 0 ? '한 번도 지적하지 못했습니다' : `그 가운데 ${summary.english.flagged}번을 지적했습니다`;
   const wrong = summary.natural.flagged === 0 ? '한 번도 잘못 지적하지 않았습니다' : `그 가운데 ${summary.natural.flagged}번을 잘못 지적했습니다`;
-  lines.push(`번역투가 든 문장을 ${summary.english.judged}번 보냈고 검토 model은 ${caught}.`);
+  for (const [kind, name] of Object.entries(FLAWED)) {
+    const { flagged, judged } = summary[kind];
+    if (judged === 0) continue;
+    lines.push(`${name}을 ${judged}번 보냈고 검토 model은 ${flagged === 0 ? '한 번도 지적하지 못했습니다' : `그 가운데 ${flagged}번을 지적했습니다`}.`);
+  }
   lines.push(`자연스러운 문장을 ${summary.natural.judged}번 보냈고 검토 model은 ${wrong}.`);
   lines.push(`어느 문장을 가리키는지 알 수 없는 지적은 ${summary.unknown}개입니다.`);
   lines.push(`묶음 하나에 든 비용은 평균 $${summary.costPerCall.toFixed(4)}이고 묶음 하나에 답하는 데 걸린 시간의 중앙값은 ${summary.apiMedianSeconds.toFixed(1)}초입니다.`);

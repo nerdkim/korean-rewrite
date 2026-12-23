@@ -5,6 +5,7 @@ import { isEntryPoint, projectRoot, rulesDocPath } from '../lib/paths.mjs';
 import { loadRules } from '../lib/rules.mjs';
 import { answerReminder, takeAnswerIssues } from '../lib/review.mjs';
 import { agentInstalled, loadedSkill, skillInstalled } from '../lib/skill.mjs';
+import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
 
@@ -20,8 +21,8 @@ export function skillReminder(name, writer = '', minHangul = 0, answerMinHangul 
       : `이 프로젝트에서 한국어로 답하거나 한국어가 들어간 파일, 주석, commit 메시지, PR 설명을 쓰려면 먼저 Skill 도구로 ${name} skill을 호출하고 그 절차를 따르십시오. `) +
     '무엇을 쓸지 구상할 때부터 한국어로 생각하고 영어로 떠올린 문장을 한국어로 옮기지 마십시오.' +
     (writer && targets.length > 0
-      ? ` ${targets.join(', ')} 직접 쓰지 말고 Agent 도구로 ${writer}에게 독자, 글 종류, 말투, 담을 사실, 사실 사이의 관계를 적은 메모를 넘기십시오. ` +
-        '돌려받은 글에서 `빠진 정보:` 줄은 빼고 그 내용은 사용자에게 알리십시오. 나머지는 고치지 말고 쓰십시오. hook이 오류를 알리면 그 부분만 고치십시오.'
+      ? ` ${targets.join(', ')} 직접 쓰지 말고 Agent 도구로 ${writer}에게 독자, 글 종류와 분야, 말투, 상대가 확인하려는 질문과 답, 꼭 담을 내용, 참고할 사실을 적은 메모를 넘기십시오. 꼭 담을 내용에는 상대가 알아야 할 것만 적으십시오. ` +
+        '돌려받은 글에서 `빠진 정보:` 줄은 빼고 그 내용은 사용자에게 알리십시오. 나머지는 수정하지 말고 쓰십시오. Hook이 오류를 알리면 그 부분만 수정하십시오.'
       : '')
   );
 }
@@ -49,7 +50,7 @@ function run() {
   /* 앞 답변에 대한 검토 지적이 남아 있으면 Claude에게만 알리고 지웁니다. */
   const answered = typeof input?.session_id === 'string' ? takeAnswerIssues(input.session_id) : [];
   if (answered.length > 0) context += `\n${answerReminder(answered)}`;
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }));
+  writeOut(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }));
   process.exit(0);
 }
 

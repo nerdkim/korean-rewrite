@@ -3,9 +3,10 @@
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { isEntryPoint, projectRoot, rulesDocPath, toolRoot } from '../lib/paths.mjs';
-import { currentTurn, needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
+import { currentTurn, needsSkill, needsWriter, recentUserPrompts, skillRequest, writerRequest } from '../lib/skill.mjs';
+import { writeOut } from '../lib/output.mjs';
 import { loadRules } from '../lib/rules.mjs';
-import { checkText, blockingViolations } from '../lib/check.mjs';
+import { RECENT_REQUESTS, answerOptions, blockingViolations, checkText } from '../lib/check.mjs';
 
 const PROJECT_ROOT = projectRoot();
 const RULES_DOC = rulesDocPath(PROJECT_ROOT);
@@ -35,7 +36,7 @@ export function lastAssistantText(transcriptPath) {
 }
 
 function block(reason) {
-  process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+  writeOut(JSON.stringify({ decision: 'block', reason }));
   process.exit(0);
 }
 
@@ -68,7 +69,8 @@ function run() {
   /* 답변에는 `writer-agent-answer-min-hangul` 기준을 씁니다. 기준이 0이면 답변을 작성 agent에게 맡기라고 하지 않습니다. 맡기라고 할 때는 skill을 따로 요구하지 않습니다. */
   const unwritten = needsWriter({ ...context, minHangul: rules.writerAgentAnswerMinHangul });
   const skipped = !unwritten && needsSkill(context);
-  const violations = blockingViolations(checkText(text, rules, 'chat'));
+  const requests = recentUserPrompts(input.transcript_path ?? '', RECENT_REQUESTS);
+  const violations = blockingViolations(checkText(text, rules, 'chat', answerOptions(requests.at(-1) ?? '', rules, requests.join('\n'))));
   if (!unwritten && !skipped && violations.length === 0) process.exit(0);
 
   const parts = [];
@@ -78,12 +80,12 @@ function run() {
     /* 설치한 프로젝트에서는 검사기 경로가 `.korean-style/scripts/check-korean.mjs`가 됩니다. */
     const checker = relative(PROJECT_ROOT, join(toolRoot(), 'scripts', 'check-korean.mjs')).split(sep).join('/');
     parts.push(
-      `${unwritten || skipped ? '다시 쓸 때 아래 표현도 고치십시오.' : '아래 표현을 고쳐 답변을 다시 쓰십시오.'}\n` +
+      `${unwritten || skipped ? '다시 쓸 때 아래 표현도 수정하십시오.' : '아래 표현을 수정해 답변을 다시 쓰십시오.'}\n` +
       violations.slice(0, 3).map(v => `[${v.rule}] ${v.line}줄: ${v.detail}`).join('\n') +
       `\n규칙 문서: ${RULES_DOC}\n규칙 설명은 \`node ${checker} --explain <규칙 이름>\` 명령으로 볼 수 있습니다.`,
     );
   }
-  block(`${parts.join('\n\n')}\n내용은 그대로 두고 무엇을 고쳤는지는 답변에 적지 마십시오.`);
+  block(`${parts.join('\n\n')}\n내용은 그대로 두고 무엇을 수정했는지는 답변에 적지 마십시오.`);
 }
 
 /* 직접 실행할 때만 동작합니다. */

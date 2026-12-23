@@ -246,7 +246,7 @@ test('알림에는 지적을 정해 둔 수까지만 싣고 나머지는 개수�
   const message = reviewMessage(issues, 'opus');
   assert.match(message, /^한국어 검토: /);
   assert.equal((message.match(/^- a\.md/gm) ?? []).length, 8);
-  assert.match(message, /그 밖에 2곳이 더 있습니다/);
+  assert.match(message, /이외 지적이 2건 더 존재합니다/);
 });
 
 test('검토 model이 파일 문구를 지적하면 hook이 종료 코드 2로 끝나 Claude에게 알린다', () => {
@@ -334,6 +334,17 @@ test('답변에 검사기가 막는 오류가 있으면 Stop hook이 다시 쓰�
   const r = runHook({ dir, proj, entries: [assistant([{ type: 'text', text: answer }], 'a1')], input: { last_assistant_message: answer }, verdict: FLAGGED });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(calls(dir).length, 0);
+});
+
+test('사용자가 말투를 정한 답변은 Stop hook이 다시 쓰게 하지 않으므로 검토 model에게 보낸다', () => {
+  const answer = '새해 첫날은 가게를 하루 쉬어요. 둘째 날부터 다시 문을 여니 편하게 들러 주세요. 늘 찾아 주셔서 고마워요. 새해 복 많이 받으세요.';
+  const asked = (content) => [{ type: 'user', message: { role: 'user', content } }, assistant([{ type: 'text', text: answer }], 'a1')];
+  for (const [content, count] of [['휴무 안내를 해요체로 써 줘.', 1], ['휴무 안내를 써 줘.', 0]]) {
+    const { dir, proj } = project();
+    const r = runHook({ dir, proj, entries: asked(content), input: { last_assistant_message: answer } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(calls(dir).length, count, content);
+  }
 });
 
 test('지적은 답변에 대한 것과 파일, commit 메시지, PR과 issue 글에 대한 것으로 나눈다', () => {
