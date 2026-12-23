@@ -1,6 +1,6 @@
 {
   "name": "korean-rewrite",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "Claude가 한 번에 읽히는 한국어 업무 글을 쓰게 하는 Claude Code용 도구입니다. 결론부터 쓰고 글의 종류와 분야에 맞는 용어를 쓰게 합니다. 규칙에 어긋난 글은 답변을 표시하거나 파일을 저장하기 전에 수정하게 합니다.",
   "type": "module",
   "license": "MIT",
