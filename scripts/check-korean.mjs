@@ -298,6 +298,10 @@ export const SELF_CHECK_CASES = [
   ['일어난다는 뜻이 아닌 `나다`는 통과', '두 결과는 차이가 납니다.', false, 'doc'],
   ['`비용이 들다`는 통과', '이 작업에는 비용이 듭니다.', false, 'doc'],
   ['`견주다`', '두 parser를 견주어 보았습니다.', true, 'doc'],
+  /* 평가나 비교 결과를 `나쁘다`, `나빠지다`로 뭉뚱그린 문장은 경고입니다. 해롭다는 뜻이거나 기분을 말하는 `나쁘다`는 잡지 않습니다. */
+  ['평가 결과를 뭉뚱그린 `나빠지다`', '나빠진 사례는 없었습니다.', true, 'doc'],
+  ['무엇이 달라졌는지 밝힌 `저하되다`는 통과', '품질이 저하된 사례는 없었습니다.', false, 'doc'],
+  ['해롭다는 뜻의 `나쁘다`는 통과', '담배는 건강에 나쁩니다.', false, 'doc'],
 
   /* --- 접속 부사 --- */
   ['이유 문장 바로 뒤의 그래서', 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.', true, 'doc'],
@@ -473,7 +477,7 @@ function main() {
     process.stdout.write(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
     process.stdout.write(`금지 문자: ${r.bannedChar.join(', ')}\n`);
     process.stdout.write(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 고칠 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사 ${r.nativeVerbs.size}\n`,
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 고칠 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}\n`,
     );
     process.exit(0);
   }

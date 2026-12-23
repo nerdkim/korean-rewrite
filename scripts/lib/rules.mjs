@@ -100,7 +100,7 @@ const MAP_KEYS = {
   'colloquial-words': 'colloquialWords',
   /* 격식 있는 문어체에서 다른 말로 고칠 낱말과 대신 쓸 말입니다. `날수` 대신 `일수`를 쓰는 것이 그 예입니다. */
   'formal-words': 'formalWords',
-  /* 일상 한자어 동사로 쓸 자리에 쓴 고유어 동사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
+  /* 격식 있는 문어체에서 다른 말로 고칠 고유어 동사와 형용사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
   'native-verbs': 'nativeVerbs',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
   'currency-symbols': 'currencySymbols',

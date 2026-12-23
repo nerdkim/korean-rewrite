@@ -429,6 +429,17 @@ test('Skill에는 사건이나 현상이 일어난 일을 `발생하다`로, 차
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*오류가 납니다[^`]*`/, '고친 예가 `오류가 납니다`를 보여 주지 않습니다');
 });
 
+test('Skill에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리지 말라는 지시와 그대로 둘 표현이 들어 있다', () => {
+  /* 사용자는 평가 결과를 알리는 글을 보여 주며 `나쁘다`를 남발한다고 알려 왔습니다. 그 글에는 `나빠진 사례`가 네 번 나왔습니다. 검사기는 이 표현을 경고로만 알리고 hook은 경고 때문에 답변을 다시 쓰게 하지 않습니다. 검토 hook도 답변에 대한 지적은 다음 요청 때 전달합니다. 그래서 지금 쓰는 답변에서는 Claude가 skill의 지시를 따라 스스로 고쳐 써야 합니다. */
+  const rule = '- 평가, 측정, 비교 결과는 `나쁘다`, `나빠지다`로 뭉뚱그리지 않고 무엇이 어떻게 달라졌는지 씁니다.';
+  assert.ok(skillFile('SKILL.md').includes(rule));
+  assert.ok(skillFile('references/examples.md').includes(rule), '참고 파일의 규칙 이름은 SKILL.md와 같아야 합니다');
+  assert.match(skillFile('SKILL.md'), /품질과 성능은 `저하되다`, 상황과 상태는 `악화되다`, 점수와 통과율은 `낮아지다`로 씁니다/);
+  assert.match(skillFile('SKILL.md'), /`나쁘다`\(`건강에 나쁩니다`, `날씨가 나쁩니다`\)는 그대로 둡니다/);
+  assert.match(skillFile('references/genres.md'), /그 기준을 한 번만 밝힙니다/);
+  assert.doesNotMatch(skillWithReferences(), /→ `[^`]*(?:나쁘|나쁜|나쁩|나빠|나빴)[^`]*`/, '고친 예가 `나쁘다`나 `나빠지다`를 보여 주지 않습니다');
+});
+
 test('Skill은 사용자나 프로젝트 지침이 IT 용어를 한글로 적으라고 요구하면 그 요구를 따르라고 하고 검사기를 따르라고 하지 않는다', () => {
   /* 규칙 문서에서 IT 용어 표를 고쳐도 skill 지시는 바뀌지 않습니다. `required-spelling`은 답변에만 적용되므로 파일과 commit 메시지에서는 한글 표기를 요구하지 못합니다. */
   const skill = readFileSync(new URL('../skill/korean-rewrite/SKILL.md', import.meta.url), 'utf8');

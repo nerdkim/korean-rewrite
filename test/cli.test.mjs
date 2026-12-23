@@ -63,11 +63,11 @@ test('일반 독자용 표시 줄이 있는 파일에는 IT 용어 표 규칙을
   assert.equal(run(['--file', developer]).status, 1);
 });
 
-test('--rules는 일반 뜻도 있는 음차, 번역어, 번역투, 어려운 한자어, 구어, 고칠 낱말, 사건 낱말, 고유어 동사 목록의 항목 수도 보여 준다', () => {
+test('--rules는 일반 뜻도 있는 음차, 번역어, 번역투, 어려운 한자어, 구어, 고칠 낱말, 사건 낱말, 고유어 동사와 형용사 목록의 항목 수도 보여 준다', () => {
   const r = run(['--rules']);
   assert.equal(r.status, 0);
   assert.match(r.stdout, /일반 뜻도 있는 음차 \d+, 번역어 \d+, 번역투 \d+/);
-  assert.match(r.stdout, /어려운 한자어 \d+, 구어 \d+, 고칠 낱말 1, 사건 낱말 16, 고유어 동사 3/);
+  assert.match(r.stdout, /어려운 한자어 \d+, 구어 \d+, 고칠 낱말 1, 사건 낱말 16, 고유어 동사와 형용사 5/);
 });
 
 test('회귀: --text 다음에 문장이 없으면 통과라고 보고하지 않는다', () => {

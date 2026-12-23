@@ -1,4 +1,4 @@
-/* 일상 한자어 동사로 쓸 자리에 쓴 고유어 동사(`나다`, `생기다`, `견주다`)를 찾는 규칙입니다. */
+/* 격식 있는 문어체에서 다른 말로 고칠 고유어 동사와 형용사(`나다`, `생기다`, `견주다`, `나빠지다`, `나쁘다`)를 찾는 규칙입니다. */
 import { escapeRe, lineOf, stripQuoted } from '../text.mjs';
 import { advise } from './translationese.mjs';
 
@@ -170,13 +170,14 @@ const MAX_SHOWN = 40;
 /* 보여 줄 구절을 따옴표로 감싸고 길면 자릅니다. */
 const shown = (phrase) => JSON.stringify(phrase.length > MAX_SHOWN ? `${phrase.slice(0, MAX_SHOWN)}…` : phrase);
 
-/* 따옴표 안과 `term-exempt` 구절 안은 보지 않습니다. 같은 자리는 한 번만 보고합니다. */
+/* 따옴표 안은 보지 않습니다. 활용형이 `term-exempt` 구절 안에서 시작하면 잡지 않습니다. 같은 자리는 한 번만 보고합니다. */
 export function nativeVerbViolations(text, rules) {
   const table = rules.nativeVerbs ?? new Map();
   if (table.size === 0) return [];
   const plain = stripQuoted(text);
   const spans = exemptSpans(plain, rules.termExempt);
-  const outside = (hit) => !spans.some(([from, to]) => from <= hit.at && hit.end <= to);
+  /* 구절에는 `어깨를 견주`처럼 앞부분만 적으므로 뒤에 어떤 어미가 붙어도 구절 안에서 시작한 활용형은 뺍니다. */
+  const outside = (hit) => !spans.some(([from, to]) => from <= hit.at && hit.at < to);
   const nounForms = listForms(rules.nativeVerbNounForms);
   const boundNouns = listForms(rules.nativeVerbBoundNouns);
   const out = [];
@@ -194,7 +195,7 @@ export function nativeVerbViolations(text, rules) {
         rule: 'native-verb',
         detail: subject
           ? `사건이나 현상이 일어난 일을 ${shown(phrase)}처럼 썼습니다.${advise(right)}`
-          : `일상 한자어 동사로 쓸 자리에 고유어 동사를 썼습니다: ${shown(phrase)}.${advise(right)}`,
+          : `격식 있는 문어체에서 다른 말로 고칠 동사나 형용사를 썼습니다: ${shown(phrase)}.${advise(right)}`,
         line: lineOf(text, hit.at),
       });
     }
