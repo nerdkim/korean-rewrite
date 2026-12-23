@@ -13,10 +13,10 @@ const REGISTER_ADVICE = {
 /* 사람에게 명령하는 대신 쓸 형태입니다. 예시는 프로젝트에서 고른 말투로 씁니다. */
 const REQUEST_EXAMPLE = { 합니다체: '확인해 주십시오', 해요체: '확인해 주세요' };
 const imperativeAdvice = (register) =>
-  `뜻은 그대로 두고 정중한 요청으로 고치십시오. 예: ${REQUEST_EXAMPLE[register] ?? REQUEST_EXAMPLE.합니다체}.`;
+  `뜻은 그대로 두고 정중한 요청으로 수정하십시오. 예: ${REQUEST_EXAMPLE[register] ?? REQUEST_EXAMPLE.합니다체}.`;
 
 export const FLATTERY_HINT =
-  '이 문장을 지우고 답부터 쓰십시오. 질문이나 지적을 평가하는 문장은 정보를 주지 못하고 읽는 사람을 평가하는 셈이 됩니다.';
+  '이 문장을 삭제하고 답부터 쓰십시오. 질문이나 지적을 평가하는 문장은 정보를 주지 못하고 읽는 사람을 평가하는 셈이 됩니다.';
 
 /* 어미 예외 목록입니다. */
 function exemptWords(rules) {

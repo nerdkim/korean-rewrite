@@ -1,4 +1,5 @@
 /* 규칙을 하나씩 실행하고 위반을 경고와 오류로 나눕니다. */
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fenceRules, RULE_FENCE } from './rules.mjs';
@@ -17,6 +18,9 @@ import { attributionViolations } from './rules/attribution.mjs';
 import { notationViolations } from './rules/notation.mjs';
 import { habitViolations } from './rules/habits.mjs';
 import { nativeVerbViolations } from './rules/native.mjs';
+import { tableCatchesWord } from './rules/terms.mjs';
+import { applyReplacements, asksForWording, mentions, wordsIn } from './replace.mjs';
+import { readabilityViolations } from './rules/readability.mjs';
 import { selfReferenceViolations } from './rules/selfReference.mjs';
 
 /* 문서가 일반 독자가 읽는 글이라고 밝히는 줄입니다. 코드 블록 밖에 이 줄이 있으면 파일 전체에 IT 용어 표 규칙을 적용하지 않습니다. */
@@ -32,6 +36,8 @@ function isGeneralReader(text, target, path, rules) {
  * 텍스트 하나를 검사해 위반 목록을 돌려줍니다.
  * `options.path`는 파일 경로입니다. 소스 파일에서 주석을 뽑을 때와 일반 독자용 경로를 가릴 때 씁니다.
  * `options.toolInput`이 true이면 도구에 넘기는 글로 봅니다. 이때는 답변과 마찬가지로 `chat-advisory-rules`에 든 규칙에 걸린 표현을 경고로 보고합니다.
+ * `options.keep`은 사용자가 요청에 직접 쓴 낱말의 집합입니다. 외래어 표기, 프로젝트 표기, 오타 규칙은 이 낱말을 위반으로 보고하지 않습니다.
+ * `options.anyRegister`가 true이면 사용자가 말투를 정한 답변으로 보고 말투와 명령 어미를 검사하지 않습니다.
  * `options.bot`이 true이면 bot이 쓴 글로 봅니다. 이때만 bot이 자기 자신을 1인칭으로 부른 곳을 찾는 `self-reference` 규칙을 적용합니다.
  */
 export function checkText(input, rules, target = 'chat', options = {}) {
@@ -63,7 +69,7 @@ export function checkText(input, rules, target = 'chat', options = {}) {
   const text = stripCode(rawText);
   const violations = [
     ...charViolations(text, rules),
-    ...registerViolations(text, rules, target, inFence),
+    ...registerViolations(text, options.anyRegister === true ? { ...rules, bannedRegisterEndings: [], imperativeEndings: [] } : rules, target, inFence),
     ...habitViolations(text, rules, target, { inFence, toolInput }),
     ...punctuationViolations(text, rules),
     ...structureViolations(text, rules),
@@ -71,6 +77,7 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     ...vocabularyViolations(text, rules, target, {
       terms: !generalReader,
       termsBlocking: blocking('transliteration'),
+      keep: options.keep,
       hint: target === 'doc' && !toolInput && !inFence,
     }),
     ...nativeVerbViolations(text, rules),
@@ -78,19 +85,21 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     ...densityViolations(text, rules),
     ...attributionViolations(text, rules),
     ...notationViolations(text, rules, rawText),
+    ...readabilityViolations(text, rules, target),
     ...(options.bot === true ? selfReferenceViolations(text, rules) : []),
   ];
 
   if (!inFence) {
-    const fenced = onlyFenced(rawText, [RULE_FENCE]);
-    if (fenced.trim().length > 0) {
-      for (const v of checkText(fenced, fenceRules(rules), target, { inFence: true, toolInput, generalReader, bot: options.bot === true })) {
-        violations.push({
-          ...v,
-          detail: `${v.detail} 코드 블록 안에서 찾은 위반입니다.`,
-        });
-      }
-    }
+    const inside = fenceRules(rules);
+    const fenced = onlyFenced(rawText, ({ info, output }) => info === RULE_FENCE || output);
+    /* 실행 결과를 옮긴 코드 블록에서는 표기와 말투를 원문대로 두어야 하므로 금지 문자와 생성 표시만 찾습니다. */
+    const output = onlyFenced(rawText, (block) => !block.output);
+    const found = [
+      ...(fenced.trim().length > 0 ? checkText(fenced, inside, target, { inFence: true, toolInput, generalReader, keep: options.keep, anyRegister: options.anyRegister, bot: options.bot === true }) : []),
+      ...charViolations(output, inside),
+      ...attributionViolations(output, inside),
+    ];
+    for (const v of found) violations.push({ ...v, detail: `${v.detail} 코드 블록 안에서 찾은 위반입니다.` });
   }
 
   violations.sort((a, b) => a.line - b.line);
@@ -98,6 +107,33 @@ export function checkText(input, rules, target = 'chat', options = {}) {
 }
 
 export const blockingViolations = violations => violations.filter(v => v.severity !== 'warning');
+
+/* 사용자가 말투를 정했는지 볼 최근 요청의 수입니다. */
+export const RECENT_REQUESTS = 5;
+
+/*
+ * 답변을 검사할 때 `checkText`에 넘길 값을 요청에서 정합니다. `recent`는 이번 요청을 포함한 최근 요청을 이어 붙인 글입니다.
+ * 사용자가 프로젝트와 다른 말투로 써 달라고 했거나 글을 다듬어 달라고 했으면 답변의 말투를 검사하지 않습니다. `조금 더 짧게 써줘`처럼 말투를 다시 말하지 않은 요청에서도 앞에서 정한 말투를 지키도록 최근 요청까지 봅니다.
+ * 일반 독자가 읽을 글을 부탁했으면 IT 용어 표와 보고서 용어 규칙을 적용하지 않습니다.
+ */
+export const answerOptions = (request, rules, recent = request) => ({
+  keep: wordsIn(request, rules),
+  anyRegister: mentions(recent, (rules.registerRequests ?? []).filter((word) => word !== rules.register)) || mentions(request, rules.wordingRequests),
+  generalReader: mentions(request, rules.generalReaderRequests),
+});
+
+/* 글에서 정해진 낱말을 바꿉니다. 답변과 commit 메시지에서는 `message-replace-rules`에 든 규칙도 적용합니다. 문서와 소스 주석에서 IT 용어 표에 걸리는 낱말은 검사기가 영어 원어로 쓰라고 알리므로 외래어 표기를 바꾸지 않습니다. `options.request`는 사용자의 요청이고 나머지는 `checkText`와 `applyReplacements`에 넘기는 값과 같습니다. */
+export function autoReplace(text, rules, target = 'chat', options = {}) {
+  if (typeof text !== 'string' || text.length === 0) return { text, changes: [] };
+  const general = options.generalReader ?? isGeneralReader(text, target, options.path, rules);
+  const message = (target === 'chat' || target === 'commit') && !general && !asksForWording(options.request, rules);
+  const tables = options.tables ?? [...(rules.autoReplaceRules ?? []), ...(message ? rules.messageReplaceRules ?? [] : [])];
+  const blocks = target !== 'chat' && options.toolInput !== true && !(rules.advisoryRules ?? []).includes('transliteration');
+  const terms = !general && blocks && rules.bannedTransliteration.size > 0 && !tables.includes('transliteration');
+  const table = [{ map: rules.bannedTransliteration, rule: 'transliteration' }];
+  const keep = options.keep ?? wordsIn(options.request, rules);
+  return applyReplacements(text, rules, target, { ...options, tables, keep, skip: (word, rule) => terms && rule === 'loanword-spelling' && tableCatchesWord(word, table) });
+}
 
 /* 도구 호출 하나에서 검사할 필드 값을 경로와 함께 모읍니다. */
 export function toolFieldTexts(toolName, input, rules, which = 'chatToolFields') {
@@ -124,11 +160,11 @@ export function toolFieldTexts(toolName, input, rules, which = 'chatToolFields')
 }
 
 /* 도구 호출의 필드 값을 하나씩 검사합니다. 사용자에게 보여 주는 글과 agent에게 주는 prompt에서도 답변과 마찬가지로 `chat-advisory-rules`에 든 규칙에 걸린 표현을 경고로 보고합니다. Agent에게 주는 prompt에는 사용자가 준 글이나 이용자 공지에 담을 사실이 들어 있을 때가 많기 때문입니다. */
-export function checkToolCall(toolName, input, rules, target = 'chat') {
+export function checkToolCall(toolName, input, rules, target = 'chat', options = {}) {
   const which = target === 'chat' ? 'chatToolFields' : 'agentToolFields';
   const problems = [];
   for (const { path, text } of toolFieldTexts(toolName, input, rules, which)) {
-    for (const v of checkText(text, rules, target, { toolInput: true })) problems.push({ ...v, where: path });
+    for (const v of checkText(text, rules, target, { ...options, toolInput: true })) problems.push({ ...v, where: path });
   }
   return problems;
 }
@@ -165,7 +201,15 @@ export function checkFile(absPath, rules, projectRoot, forcedTarget, options = {
   return { rel, target, violations };
 }
 
-/* 검사할 파일 전부입니다. */
+/* Git이 무시하는 파일을 제외합니다. Git repository가 아니거나 Git을 실행할 수 없으면 파일을 모두 돌려줍니다. */
+function withoutGitIgnored(root, files) {
+  const r = spawnSync('git', ['-C', root, 'check-ignore', '--stdin', '-z'], { input: files.join('\0'), encoding: 'utf-8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) return files;
+  const ignored = new Set(r.stdout.split('\0'));
+  return files.filter((file) => !ignored.has(file));
+}
+
+/* `--all`을 주면 검사할 파일의 목록입니다. */
 export function listCheckableFiles(root, rules) {
   const out = [];
   const skip = new Set(rules.sweepSkipDirs);
@@ -189,5 +233,5 @@ export function listCheckableFiles(root, rules) {
     }
   };
   walk(root);
-  return out.sort();
+  return withoutGitIgnored(root, out).sort();
 }

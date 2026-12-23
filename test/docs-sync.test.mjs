@@ -82,7 +82,7 @@ test('`scripts/`의 파일을 고치면 바꾼 파일과 확인할 문서를 알
   assert.match(decision.reason, /`README\.md`/);
   assert.match(decision.reason, /`docs\/usage\.md`/);
   assert.match(decision.reason, /`npm run gate`/);
-  assert.match(decision.reason, /아직 고친 문서는 없습니다/);
+  assert.match(decision.reason, /아직 수정한 문서는 없습니다/);
 });
 
 test('같은 변경에는 문서 확인을 다시 요구하지 않고 동작을 다시 바꾸면 다시 요구한다', () => {
@@ -96,7 +96,7 @@ test('같은 변경에는 문서 확인을 다시 요구하지 않고 동작을 
   write(top, 'scripts/check.mjs', 'export const a = 3;\n');
   const again = stop(top);
   assert.equal(again?.decision, 'block');
-  assert.match(again.reason, /이미 고친 문서\(`README\.md`\)/);
+  assert.match(again.reason, /이미 수정한 문서\(`README\.md`\)/);
 });
 
 test('Stop hook이 이미 작업을 이어 가게 했으면 문서 확인을 요구하지 않고 다음 요청 때 요구한다', () => {
@@ -116,12 +116,14 @@ test('규칙 문서는 규칙 블록을 바꿨을 때만 동작을 바꾸는 파
   assert.match(decision.reason, /`docs\/rules\.md`의 규칙 블록/);
 });
 
-test('Git이 추적하지 않는 새 파일과 평가 입력도 동작을 바꾸는 파일로 본다', () => {
+test('Git이 추적하지 않는 새 skill, mod, 평가 입력 파일도 동작을 바꾸는 파일로 본다', () => {
   const top = repo();
   write(top, 'skill/new/SKILL.md', '# skill\n');
+  write(top, 'plugin/new/hooks/register.mjs', 'export const register = () => {};\n');
   write(top, 'test/fixtures/eval/new.json', '[]\n');
   const reason = stop(top)?.reason ?? '';
   assert.match(reason, /`skill\/new\/SKILL\.md`/);
+  assert.match(reason, /`plugin\/new\/hooks\/register\.mjs`/);
   assert.match(reason, /`test\/fixtures\/eval\/new\.json`/);
 });
 

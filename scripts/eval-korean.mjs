@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* 실제 model의 답변을 비교하는 script입니다. 유료 API를 쓰므로 --run을 줄 때만 model을 호출합니다. --with-hooks를 주면 이 도구를 설치한 프로젝트에서 hook과 skill이 실제로 동작합니다. 주지 않으면 모든 프로필의 프로젝트에서 hook과 skill, Claude Code의 내장 도구를 끕니다. */
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,12 +10,11 @@ import { isEntryPoint } from './lib/paths.mjs';
 import { loadRules, withRegister } from './lib/rules.mjs';
 import { blockingViolations, checkText } from './lib/check.mjs';
 import { CHAR_CLASSES, SHORTCODE_RE } from './lib/rules/chars.mjs';
+import { PROFILE_LABELS, inParallel, runClaude } from './lib/eval.mjs';
+import { formatJudgement, main as judgeMain } from './eval-judge.mjs';
 import { main as reviewerMain } from './eval-reviewer.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-
-/* 집계표에 쓰는 프로필 이름입니다. */
-const PROFILE_LABELS = { baseline: '이 도구가 없는 프로젝트', installed: '이 도구를 설치한 프로젝트', legacy: '예전 output style을 둔 프로젝트' };
 
 /* IT 용어를 한글 음차로 쓴 곳을 찾는 규칙입니다. 일반 뜻도 있어 경고로만 알리는 음차도 함께 집계합니다. */
 const TRANSLITERATION_RULES = new Set(['transliteration', 'ambiguous-transliteration']);
@@ -138,9 +137,12 @@ export function answersOf(text, cases) {
 
 export function assessAnswer(answer, task) {
   const sentences = (answer.text.match(/[.!?](?=\s|$)/g) ?? []).length || (answer.text.trim() ? 1 : 0);
+  /* `1,850만 원`과 `1,850만원`, `Staging`과 `staging`은 같은 말로 봅니다. */
+  const plain = (value) => value.toLowerCase().replace(/\s+/g, '');
+  const has = (term) => plain(answer.text).includes(plain(term));
   return { ...answer, chars: [...answer.text].length, sentences,
-    missing: [...task.must.filter(term => !answer.text.toLowerCase().includes(term.toLowerCase())),
-      ...(task.mustAny ?? []).filter(group => !group.some(term => answer.text.includes(term))).map(group => group.join(' / '))],
+    missing: [...task.must.filter(term => !has(term)),
+      ...(task.mustAny ?? []).filter(group => !group.some(has)).map(group => group.join(' / '))],
     forbidden: (task.mustNot ?? []).filter(term => answer.text.includes(term)),
     overLength: [...answer.text].length > task.maxChars,
     metaComment: /\(\s*\d+문장\s*\)|원문이 이미 자연|원문이 자연|고칠 부분이 없|그대로 두었습니다/.test(answer.text),
@@ -148,7 +150,57 @@ export function assessAnswer(answer, task) {
       (task.maxSentences !== undefined && sentences > task.maxSentences), rubric: task.rubric };
 }
 
-function main() {
+/* 이 도구를 설치하는 프로필인지 봅니다. */
+const installs = (profile) => profile === 'installed' || profile === 'previous';
+
+/* 프로필마다 임시 프로젝트를 만들고 그 경로를 돌려줍니다. */
+function prepareProject({ scratch, profile, withHooks, reference, previous, hashes, out }) {
+  const cwd = join(scratch, profile);
+  mkdirSync(cwd);
+  if (profile === 'baseline') return cwd;
+  const source = profile === 'previous' ? resolve(previous) : ROOT;
+  if (withHooks && installs(profile)) {
+    const install = spawnSync('node', [join(source, 'scripts/install.mjs'), '--target', cwd], { encoding: 'utf8' });
+    if (install.status !== 0) throw new Error(`설치에 실패했습니다: ${install.stderr}`);
+  }
+  const stylePath = profile === 'legacy' ? join(resolve(reference), '.claude/output-styles/korean-style.md') : join(source, 'output-styles/korean-style.md');
+  const style = readFileSync(stylePath, 'utf8');
+  hashes[profile] = createHash('sha256').update(style).digest('hex');
+  if (!withHooks || profile === 'legacy') {
+    mkdirSync(join(cwd, '.claude/output-styles'), { recursive: true });
+    writeFileSync(join(cwd, '.claude/output-styles/korean-style.md'), style);
+    writeFileSync(join(cwd, '.claude/settings.json'), JSON.stringify({ outputStyle: 'korean-style' }));
+  }
+  writeFileSync(join(out, `${profile}-style.md`), style);
+  return cwd;
+}
+
+const OUR_NAMES = /(?:^|:)korean-/u;
+
+/* Claude Code가 session을 시작할 때 알려 준 output style과 이 도구의 skill, agent, plugin 이름을 돌려줍니다. */
+export function environmentOf(events) {
+  const init = events.find((e) => e.type === 'system' && e.subtype === 'init') ?? {};
+  const names = (list) => (list ?? []).map((item) => (typeof item === 'string' ? item : item?.name)).filter((name) => typeof name === 'string' && OUR_NAMES.test(name));
+  return { outputStyle: init.output_style ?? null, skills: names(init.skills), agents: names(init.agents), plugins: names(init.plugins) };
+}
+
+/* 이 도구를 설치하지 않은 프로젝트에 이 도구가 적용됐거나 설치한 프로젝트에 적용되지 않았으면 이유를 돌려줍니다. 사용자 설정 directory에 이 도구를 설치한 컴퓨터에서 평가해도 비교 결과가 섞이지 않게 합니다. */
+export function contamination({ outputStyle, skills, agents, plugins }, installed) {
+  if (installed) return skills.includes('korean-rewrite') && outputStyle === 'korean-style' ? null : '이 도구를 설치한 프로젝트에서 skill이나 output style이 적용되지 않았습니다. 결과 directory의 .jsonl 파일에서 session 설정을 확인해야 합니다.';
+  const found = [...skills, ...agents, ...plugins];
+  if (found.length > 0) return `이 도구를 설치하지 않은 프로젝트에 이 도구의 skill, agent, plugin이 적용됐습니다: ${found.join(', ')}. 사용자 설정 directory에 이 도구를 설치했으면 제거한 뒤 다시 평가해야 합니다.`;
+  return null;
+}
+
+/* 평가용 임시 프로젝트에서 실행한 session의 transcript를 삭제합니다. Claude Code는 프로젝트 경로에서 영문자와 숫자가 아닌 문자를 `-`로 대체한 이름의 directory에 transcript를 저장합니다. */
+export function removeSessionLogs(scratch, configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
+  const projects = join(configDir, 'projects');
+  if (!existsSync(projects)) return;
+  const name = basename(scratch).replace(/[^a-zA-Z0-9]/g, '-');
+  for (const dir of readdirSync(projects)) if (dir.includes(`-${name}-`)) rmSync(join(projects, dir), { recursive: true, force: true });
+}
+
+async function main() {
   const args = process.argv.slice(2);
   const value = (key, fallback) => {
     const i = args.indexOf(key);
@@ -156,9 +208,14 @@ function main() {
     if (!args[i + 1] || args[i + 1].startsWith('--')) throw new Error(`${key} 다음에 값이 필요합니다`);
     return args[i + 1];
   };
-  /* `--reviewer`를 주면 답변 대신 검토 model이 번역투를 얼마나 지적하는지 측정합니다. */
+  /* `--reviewer`를 주면 답변 대신 검토 model이 고칠 문장을 얼마나 지적하는지 측정합니다. */
   if (args.includes('--reviewer')) {
     reviewerMain(args.filter((arg) => arg !== '--reviewer'));
+    return;
+  }
+  /* `--judge`를 주면 저장된 답변을 판정 model에게 읽히고 맞힌 질문과 고른 글을 집계합니다. */
+  if (args.includes('--judge')) {
+    await judgeMain(args.filter((arg) => arg !== '--judge'));
     return;
   }
   if (args.includes('--self-check')) {
@@ -178,11 +235,17 @@ function main() {
       if (!Array.isArray(results)) throw new Error(`평가 결과 파일이 아닙니다: ${file}`);
       return results;
     });
-    console.log(formatSummary(summarize(rows, loadRules(join(ROOT, 'docs/rules.md')))));
+    const rules = loadRules(join(ROOT, 'docs/rules.md'));
+    console.log(formatSummary(summarize(rows, rules)));
+    /* `--judge`로 측정한 결과가 같은 directory에 있으면 함께 집계합니다. */
+    const judged = files.map((file) => join(dirname(file), 'judge.json')).filter((file) => existsSync(file)).map((file) => JSON.parse(readFileSync(file, 'utf8')));
+    if (judged.length > 0) {
+      console.log(`\n${formatJudgement(rows, { readings: judged.flatMap((j) => j.readings), pairs: judged.flatMap((j) => j.pairs) }, rules)}`);
+    }
     return;
   }
   if (!args.includes('--run')) {
-    console.log('사용법: npm run eval -- --run [--models claude-sonnet-5-5,claude-opus-5-5] [--profiles baseline,installed] [--reference DIR] [--out DIR] [--repeat 1] [--individual] [--cases FILE] [--effort low] [--with-hooks] | --summary <결과 경로>...');
+    console.log('사용법: npm run eval -- --run [--models claude-sonnet-5-6,claude-opus-5-6] [--profiles baseline,installed] [--reference DIR] [--out DIR] [--previous DIR] [--repeat 1] [--jobs 4] [--individual] [--cases FILE] [--effort low] [--with-hooks] | --judge <결과 directory> | --summary <결과 경로>...');
     return;
   }
   const cases = JSON.parse(readFileSync(resolve(value('--cases', join(ROOT, 'test/fixtures/eval/cases.json'))), 'utf8'));
@@ -197,12 +260,18 @@ function main() {
   const withHooks = args.includes('--with-hooks');
   const effort = value('--effort', 'low');
   if (!['low', 'medium', 'high'].includes(effort)) throw new Error('--effort는 low, medium, high 가운데 하나여야 합니다');
-  const models = value('--models', 'claude-sonnet-5-5,claude-opus-5-5').split(',');
+  const models = value('--models', 'claude-sonnet-5-6,claude-opus-5-6').split(',');
   const profiles = value('--profiles', 'baseline,installed').split(',');
   const reference = value('--reference', null);
   if (reference && !profiles.includes('legacy')) profiles.splice(1, 0, 'legacy');
   if (profiles.includes('legacy') && !reference) throw new Error('legacy 프로필에는 --reference가 필요합니다');
-  if (profiles.some(p => !['baseline', 'installed', 'legacy'].includes(p))) throw new Error('알 수 없는 프로필입니다');
+  /* `--previous`에는 비교할 이전 버전의 repository 경로를 지정합니다. */
+  const previous = value('--previous', null);
+  if (previous && !profiles.includes('previous')) profiles.splice(1, 0, 'previous');
+  if (profiles.includes('previous') && (!previous || !withHooks)) throw new Error('previous 프로필에는 --previous와 --with-hooks가 필요합니다');
+  if (profiles.some(p => !['baseline', 'previous', 'installed', 'legacy'].includes(p))) throw new Error('--profiles에는 baseline, previous, installed, legacy만 쓸 수 있습니다');
+  const jobs = Number(value('--jobs', '4'));
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 16) throw new Error('--jobs는 1부터 16까지의 정수여야 합니다');
   const repeat = Number(value('--repeat', '1'));
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) throw new Error('--repeat는 1부터 10까지의 정수여야 합니다');
   const out = resolve(value('--out', '.eval/latest'));
@@ -210,70 +279,73 @@ function main() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'cases.json'), JSON.stringify(cases, null, 2) + '\n');
   const batchPrompt = '각 요청에 독립적으로 답하세요. 결과만 <answer id="ID">답변</answer> 형식으로 출력하세요. 다른 설명은 붙이지 마세요.\n' + cases.map(c => `${c.id}: ${c.prompt}`).join('\n');
-  const results = [];
-  const hashes = {};
   const cli = spawnSync('claude', ['--version'], { encoding: 'utf8' });
   if (cli.status !== 0) throw new Error('claude CLI를 실행할 수 없습니다');
+  const hashes = {};
+  const rows = [];
   const scratch = mkdtempSync(join(tmpdir(), 'korean-bench-'));
+  const save = () => writeFileSync(join(out, 'results.json'), JSON.stringify({ cli: cli.stdout.trim(), date: new Date().toISOString(),
+    casesHash: createHash('sha256').update(JSON.stringify(cases)).digest('hex'), hashes, effort, jobs, batch: !individual, hooks: withHooks,
+    results: rows.filter(Boolean) }, null, 2) + '\n');
   try {
+    const tasks = [];
     for (const profile of profiles) {
-      const cwd = join(scratch, profile);
-      mkdirSync(cwd);
-      if (withHooks && profile === 'installed') {
-        const install = spawnSync('node', [join(ROOT, 'scripts/install.mjs'), '--target', cwd], { encoding: 'utf8' });
-        if (install.status !== 0) throw new Error(`설치에 실패했습니다: ${install.stderr}`);
-      }
-      if (profile !== 'baseline') {
-        const style = profile === 'legacy'
-          ? readFileSync(join(resolve(reference), '.claude/output-styles/korean-style.md'), 'utf8')
-          : readFileSync(join(ROOT, 'output-styles/korean-style.md'), 'utf8');
-        hashes[profile] = createHash('sha256').update(style).digest('hex');
-        mkdirSync(join(cwd, '.claude/output-styles'), { recursive: true });
-        writeFileSync(join(cwd, '.claude/output-styles/korean-style.md'), style);
-        if (!withHooks || profile !== 'installed') writeFileSync(join(cwd, '.claude/settings.json'), JSON.stringify({ outputStyle: 'korean-style' }));
-        writeFileSync(join(out, `${profile}-style.md`), style);
-      }
+      const cwd = prepareProject({ scratch, profile, withHooks, reference, previous, hashes, out });
       for (const model of models) for (let run = 1; run <= repeat; run++) for (const group of individual ? cases.map(c => [c]) : [cases]) {
-        const prompt = individual ? group[0].prompt : batchPrompt;
-        const started = Date.now();
-        const liveHooks = withHooks && profile === 'installed';
-        /* --with-hooks를 주면 모든 프로필의 프로젝트에서 Skill, Read, Bash 도구를 켜고 검사기 명령을 허용합니다. Skill과 검사기는 이 도구를 설치한 프로젝트에만 있습니다. */
-        const tools = withHooks
-          ? ['--tools', 'Skill,Read,Bash', '--allowedTools', 'Bash(node .korean-style/scripts/check-korean.mjs:*)']
-          : ['--tools', '', '--disable-slash-commands'];
-        const call = spawnSync('claude', ['-p', '--model', model, '--effort', effort, '--output-format', withHooks ? 'stream-json' : 'json',
-          ...(withHooks ? ['--verbose', '--include-hook-events'] : []), ...tools,
-          '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project',
-          '--settings', JSON.stringify({ disableAllHooks: !liveHooks }), '--no-session-persistence'],
-        { cwd, input: prompt, encoding: 'utf8', timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
-        const file = `${profile}-${model}-${run}${individual ? '-' + group[0].id : ''}`.replace(/[^\w.-]/g, '_');
-        writeFileSync(join(out, `${file}.${withHooks ? 'jsonl' : 'json'}`), call.stdout || '{}');
-        if (call.error || call.status !== 0) throw new Error(`${file}: ${call.error?.message || call.stderr || call.stdout}`);
-        const events = withHooks ? call.stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
-        const response = withHooks ? events.findLast(e => e.type === 'result') : JSON.parse(call.stdout);
-        const skills = events.flatMap(e => e.type === 'assistant' ? (e.message?.content ?? []) : [])
-          .filter(part => part.type === 'tool_use' && part.name === 'Skill').map(part => part.input?.skill ?? part.input?.command);
-        if (!response) throw new Error(`${file}: 결과가 없습니다`);
-        if (response.is_error || typeof response.result !== 'string') throw new Error(`${file}: ${JSON.stringify(response)}`);
-        const parsed = individual ? [{ id: group[0].id, text: response.result.trim() }] : answersOf(response.result, cases);
-        const answers = parsed.map((a, i) => assessAnswer(a, group[i]));
-        if (!Object.keys(response.modelUsage ?? {}).includes(model)) throw new Error(`modelUsage에 요청한 model이 없습니다: ${JSON.stringify(response.modelUsage)}`);
-        const usage = response.usage ?? {};
-        const row = { profile, model, run, actualModels: Object.keys(response.modelUsage ?? {}),
-          seconds: (Date.now() - started) / 1000, apiMs: response.duration_api_ms,
-          inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
-          outputTokens: usage.output_tokens, costUsd: response.total_cost_usd, turns: response.num_turns,
-          hooks: liveHooks, skills, hookResponses: events.filter(e => e.subtype === 'hook_response').map(e => ({ event: e.hook_event, output: e.stdout, exitCode: e.exit_code })), answers };
-        results.push(row);
-        writeFileSync(join(out, 'results.json'), JSON.stringify({ cli: cli.stdout.trim(), date: new Date().toISOString(),
-          casesHash: createHash('sha256').update(JSON.stringify(cases)).digest('hex'), hashes, effort, batch: !individual, hooks: withHooks, results }, null, 2) + '\n');
-        console.log(`${file}: ${row.seconds.toFixed(1)}초, 입력 token ${row.inputTokens}, 출력 token ${row.outputTokens}, 제약을 지킨 답변 ${answers.filter(a => !a.missing.length && !a.forbidden.length && !a.overLength && !a.wrongSentenceCount && !a.metaComment).length}/${group.length}`);
+        tasks.push({ profile, cwd, model, run, group });
       }
     }
-  } finally { rmSync(scratch, { recursive: true, force: true }); }
+    await inParallel(tasks, jobs, async ({ profile, cwd, model, run, group }, index) => {
+      const file = `${profile}-${model}-${run}${individual ? '-' + group[0].id : ''}`.replace(/[^\w.-]/g, '_');
+      const liveHooks = withHooks && installs(profile);
+      const plugin = join(cwd, '.claude/skills/korean-answer');
+      const started = Date.now();
+      const gateLog = join(scratch, `${file}.gate.jsonl`);
+      /* --with-hooks를 주면 모든 프로필의 프로젝트에서 Skill, Read, Bash 도구를 켜고 검사기 명령을 허용합니다. Skill과 검사기는 이 도구를 설치한 프로젝트에만 있습니다. */
+      const tools = withHooks
+        ? ['--tools', 'Skill,Read,Bash', '--allowedTools', 'Bash(node .korean-style/scripts/check-korean.mjs:*)']
+        : ['--tools', '', '--disable-slash-commands'];
+      const call = await runClaude(['-p', '--model', model, '--effort', effort, '--output-format', 'stream-json', '--verbose', '--include-hook-events', ...tools,
+        '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', 'project',
+        /* `-p`로 실행한 Claude Code는 프로젝트에 설치한 mod를 load하지 않으므로 경로를 직접 넘깁니다. */
+        ...(liveHooks && existsSync(plugin) ? ['--plugin-dir', plugin] : []),
+        /* Hook은 transcript에서 사용자의 요청을 읽습니다. 따라서 hook을 실행할 때는 transcript를 저장하고 평가를 마치면 삭제합니다. */
+        '--settings', JSON.stringify({ disableAllHooks: !liveHooks }), ...(liveHooks ? [] : ['--no-session-persistence'])],
+      /* `KOREAN_STYLE_REVIEWING`이 1이면 검토 hook이 검토 model을 호출하지 않습니다. 답변에 대한 지적은 다음 요청에 전달되므로 요청 하나만 보내는 평가에는 필요하지 않습니다. */
+      { cwd, input: individual ? group[0].prompt : batchPrompt, env: { ...process.env, KOREAN_STYLE_ANSWER_LOG: gateLog, KOREAN_STYLE_REVIEWING: '1' } });
+      writeFileSync(join(out, `${file}.jsonl`), call.stdout);
+      if (call.status !== 0) throw new Error(`${file}: ${call.stderr || call.stdout}`);
+      const events = call.stdout.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+      const environment = environmentOf(events);
+      const problem = contamination(environment, liveHooks);
+      if (problem !== null) throw new Error(`${file}: ${problem}`);
+      const response = events.findLast(e => e.type === 'result');
+      const skills = events.flatMap(e => e.type === 'assistant' ? (e.message?.content ?? []) : [])
+        .filter(part => part.type === 'tool_use' && part.name === 'Skill').map(part => part.input?.skill ?? part.input?.command);
+      if (!response) throw new Error(`${file}: 결과가 없습니다`);
+      if (response.is_error || typeof response.result !== 'string') throw new Error(`${file}: ${JSON.stringify(response)}`);
+      const parsed = individual ? [{ id: group[0].id, text: response.result.trim() }] : answersOf(response.result, cases);
+      const answers = parsed.map((a, i) => assessAnswer(a, group[i]));
+      if (!Object.keys(response.modelUsage ?? {}).includes(model)) throw new Error(`modelUsage에 요청한 model이 없습니다: ${JSON.stringify(response.modelUsage)}`);
+      const usage = response.usage ?? {};
+      const gate = existsSync(gateLog) ? readFileSync(gateLog, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+      const row = { profile, model, run, actualModels: Object.keys(response.modelUsage ?? {}),
+        seconds: (Date.now() - started) / 1000, apiMs: response.duration_api_ms,
+        inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+        outputTokens: usage.output_tokens, costUsd: response.total_cost_usd, turns: response.num_turns,
+        hooks: liveHooks, environment, skills, gate,
+        hookResponses: events.filter(e => e.subtype === 'hook_response').map(e => ({ event: e.hook_event, output: e.stdout, exitCode: e.exit_code })), answers };
+      rows[index] = row;
+      save();
+      console.log(`${file}: ${row.seconds.toFixed(1)}초, 입력 token ${row.inputTokens}, 출력 token ${row.outputTokens}, 평가 입력의 조건을 모두 지킨 답변 ${answers.filter(a => !a.missing.length && !a.forbidden.length && !a.overLength && !a.wrongSentenceCount && !a.metaComment).length}/${group.length}`);
+    });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+    removeSessionLogs(scratch);
+  }
   console.log(`${out}/results.json에 저장했습니다. 답변마다 요청과 나란히 놓고 검토하십시오.`);
 }
 
 if (isEntryPoint(import.meta.url)) {
-  try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  try { await main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

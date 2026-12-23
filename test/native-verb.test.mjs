@@ -180,8 +180,8 @@ test('같은 글의 서로 다른 자리는 모두 보고하고 찾은 구절을
   assert.equal(found.length, 2);
   assert.match(found[0].detail, /"오류가 났습니다"/);
   assert.match(found[1].detail, /"장애가 생겼습니다"/);
-  assert.match(found[0].detail, /`발생하다`로 고칩니다/);
-  assert.match(caught('두 parser를 견주었습니다.')[0].detail, /"견주었습니다".*`비교하다`로 고칩니다/);
+  assert.match(found[0].detail, /`발생하다`로 수정합니다/);
+  assert.match(caught('두 parser를 견주었습니다.')[0].detail, /"견주었습니다".*`비교하다`로 수정합니다/);
 });
 
 test('기본 규칙에서 `native-verb`는 경고이고 `review-rules`에 들어 있다', () => {
@@ -205,7 +205,7 @@ test('`advisory-rules`에서 `native-verb`만 빼면 이 규칙만 오류가 되
 
 test('`advisory-rules`에서 `native-verb`를 뺀 규칙 문서로 검사기를 실행하면 `native-verb`에 걸리는 답변에서 실패한다', () => {
   const doc = readFileSync(join(ROOT, 'docs', 'rules.md'), 'utf-8');
-  const strictDoc = doc.replace(/^(advisory-rules: .*), native-verb$/m, '$1');
+  const strictDoc = doc.replace(/^(advisory-rules: .*), native-verb(?=,|$)/m, '$1');
   assert.notEqual(strictDoc, doc);
   const path = join(mkdtempSync(join(tmpdir(), 'korean-style-native-')), 'rules.md');
   writeFileSync(path, strictDoc, 'utf-8');

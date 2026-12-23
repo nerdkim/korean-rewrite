@@ -74,30 +74,21 @@ export function currentTurn(transcriptPath) {
   return entriesAfter(transcriptPath, isUserPrompt);
 }
 
-/* 이번 요청을 시작한 사용자 메시지의 글입니다. 찾지 못하면 빈 문자열을 돌려줍니다. */
-export function lastUserPrompt(transcriptPath) {
-  let raw;
-  try {
-    raw = readFileSync(transcriptPath, 'utf-8');
-  } catch {
-    return '';
-  }
-  const lines = raw.split('\n');
-  for (let i = lines.length - 1; i >= 0; i -= 1) {
-    let entry;
-    try {
-      entry = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (!isUserPrompt(entry)) continue;
+/* 최근에 사용자가 보낸 메시지의 글을 오래된 순서로 `count`개까지 돌려줍니다. */
+export function recentUserPrompts(transcriptPath, count) {
+  const prompts = [];
+  entriesAfter(transcriptPath, (entry) => {
+    if (!isUserPrompt(entry)) return false;
     const content = entry.message?.content;
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) return content.filter((part) => part?.type === 'text').map((part) => part.text).join('\n');
-    return '';
-  }
-  return '';
+    const parts = Array.isArray(content) ? content.filter((part) => part?.type === 'text').map((part) => part.text) : [content ?? ''];
+    prompts.unshift(parts.join('\n'));
+    return prompts.length >= count;
+  });
+  return prompts;
 }
+
+/* 이번 요청을 시작한 사용자 메시지의 글입니다. 찾지 못하면 빈 문자열을 돌려줍니다. */
+export const lastUserPrompt = (transcriptPath) => recentUserPrompts(transcriptPath, 1)[0] ?? '';
 
 /* Subagent가 도구를 호출해도 hook은 main session의 transcript 경로를 받습니다. 따라서 이 함수가 subagent의 transcript 경로를 따로 계산합니다. */
 export function agentTranscriptPath(transcriptPath, agentId) {
@@ -248,6 +239,6 @@ export function needsWriter({ text, rules, projectRoot, transcriptPath, agentId,
 export function writerRequest(name, minHangul, retry) {
   return (
     `한글이 ${minHangul}자 이상인 글인데 이번 요청에서 아직 ${name} ${WRITER_MISSING}. ` +
-    `Agent 도구로 ${name}에게 독자, 글 종류, 말투, 담을 사실, 사실 사이의 관계를 적은 메모를 넘기고 돌려받은 글로 ${retry}`
+    `Agent 도구로 ${name}에게 독자, 글 종류와 분야, 말투, 상대가 확인하려는 질문과 답, 꼭 담을 내용, 참고할 사실을 적은 메모를 넘기고 돌려받은 글로 ${retry} 꼭 담을 내용에는 상대가 알아야 할 것만 적으십시오.`
   );
 }

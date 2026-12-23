@@ -48,7 +48,7 @@ export function densityViolations(text, rules) {
         detail: `한국어 문장 하나에 조사나 "~하다", "~되다"가 붙은 서로 다른 영어 낱말이 ${words.length}개로 기준 ${rules.maxBoundEnglishPerSentence}개보다 많습니다: ${words
           .slice(0, 6)
           .map((w) => JSON.stringify(w))
-          .join(', ')}. 문장을 나누십시오. 용어를 한국어로 바꾸지는 마십시오.`,
+          .join(', ')}. 문장을 나누십시오. 용어를 한국어로 변경하지는 마십시오.`,
         line: lineOf(text, sentence.index),
       });
     }

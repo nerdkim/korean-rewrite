@@ -1,0 +1,316 @@
+/* 정해진 낱말을 자동으로 치환하는 동작을 확인합니다. */
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { autoReplace, blockingViolations, checkText } from '../scripts/lib/check.mjs';
+import { verbForms } from '../scripts/lib/conjugate.mjs';
+import { describeChanges, fitParticle, wordsIn } from '../scripts/lib/replace.mjs';
+import { replacedCommand } from '../scripts/hooks/pretooluse.mjs';
+import { loadRules } from '../scripts/lib/rules.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RULES_DOC = join(ROOT, 'docs', 'rules.md');
+const RULES = loadRules(RULES_DOC);
+const replaced = (text, target = 'chat', options = {}) => autoReplace(text, RULES, target, options).text;
+const errors = (text, target = 'chat', options = {}) => blockingViolations(checkText(text, RULES, target, options)).map((v) => v.rule);
+
+const temporary = [];
+after(() => temporary.forEach((path) => rmSync(path, { recursive: true, force: true })));
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), 'korean-style-replace-'));
+  temporary.push(dir);
+  return dir;
+}
+
+/* 임시 프로젝트에서 script를 실행합니다. */
+function run(script, args, { project = scratch(), input = '', rules = RULES_DOC } = {}) {
+  return spawnSync('node', [join(ROOT, 'scripts', script), ...args], {
+    input, encoding: 'utf-8', cwd: project, env: { ...process.env, CLAUDE_PROJECT_DIR: project, KOREAN_STYLE_RULES: rules },
+  });
+}
+
+/* PreToolUse hook을 실행하고 출력을 돌려줍니다. `file_path`에는 임시 프로젝트를 기준으로 한 상대 경로를 적습니다. 이 함수가 그 경로를 절대 경로로 바꿔 hook에 넘깁니다. */
+function preToolUse(toolName, toolInput, { files = {}, prompt = '', mode, ...options } = {}) {
+  const project = scratch();
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(project, name)), { recursive: true });
+    writeFileSync(join(project, name), text, 'utf-8');
+  }
+  const transcript = join(project, 'transcript.jsonl');
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: prompt } })}\n`);
+  const input = toolInput.file_path === undefined ? toolInput : { ...toolInput, file_path: join(project, toolInput.file_path) };
+  const r = run('hooks/pretooluse.mjs', [], { project, input: JSON.stringify({ tool_name: toolName, tool_input: input, transcript_path: transcript, permission_mode: mode }), ...options });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim() === '' ? null : JSON.parse(r.stdout).hookSpecificOutput;
+}
+
+test('지정한 낱말을 치환하면서 바로 뒤의 조사를 새 낱말의 받침에 맞게 수정한다', () => {
+  assert.equal(replaced('첨부한 스크린숏을 확인해 주십시오.'), '첨부한 스크린샷을 확인해 주십시오.');
+  assert.equal(replaced('핵심 콘셉트여서 유지합니다.'), '핵심 컨셉이어서 유지합니다.');
+  assert.equal(replaced('버젼을 확인하고 메세지가 표시되는지 확인합니다.'), '버전을 확인하고 메시지가 표시되는지 확인합니다.');
+  assert.equal(replaced('확인할께요. 완료됬습니다.'), '확인할게요. 완료됐습니다.');
+  for (const [rest, from, to, want] of [
+    ['을', '컨셉', '콘셉트', '를'], ['이', '컨셉', '콘셉트', '가'], ['은', '컨셉', '콘셉트', '는'], ['과', '컨셉', '콘셉트', '와'], ['으로', '컨셉', '콘셉트', '로'],
+    ['이라는', '컨셉', '콘셉트', '라는'], ['이었습니다', '컨셉', '콘셉트', '였습니다'], ['입니다', '컨셉', '콘셉트', '입니다'], ['에서', '컨셉', '콘셉트', '에서'],
+    ['를', '콘셉트', '컨셉', '을'], ['가', '콘셉트', '컨셉', '이'], ['로', '콘셉트', '컨셉', '으로'], ['로', '콘셉트', '파일', '로'], ['으로', '컨셉', '파일', '로'],
+    ['여서', '콘셉트', '컨셉', '이어서'], ['여야', '콘셉트', '컨셉', '이어야'], ['이어서', '컨셉', '콘셉트', '여서'], ['죠', '콘셉트', '컨셉', '이죠'],
+    ['가능', '콘셉트', '컨셉', '가능'], ['이후', '컨셉', '콘셉트', '이후'],
+  ]) assert.equal(fitParticle(rest, from, to), want, `${from} → ${to} 뒤의 ${rest}`);
+});
+
+test('인라인 코드, 코드 블록, 따옴표 안, URL, 경로, 파일 이름, link 주소, 회사 이름에 있는 낱말과 다른 낱말의 일부는 치환하지 않는다', () => {
+  for (const text of [
+    '`스크린숏`은 표기 예입니다.',
+    '```js\nconst name = "스크린숏";\n```',
+    '표기는 "스크린숏"으로 남아 있습니다.',
+    '파일은 images/스크린숏.png에 있습니다.',
+    '스크린숏_1.png 파일을 여십시오.',
+    'https://example.com/스크린숏 주소를 여십시오.',
+    '주식회사 하늘컨텐츠와 계약했습니다.',
+    '하늘컨텐츠(주)에 문의했습니다.',
+    '풀스크린 숏폼 광고입니다.',
+  ]) {
+    assert.equal(replaced(text), text);
+    assert.equal(replaced(text, 'doc'), text);
+  }
+  assert.equal(replaced('[스크린숏](docs/스크린숏.md)을 확인합니다.', 'doc'), '[스크린샷](docs/스크린숏.md)을 확인합니다.');
+});
+
+test('명령 실행 결과를 옮긴 코드 블록 안의 낱말은 치환하지 않고 표기와 말투도 검사하지 않는다', () => {
+  for (const fence of ['```\n오류: 디렉터리를 찾을 수 없습니다. 스크립트를 고치십시오.\n```', '```console\n$ ls docs\n디렉터리가 비어 있어요.\n```']) {
+    const text = `실행 결과는 다음과 같습니다.\n\n${fence}\n`;
+    assert.equal(replaced(text), text);
+    for (const target of ['chat', 'doc']) assert.deepEqual(errors(text, target), [], `${target}: ${fence}`);
+  }
+  const notice = '메신저에 올릴 글입니다.\n\n```\n점검 화면의 스크린숏을 첨부합니다. 확인한 뒤 답장해 주십시오.\n```\n';
+  assert.equal(replaced(notice), notice.replace('스크린숏', '스크린샷'), '사용자가 복사해 쓸 글은 치환합니다');
+});
+
+test('사용자가 요청에 직접 쓴 낱말은 치환하지 않고 오류로도 보고하지 않는다', () => {
+  const keep = wordsIn('스크린숏이 맞는 표기야?', RULES);
+  assert.deepEqual([...keep], ['스크린숏']);
+  const answer = '규범 표기는 스크린숏입니다. 이 프로젝트에서는 다른 표기를 씁니다.';
+  assert.equal(replaced(answer, 'chat', { keep }), answer);
+  assert.deepEqual(errors(answer, 'chat', { keep }), []);
+  assert.deepEqual(errors(answer), ['required-spelling']);
+  assert.equal(preToolUse('AskUserQuestion', { questions: [{ question: '스크린숏을 새로 추가할까요?' }] }, { prompt: '스크린숏을 추가해 줘' }), null);
+});
+
+test('개발 문서에서는 IT 용어 표에 영어 원어로 쓰도록 정한 낱말을 한글 표기로 치환하지 않는다', () => {
+  assert.equal(replaced('워크플로우를 수정했습니다.', 'doc'), '워크플로우를 수정했습니다.');
+  assert.deepEqual(errors('워크플로우를 수정했습니다.', 'doc'), ['transliteration']);
+  const denied = preToolUse('Write', { file_path: 'docs/a.md', content: '워크플로우를 수정했습니다.\n' });
+  assert.equal(denied.permissionDecision, 'deny');
+  assert.match(denied.permissionDecisionReason, /workflow/);
+});
+
+test('일반 독자용 문서에서는 잘못된 외래어 표기를 올바른 한글 표기로 치환한다', () => {
+  const notice = '<!-- korean-style: general-reader -->\n워크플로우 화면을 변경했습니다.\n';
+  assert.equal(replaced(notice, 'doc'), notice.replace('워크플로우', '워크플로'));
+  const out = preToolUse(
+    'Edit',
+    { file_path: 'docs/notice.md', old_string: '첫 줄입니다.', new_string: '워크플로우 화면을 변경했습니다.' },
+    { files: { 'docs/notice.md': '<!-- korean-style: general-reader -->\n첫 줄입니다.\n' } },
+  );
+  assert.equal(out.updatedInput.new_string, '워크플로 화면을 변경했습니다.');
+});
+
+test('소스 파일에서는 주석의 낱말만 치환하고 코드 안의 문자열은 유지한다', () => {
+  const code = "const label = '스크린숏';\n// 스크린숏을 저장합니다.\n";
+  const want = "const label = '스크린숏';\n// 스크린샷을 저장합니다.\n";
+  assert.equal(replaced(code, 'comment', { path: 'src/a.js' }), want);
+  assert.equal(preToolUse('Write', { file_path: 'src/a.js', content: code }).updatedInput.content, want);
+});
+
+test('PreToolUse hook은 파일을 작성하기 직전에 도구 입력의 낱말을 치환하고 그 내역을 Claude에게 전달하며, 승인 여부는 결정하지 않는다', () => {
+  const out = preToolUse('Write', { file_path: 'docs/a.md', content: '# 안내\n\n첨부한 스크린숏을 확인합니다.\n' });
+  assert.equal(out.updatedInput.content, '# 안내\n\n첨부한 스크린샷을 확인합니다.\n');
+  assert.match(out.updatedInput.file_path, /docs\/a\.md$/);
+  assert.match(out.additionalContext, /"스크린숏" → "스크린샷" 1곳/);
+  assert.equal(out.permissionDecision, undefined);
+});
+
+test('Edit, MultiEdit, Write에서는 새로 작성한 줄의 낱말만 치환하고 기존 줄은 유지한다', () => {
+  const file = '# 안내\n\n예전 스크린숏입니다.\n\n둘째 문단입니다.\n';
+  const files = { 'docs/a.md': file };
+  const edit = preToolUse('Edit', { file_path: 'docs/a.md', old_string: '예전 스크린숏입니다.', new_string: '예전 스크린숏입니다.\n새 스크린숏입니다.' }, { files });
+  assert.equal(edit.updatedInput.new_string, '예전 스크린숏입니다.\n새 스크린샷입니다.');
+  assert.equal(edit.updatedInput.old_string, '예전 스크린숏입니다.');
+  const multi = preToolUse('MultiEdit', {
+    file_path: 'docs/a.md',
+    edits: [{ old_string: '둘째 문단입니다.', new_string: '둘째 스크린숏입니다.' }, { old_string: '# 안내', new_string: '# 사용 안내' }],
+  }, { files });
+  assert.deepEqual(multi.updatedInput.edits.map((e) => e.new_string), ['둘째 스크린샷입니다.', '# 사용 안내']);
+  const write = preToolUse('Write', { file_path: 'docs/a.md', content: `${file}\n셋째 스크린숏입니다.\n` }, { files });
+  assert.equal(write.updatedInput.content, `${file}\n셋째 스크린샷입니다.\n`);
+});
+
+test('Edit와 MultiEdit로 코드 블록 안이나 소스 코드의 문자열을 수정하면 그 안의 낱말은 치환하지 않는다', () => {
+  const files = { 'docs/a.md': '# 안내\n\n```yaml\nname: 이전 값\n```\n\n첫 문단입니다.\n', 'src/a.js': "const label = '이전 값';\n// 첫 주석입니다.\n" };
+  const edit = (path, from, to) => preToolUse('Edit', { file_path: path, old_string: from, new_string: to }, { files });
+  assert.equal(edit('docs/a.md', '이전 값', '스크린숏'), null);
+  assert.equal(edit('src/a.js', '이전 값', '스크린숏'), null);
+  assert.equal(edit('docs/a.md', '첫 문단입니다.', '첫 스크린숏입니다.').updatedInput.new_string, '첫 스크린샷입니다.');
+  assert.equal(edit('src/a.js', '첫 주석입니다.', '첫 스크린숏입니다.').updatedInput.new_string, '첫 스크린샷입니다.');
+  const multi = preToolUse('MultiEdit', { file_path: 'docs/a.md', edits: [{ old_string: '이전 값', new_string: '스크린숏' }, { old_string: '첫 문단', new_string: '스크린숏 문단' }] }, { files });
+  assert.deepEqual(multi.updatedInput.edits.map((e) => e.new_string), ['스크린숏', '스크린샷 문단']);
+});
+
+test('Commit 메시지와 PR 설명이 포함된 명령에서도 낱말을 치환한다', () => {
+  const commit = preToolUse('Bash', { command: 'git commit -m "docs: 스크린숏 추가" -m "화면 스크린숏을 추가했습니다."', description: 'Commit' });
+  assert.equal(commit.updatedInput.command, 'git commit -m "docs: 스크린샷 추가" -m "화면 스크린샷을 추가했습니다."');
+  assert.equal(commit.updatedInput.description, 'Commit');
+  assert.match(commit.additionalContext, /commit 메시지/);
+  const pr = preToolUse('Bash', { command: "gh pr create --title '스크린숏 추가' --body '화면 스크린숏을 추가했습니다.'" });
+  assert.equal(pr.updatedInput.command, "gh pr create --title '스크린샷 추가' --body '화면 스크린샷을 추가했습니다.'");
+  assert.equal(preToolUse('Bash', { command: 'ls 스크린숏' }), null);
+});
+
+test('사용자에게 보내는 질문과 선택지에 든 낱말도 치환한다', () => {
+  const out = preToolUse('AskUserQuestion', {
+    questions: [{ question: '스크린숏을 추가할까요?', header: '이미지', options: [{ label: '추가', description: '스크린숏을 README에 추가합니다.' }] }],
+  });
+  assert.equal(out.updatedInput.questions[0].question, '스크린샷을 추가할까요?');
+  assert.equal(out.updatedInput.questions[0].options[0].description, '스크린샷을 README에 추가합니다.');
+  assert.equal(out.updatedInput.questions[0].header, '이미지');
+});
+
+test('Git의 commit-msg hook은 `#`으로 시작하는 안내 줄을 유지한 채 메시지 파일의 낱말을 치환하고 commit을 통과시킨다', () => {
+  const project = scratch();
+  const file = join(project, 'message.txt');
+  writeFileSync(file, 'docs: 스크린숏 추가\n\n화면 스크린숏을 추가했습니다.\n# 스크린숏 안내 줄입니다.\n');
+  const r = run('hooks/commit-msg.mjs', [file], { project });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(file, 'utf-8'), 'docs: 스크린샷 추가\n\n화면 스크린샷을 추가했습니다.\n# 스크린숏 안내 줄입니다.\n');
+  assert.match(r.stderr, /스크린숏 → 스크린샷/);
+});
+
+test('검사기에 `--fix`를 전달하면 파일에서는 낱말을 치환하여 저장하고 표준 입력으로 받은 글은 치환한 결과만 표준 출력으로 내보낸다', () => {
+  const project = scratch();
+  const file = join(project, 'a.md');
+  writeFileSync(file, '화면 스크린숏을 추가했습니다. `스크린숏`은 표기 예입니다.\n');
+  const saved = run('check-korean.mjs', ['--file', file, '--fix'], { project });
+  assert.equal(saved.status, 0, saved.stdout + saved.stderr);
+  assert.equal(readFileSync(file, 'utf-8'), '화면 스크린샷을 추가했습니다. `스크린숏`은 표기 예입니다.\n');
+  const piped = run('check-korean.mjs', ['--stdin', '--target', 'doc', '--fix'], { project, input: '화면 스크린숏을 추가했습니다.\n' });
+  assert.equal(piped.status, 0, piped.stderr);
+  assert.equal(piped.stdout, '화면 스크린샷을 추가했습니다.\n');
+});
+
+test('회귀: 검사기와 hook은 64KB가 넘는 결과도 pipe로 끝까지 출력한다', () => {
+  /* 읽는 쪽이 0.5초 뒤에 읽기 시작하게 하여 pipe가 가득 찬 상황을 만듭니다. */
+  const project = scratch();
+  const text = '화면 스크린숏을 추가했습니다.\n'.repeat(5000);
+  const want = text.replaceAll('스크린숏', '스크린샷');
+  const pipedTo = (reader, script, args, input) => {
+    writeFileSync(join(project, 'input.txt'), input);
+    const r = spawnSync('sh', ['-c', `node "$0" "$@" < input.txt 2> error.txt | (${reader})`, join(ROOT, 'scripts', script), ...args], {
+      encoding: 'utf-8', cwd: project, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, CLAUDE_PROJECT_DIR: project, KOREAN_STYLE_RULES: RULES_DOC },
+    });
+    return { stdout: r.stdout, stderr: readFileSync(join(project, 'error.txt'), 'utf-8') };
+  };
+  const fix = ['--stdin', '--target', 'doc', '--fix'];
+  assert.equal(pipedTo('sleep 0.5; cat', 'check-korean.mjs', fix, text).stdout, want);
+  const write = JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(project, 'docs/a.md'), content: text } });
+  assert.equal(JSON.parse(pipedTo('sleep 0.5; cat', 'hooks/pretooluse.mjs', [], write).stdout).hookSpecificOutput.updatedInput.content, want);
+  /* 읽는 쪽이 먼저 종료해도 검사기는 예외를 출력하지 않습니다. */
+  assert.doesNotMatch(pipedTo('head -n 1', 'check-korean.mjs', fix, text).stderr, /EPIPE|node:/);
+});
+
+test('`auto-replace-rules`를 비우면 치환하지 않고 오류로 보고한다', () => {
+  const rules = join(scratch(), 'rules.md');
+  writeFileSync(rules, readFileSync(RULES_DOC, 'utf-8').replace(/^auto-replace-rules:.*$/mu, 'auto-replace-rules:'));
+  const own = loadRules(rules);
+  assert.equal(autoReplace('메세지를 확인합니다.', own, 'doc').text, '메세지를 확인합니다.');
+  assert.deepEqual(blockingViolations(checkText('메세지를 확인합니다.', own, 'doc')).map((v) => v.rule), ['loanword-spelling']);
+  assert.equal(preToolUse('Write', { file_path: 'docs/a.md', content: '메세지를 확인합니다.\n' }, { rules }).permissionDecision, 'deny');
+});
+
+test('치환할 낱말이 없으면 도구 입력을 변경하지 않는다', () => {
+  assert.equal(preToolUse('Write', { file_path: 'docs/a.md', content: '첨부한 스크린샷을 확인합니다.\n' }), null);
+  assert.equal(preToolUse('Bash', { command: 'git commit -m "docs: 설명 추가"' }), null);
+});
+
+test('답변과 commit 메시지에서는 `고치다`, `바꾸다` 같은 동사를 활용형까지 찾아 실무에서 쓰는 동사로 치환한다', () => {
+  for (const [from, want] of [
+    ['설정을 고쳤습니다.', '설정을 수정했습니다.'], ['설정을 고친 뒤 확인합니다.', '설정을 수정한 뒤 확인합니다.'], ['설정을 고쳐야 합니다.', '설정을 수정해야 합니다.'],
+    ['오류가 고쳐졌습니다.', '오류가 수정됐습니다.'], ['설정을 바꾸지 않았습니다.', '설정을 변경하지 않았습니다.'], ['설정을 바꿔 주십시오.', '설정을 변경해 주십시오.'],
+    ['설정이 바뀌면 알립니다.', '설정이 변경되면 알립니다.'], ['설정이 바뀌었습니다.', '설정이 변경됐습니다.'], ['파일을 지울 수 있습니다.', '파일을 삭제할 수 있습니다.'],
+    ['파일을 지웁니다.', '파일을 삭제합니다.'], ['책임자를 바꿨습니다.', '책임자를 변경했습니다.'], ['그 밖에 남은 일은 없습니다.', '그 외에 남은 일은 없습니다.'],
+  ]) {
+    assert.equal(replaced(from), want);
+    assert.equal(replaced(from, 'commit'), want);
+  }
+  assert.equal(replaced('설정을 고쳤습니다.', 'doc'), '설정을 고쳤습니다.');
+  assert.deepEqual(verbForms('고르다', '선택하다').map(([form]) => form).filter((form) => form.startsWith('골')), ['골라', '골랐']);
+});
+
+test('규칙 문서에 추가한 동사도 활용형까지 찾아 치환한다', () => {
+  const own = { ...RULES, workExpressions: new Map([['만들다', '작성하다'], ['알아보다', '확인하다'], ['떠나다', '출발하다'], ['요구하다', '요청하다'], ['고르다', '선택하다']]) };
+  for (const [from, want] of [
+    ['문서를 만듭니다.', '문서를 작성합니다.'], ['문서를 만드는 중입니다.', '문서를 작성하는 중입니다.'], ['문서를 만든 뒤 알립니다.', '문서를 작성한 뒤 알립니다.'], ['문서를 만들면 알립니다.', '문서를 작성하면 알립니다.'],
+    ['원인을 알아봤습니다.', '원인을 확인했습니다.'], ['원인을 알아봐야 합니다.', '원인을 확인해야 합니다.'], ['버스가 떠났습니다.', '버스가 출발했습니다.'],
+    ['자료를 요구했습니다.', '자료를 요청했습니다.'], ['방안을 골라 주십시오.', '방안을 선택해 주십시오.'],
+  ]) assert.equal(autoReplace(from, own, 'chat').text, want);
+});
+
+test('치환하면 뜻이 달라지는 동사와 다른 낱말의 일부인 동사는 치환하지 않는다', () => {
+  for (const text of [
+    '책임을 수탁사에게 지우는 조항입니다.', '손해배상책임을 지우는 조항입니다.', '수탁사에 지운 책임이 과중합니다.', '새로 고침 후 다시 확인합니다.', '줄 바꿈 문자를 확인합니다.', '두 변수의 값을 서로 바꿉니다.',
+    '달이 바뀌면 사용량이 초기화됩니다.', '고장 난 프린터를 고쳤습니다.', '화면을 지우고 다시 그립니다.', '바꿔서 말하면 비용이 감소합니다.', '지우는 이번 주에 휴가입니다.', '위험을 없앴습니다.', '두 값을 견주었습니다.',
+    '문장을 고쳐 쓰십시오.', '이 문장은 다음과 같이 고쳐 읽습니다.', '부품을 바꿔 넣었습니다.', '주소를 바꿔 적었습니다.', '틀린 날짜를 고쳐 적었습니다.', '바꿔 말하면 두 값은 같습니다.', '생각을 바꿨습니다.', '마음이 바뀌면 말씀해 주십시오.', '날짜가 바뀌면 다시 집계합니다.',
+    '수정해도 뜻이 바뀌지 않습니다.', '시제가 바뀌었습니다.', '낱말마다 어감이 바뀝니다.',
+    '책임을 지우지 않습니다.', '지우개로 표시를 확인합니다.', '바꾸미 상점을 확인합니다.', '구조를 뜯어고쳤습니다.', '`고쳤습니다`는 표기 예입니다.', '사용자가 "고쳐 줘"라고 요청했습니다.',
+  ]) assert.equal(replaced(text), text);
+});
+
+test('치환한 낱말을 알릴 때는 실제로 치환한 횟수를 낱말마다 합쳐 한 번만 적는다', () => {
+  const messages = ['fix: 설정을 고침', '설정을 고쳤습니다.\n명령에 없는 줄에서도 고쳤습니다.'];
+  const { command, changes } = replacedCommand('git commit -m "fix: 설정을 고침" -m "설정을 고쳤습니다."', messages, RULES);
+  assert.equal(command, 'git commit -m "fix: 설정을 수정" -m "설정을 수정했습니다."');
+  assert.equal(describeChanges(changes, 'commit 메시지').match(/"고치다" → "수정하다" 2곳/g)?.length, 1);
+});
+
+test('답변에 쓴 IT 용어의 한글 음차는 영어 원어로 치환하고 문장 첫머리에서는 첫 글자를 대문자로 쓴다', () => {
+  assert.equal(replaced('서버를 재시작하고 커밋했습니다.'), 'Server를 재시작하고 commit했습니다.');
+  assert.equal(replaced('요금은 서버리스가 더 높습니다. 캐시는 그대로입니다.'), '요금은 serverless가 더 높습니다. Cache는 그대로입니다.');
+  assert.equal(replaced('API서버와 워크플로우를 확인했습니다.'), 'API server와 workflow를 확인했습니다.');
+  assert.equal(replaced('설정은 `서버.conf`에 있습니다.'), '설정은 `서버.conf`에 있습니다.');
+  assert.equal(replaced('나머지 파일은 블로그에 있습니다.'), '나머지 파일은 블로그에 있습니다.');
+});
+
+test('개발을 다루지 않는 답변에서는 일상에서도 쓰는 외래어를 치환하지 않는다', () => {
+  for (const text of ['전기차 모델 3종을 비교했습니다.', '여행 상품의 옵션을 정리했습니다.', '행사 세션은 네 개입니다.']) assert.equal(replaced(text), text);
+  assert.equal(replaced('모델 이름은 `config.json`에 있습니다.'), 'Model 이름은 `config.json`에 있습니다.');
+  assert.equal(replaced('Commit한 뒤 테스트를 실행했습니다.'), 'Commit한 뒤 test를 실행했습니다.');
+});
+
+test('사용자가 복사해 쓸 글을 담은 코드 블록이나 업무 문서 파일 이름만 있는 답변은 개발 글로 보지 않는다', () => {
+  /* 전 직원에게 보낼 글을 `text` 코드 블록에 담은 답변에서 `테스트`를 `test`로 잘못 치환한 적이 있습니다. */
+  const notice = '메신저에 올릴 글입니다.\n\n```text\n결제 오류를 해결했습니다. 앞으로 업데이트 전에 결제 테스트를 진행합니다.\n```\n\n테스트 일정은 확인 중입니다.';
+  assert.ok(replaced(notice).includes('테스트 일정은'), '사용자가 복사해 쓸 글을 담은 답변입니다');
+  const office = '`견적서_v2.xlsx`에서 문구를 수정했습니다. 다음 주에 테스트 구매를 진행합니다.';
+  assert.ok(replaced(office).includes('테스트 구매'), '업무 문서 파일 이름이 있는 답변입니다');
+  assert.ok(replaced('`src/pay.js`를 수정했습니다. 테스트를 실행합니다.').includes('Test를 실행합니다'), '소스 파일 이름이 있는 답변입니다');
+});
+
+test('글을 다듬거나 번역해 달라는 요청과 일반 독자용 글을 써 달라는 요청에서는 용어와 동사를 치환하지 않고 정해진 표기만 치환한다', () => {
+  const text = '서버 점검 동안 비밀번호를 바꿀 수 없습니다. 스크린숏을 확인해 주십시오.';
+  for (const request of ['이 문장을 다듬어 줘', '이 메일을 자연스럽게 고쳐 줘', '점검 공지를 써 줘', '아래 글을 번역해 줘']) {
+    assert.equal(replaced(text, 'chat', { request }), text.replace('스크린숏', '스크린샷'), request);
+  }
+  assert.equal(replaced(text, 'chat', { request: '서버 상태를 알려 줘' }), 'Server 점검 동안 비밀번호를 변경할 수 없습니다. 스크린샷을 확인해 주십시오.');
+});
+
+test('계획과 auto mode의 질문에서는 hook이 도구 입력을 변경하지 않는다', () => {
+  assert.equal(preToolUse('ExitPlanMode', { plan: '설정을 고친 뒤 서버를 재시작합니다.' }), null);
+  assert.equal(preToolUse('ExitPlanMode', { plan: '스크린숏을 추가합니다.' }).permissionDecision, 'deny');
+  const question = { questions: [{ question: '서버를 재시작할까요?' }] };
+  assert.equal(preToolUse('AskUserQuestion', question, { mode: 'auto' }), null);
+  assert.equal(preToolUse('AskUserQuestion', question).updatedInput.questions[0].question, 'Server를 재시작할까요?');
+});

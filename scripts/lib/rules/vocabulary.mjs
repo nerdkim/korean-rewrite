@@ -1,5 +1,6 @@
 /* 낱말 선택을 봅니다. */
 import { escapeRe, lineOf, stripQuoted } from '../text.mjs';
+import { findReplacements } from '../replace.mjs';
 import { findTableWords, quoteChoices, reportFirstPerEntry, tableCatchesWord } from './terms.mjs';
 
 /* 한국어로 용어를 정의하거나 풀이하는 표현입니다. */
@@ -25,6 +26,14 @@ function substitutionViolations(text, map, rule, describe, skip = () => false) {
   return out;
 }
 
+/* 자동으로 바꾸기로 정한 규칙은 실제로 바꿀 자리만 알립니다. 낱말마다 처음 나온 자리 하나만 알립니다. */
+function replaceableViolations(text, rules, rule, target, describe, options) {
+  const seen = new Set();
+  return findReplacements(text, rules, target, { ...options, tables: [rule] })
+    .filter(({ from }) => !seen.has(from) && seen.add(from))
+    .map(({ from, to, index }) => ({ rule, detail: describe(from, to), line: lineOf(text, index) }));
+}
+
 /* 이용자 공지처럼 일반 독자가 읽는 파일에서 IT 용어 표 규칙을 끄는 방법입니다. 문서와 주석에서 처음 찾은 `transliteration` 위반의 설명 하나에만 덧붙입니다. */
 const GENERAL_READER_HINT =
   ' 이용자 공지처럼 일반 독자가 읽는 파일이면 규칙 문서의 `general-reader-globs`에 경로를 적습니다. 문서 파일은 첫머리에 `<!-- korean-style: general-reader -->` 줄을 넣어도 됩니다. 경로를 적거나 이 줄을 넣은 파일에는 이 규칙을 적용하지 않습니다.';
@@ -45,27 +54,33 @@ const TABLE_DETAIL = {
     `IT 용어를 번역어로 썼을 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 그대로 둡니다.`,
   'hanja-word': (shown, right) => `한자 관형사나 어려운 한자어를 썼습니다: ${replacement(shown, right)}`,
   colloquial: (shown, right) => `구어 표현을 썼습니다: ${replacement(shown, right)} 격식 있는 문어체로 씁니다.`,
-  'formal-word': (shown, right) => `격식 있는 문어체에서 다른 말로 고칠 낱말을 썼습니다: ${replacement(shown, right)}`,
+  'formal-word': (shown, right) => `격식 있는 문어체에서 다른 말로 수정할 낱말을 썼습니다: ${replacement(shown, right)}`,
+  'business-term': (shown, right) =>
+    `보고서와 검토 의견에 맞지 않는 일상어를 썼습니다: ${replacement(shown, right)} 그 분야의 계약서와 법령에 나오는 용어로 씁니다.`,
 };
 
 /*
  * `options.terms`가 false이면 IT 용어 표 규칙(`transliteration`, `ambiguous-transliteration`, `loose-translation`)을 건너뜁니다. 일반 독자가 읽는 글을 검사할 때는 이 값이 false입니다.
  * `options.termsBlocking`은 호출하는 함수가 `transliteration` 위반을 오류로 보고할 때 true입니다. 이때는 같은 낱말을 고치라는 `loanword-spelling` 항목을 건너뛰어 대신 쓸 말을 하나만 알립니다.
+ * `options.keep`에는 사용자가 요청에 직접 쓴 낱말을 넘깁니다. `loanword-spelling`, `required-spelling`, `known-typo` 규칙은 이 낱말을 위반으로 보고하지 않습니다.
  * `options.hint`가 true이면 처음 찾은 `transliteration` 위반의 설명에 일반 독자용 파일에서 이 규칙을 끄는 방법을 덧붙입니다.
  */
 export function vocabularyViolations(text, rules, target, options = {}) {
-  const { terms = true, termsBlocking = true, hint = false } = options;
+  const { terms = true, termsBlocking = true, hint = false, keep } = options;
   const out = [];
   const human = target === 'chat';
   const blockingTable = [{ map: rules.bannedTransliteration, rule: 'transliteration' }];
   const dedupe = terms && termsBlocking && rules.bannedTransliteration.size > 0;
+  const automatic = new Set(rules.autoReplaceRules ?? []);
+  const spelling = (rule, body, map, describe, skip) =>
+    automatic.has(rule) ? replaceableViolations(text, rules, rule, target, describe, { keep, skip }) : substitutionViolations(body, map, rule, describe, (wrong) => keep?.has(wrong) || skip?.(wrong) === true);
 
   /* 1) 외래어 표기입니다. */
   out.push(
-    ...substitutionViolations(
+    ...spelling(
+      'loanword-spelling',
       text,
       rules.loanwordSpelling,
-      'loanword-spelling',
       (wrong, right) =>
         `이 프로젝트에서 정한 외래어 표기와 다릅니다: ${JSON.stringify(wrong)} → ${JSON.stringify(right)}.`,
       (wrong) => dedupe && tableCatchesWord(wrong, blockingTable),
@@ -92,13 +107,13 @@ export function vocabularyViolations(text, rules, target, options = {}) {
     );
   }
 
-  /* 3) 틀리지는 않았지만 이 프로젝트에서 쓰는 표기가 아닌 것입니다. */
-  if (human) {
+  /* 3) 틀리지는 않았지만 이 프로젝트에서 쓰는 표기가 아닌 것입니다. 자동으로 바꾸기로 정했으면 답변이 아닌 글에서도 봅니다. */
+  if (human || automatic.has('required-spelling')) {
     out.push(
-      ...substitutionViolations(
+      ...spelling(
+        'required-spelling',
         text,
         rules.requiredSpelling,
-        'required-spelling',
         (wrong, right) => `이 프로젝트에서 쓰는 표기가 아닙니다: ${JSON.stringify(wrong)} → ${JSON.stringify(right)}.`,
       ),
     );
@@ -109,6 +124,8 @@ export function vocabularyViolations(text, rules, target, options = {}) {
     { map: rules.hanjaWords ?? new Map(), rule: 'hanja-word' },
     { map: rules.colloquialWords ?? new Map(), rule: 'colloquial' },
     { map: rules.formalWords ?? new Map(), rule: 'formal-word' },
+    /* 일반 독자가 읽는 글에는 정식 용어를 요구하지 않습니다. */
+    { map: terms ? rules.businessTerms ?? new Map() : new Map(), rule: 'business-term' },
   ];
   out.push(
     ...reportFirstPerEntry(text, findTableWords(text, styleTables, rules.termExempt ?? []), (hit) =>
@@ -118,10 +135,10 @@ export function vocabularyViolations(text, rules, target, options = {}) {
 
   /* 5) 낱말이 아닌 철자입니다. */
   out.push(
-    ...substitutionViolations(
+    ...spelling(
+      'known-typo',
       stripQuoted(text),
       rules.knownTypos,
-      'known-typo',
       (wrong, right) =>
         `오타입니다: ${JSON.stringify(wrong)} → ${JSON.stringify(right)}.`,
     ),

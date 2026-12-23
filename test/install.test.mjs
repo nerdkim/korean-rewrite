@@ -249,12 +249,12 @@ test('규칙 문서는 docs 아래가 아니라 설치 directory 바로 아래�
   assert.ok(!existsSync(join(target, INSTALLED_DIR, 'docs', 'rules.md')));
 });
 
-test('`install.mjs`, `eval-korean.mjs`, `eval-reviewer.mjs`, `render-compare.mjs`는 설치한 프로젝트에 남기지 않고 검사기는 남긴다', () => {
-  /* 설치한 프로젝트에서 이 네 script를 실행해 다시 설치하거나 실제 model로 평가하거나 README의 비교 이미지를 만드는 일은 없습니다. */
+test('이 도구의 repository에서만 쓰는 script는 설치한 프로젝트에 남기지 않고 검사기는 남긴다', () => {
+  /* 재설치, 평가, 비교 이미지 생성에는 설치한 프로젝트에 복사된 script가 아니라 이 도구의 repository에 있는 script를 사용합니다. */
   const target = scratch();
   install(target);
 
-  for (const name of ['install.mjs', 'eval-korean.mjs', 'eval-reviewer.mjs', 'render-compare.mjs']) {
+  for (const name of ['install.mjs', 'eval-korean.mjs', 'eval-judge.mjs', 'eval-reviewer.mjs', 'render-compare.mjs', 'lib/eval.mjs']) {
     assert.ok(!existsSync(join(target, INSTALLED_DIR, 'scripts', name)), `설치한 프로젝트에 남아 있습니다(${name})`);
   }
   assert.ok(existsSync(join(target, INSTALLED_DIR, 'scripts', 'check-korean.mjs')), '검사기까지 지웠습니다');
@@ -460,7 +460,7 @@ test('설치할 때 고른 말투의 문구를 output style에도 넣는다', ()
   assert.ok(body.includes(fragment), '고른 말투의 문구가 들어가지 않았습니다');
   const formal = readFileSync(join(ROOT, 'skill/korean-style/register/hapnida.md'), 'utf8').trim();
   assert.ok(!body.includes(formal), '기본 말투의 문구가 남아 있습니다');
-  assert.ok(body.includes('문장을 다듬더라도 뜻은 그대로 지킵니다'), '공통 지침이 사라졌습니다');
+  assert.ok(body.includes('없는 사실을 지어내지 않습니다'), '공통 지침이 사라졌습니다');
 });
 
 test('골라 둔 output style이 없으면 이 도구의 output style을 켠다', () => {
@@ -1159,7 +1159,7 @@ test('git repository에 설치하면 worktree에 복사할 설치 파일을 .wor
 
 test('README의 shell 설치 명령을 새 프로젝트와 기존 프로젝트에서 그대로 실행한다', () => {
   const source = gitScratch();
-  for (const path of ['scripts', 'docs', 'skill', 'output-styles', 'agents', 'LICENSE', 'package.json']) {
+  for (const path of ['scripts', 'docs', 'skill', 'output-styles', 'agents', 'plugin', 'LICENSE', 'package.json']) {
     cpSync(join(ROOT, path), join(source, path), { recursive: true });
   }
   assert.equal(git(source, ['add', '.']).status, 0);
@@ -1215,6 +1215,45 @@ test('doctor는 규칙에 review-rules가 빠져 있으면 주의를 출력하�
   assert.match(r.stdout, /주의 {2}review-rules가 없거나 비어 있어/);
   writeFileSync(path, `${readFileSync(path, 'utf8').replace('```korean-style-rules\n', '```korean-style-rules\nreview-rules: translationese, translationeze\n')}`);
   assert.match(doctor(target).stdout, /review-rules의 다음 이름은 advisory-rules에 없어서 hook이 알리지 않습니다: translationeze$/m);
+});
+
+test('답변을 확인하는 mod를 버전을 적은 manifest와 함께 설치하고, 재설치하면 이전 파일을 삭제하며, 이름이 같은 다른 plugin은 덮어쓰지 않는다', () => {
+  const target = scratch();
+  const plugin = join(target, '.claude', 'skills', 'korean-answer');
+  const first = install(target);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /답변을 문단마다 확인한 뒤 표시합니다/);
+  const manifest = JSON.parse(readFileSync(join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
+  assert.equal(manifest.version, JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version);
+  assert.ok(existsSync(join(plugin, 'hooks', 'register.mjs')));
+  assert.ok(existsSync(join(target, INSTALLED_DIR, 'scripts', 'answer.mjs')));
+  writeFileSync(join(plugin, 'old.txt'), '');
+  const path = join(target, INSTALLED_DIR, 'rules.md');
+  writeFileSync(path, readFileSync(path, 'utf8').replace(/^answer-gate: rewrite$/m, 'answer-gate: off'));
+  const again = install(target);
+  assert.equal(again.status, 0);
+  assert.doesNotMatch(again.stdout, /답변을 문단마다 확인한 뒤 표시합니다/, '규칙 문서에서 확인을 끈 프로젝트입니다');
+  assert.ok(!existsSync(join(plugin, 'old.txt')), '다시 설치하면 이전 버전의 파일이 남지 않습니다');
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'korean-answer', homepage: 'https://example.com' }));
+  const other = install(target);
+  assert.notEqual(other.status, 0);
+  assert.match(`${other.stdout}${other.stderr}`, /같은 이름의 기존 plugin은 덮어쓰지 않습니다/);
+});
+
+test('doctor는 답변을 확인하는 mod가 없거나 `answer-gate` 값이 잘못되면 실패를 알리고 값이 `off`이면 mod를 요구하지 않는다', () => {
+  const target = scratch();
+  install(target, ['--activate']);
+  assert.match(doctor(target).stdout, /mod가 있습니다\(answer-gate: rewrite\)|업데이트해야 합니다/);
+  rmSync(join(target, '.claude', 'skills', 'korean-answer'), { recursive: true });
+  const missing = doctor(target);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /실패 {2}답변을 표시하기 전에 확인하는 mod가 없습니다/);
+  const path = join(target, INSTALLED_DIR, 'rules.md');
+  const body = readFileSync(path, 'utf8');
+  writeFileSync(path, body.replace(/^answer-gate: rewrite$/m, 'answer-gate: off'));
+  assert.equal(doctor(target).status, 0);
+  writeFileSync(path, body.replace(/^answer-gate: rewrite$/m, 'answer-gate: always'));
+  assert.match(doctor(target).stdout, /실패 {2}answer-gate에는 rewrite, replace, off 가운데 하나를 써야 합니다\. 규칙 문서에 적힌 값은 "always"입니다/);
 });
 
 test('doctor는 말투나 금지 문자 종류를 해석하지 못하면 성공했다고 보고하지 않는다', () => {

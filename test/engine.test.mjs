@@ -344,7 +344,7 @@ test('`quote-marker`가 비어 있으면 인용 표시가 있어도 검사한다
 
 test('onlyFenced는 코드 블록 안쪽만 남기고 여닫는 줄과 바깥은 공백으로 바꾼다', () => {
   const doc = '밖입니다.\n```\n안입니다.\n```\n';
-  const inner = onlyFenced(doc, []);
+  const inner = onlyFenced(doc);
   assert.ok(inner.includes('안입니다'));
   assert.ok(!inner.includes('밖입니다'));
   assert.ok(!inner.includes('```'));
@@ -363,7 +363,7 @@ test('백틱 네 개로 연 코드 블록은 그 안의 백틱 세 개 줄에서
   const stripped = stripCode(NESTED_FENCE);
   assert.ok(stripped.includes('밖입니다') && stripped.includes('다시 밖입니다'));
   for (const inside of ['주석을 달았어요', 'const a', '안쪽 끝입니다']) assert.ok(!stripped.includes(inside), `${inside} 줄은 코드 블록 안입니다`);
-  const inner = onlyFenced(NESTED_FENCE, []);
+  const inner = onlyFenced(NESTED_FENCE);
   assert.ok(inner.includes('주석을 달았어요') && inner.includes('안쪽 끝입니다'));
   assert.ok(!inner.includes('다시 밖입니다'));
   /* 바깥 블록 전체를 코드 블록 하나로 보므로 그 안의 해요체 문장은 코드 블록 검사에서 잡습니다. */
@@ -373,7 +373,7 @@ test('백틱 네 개로 연 코드 블록은 그 안의 백틱 세 개 줄에서
 test('물결표로 연 부분도 코드 블록으로 본다', () => {
   const doc = ['밖입니다.', '~~~', '안입니다.', '~~~', '다시 밖입니다.'].join('\n');
   assert.ok(!stripCode(doc).includes('안입니다'));
-  assert.ok(onlyFenced(doc, []).includes('안입니다'));
+  assert.ok(onlyFenced(doc).includes('안입니다'));
 });
 
 test('한 줄 안에서 백틱 세 개로 감싼 코드 뒤의 줄은 코드 블록으로 보지 않는다', () => {
@@ -530,7 +530,7 @@ test('대신 쓸 표현을 적지 않은 항목에는 고칠 안을 지어내지
   assert.equal(r.translationesePatterns.get('를 통해'), '');
   const v = checkText('로그를 통해 확인했습니다.', r, 'doc');
   assert.equal(v.length, 1);
-  assert.ok(!v[0].detail.includes('고칠 수도 있습니다'), '고칠 안을 지어내지 않아야 합니다');
+  assert.ok(!v[0].detail.includes('수정할 수도 있습니다'), '수정안을 지어내지 않아야 합니다');
 });
 
 test('값을 0으로 두면 그 규칙이 꺼진다', () => {

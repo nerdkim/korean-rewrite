@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /* 명령줄에서 한국어 문체 검사기를 실행하는 script입니다. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { isEntryPoint, nestedProject, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
 import { loadRules, projectRulesResolver, withRegister } from './lib/rules.mjs';
-import { checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
+import { autoReplace, checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
 import { targetForPath, TARGETS, toProjectRelative } from './lib/targets.mjs';
+import { writeOut } from './lib/output.mjs';
 
 /* 프로젝트 root directory입니다. */
 export const PROJECT_ROOT = projectRoot();
@@ -138,7 +139,7 @@ export const SELF_CHECK_CASES = [
   ['숫자의 천 단위 쉼표는 계산에 넣지 않는다', '어제 deploy한 worker image 아홉 개가 쓴 token이 모두 1,624개였습니다.', false, 'doc'],
   [
     '괄호 안의 쉼표는 계산에 넣지 않는다',
-    '그 결정을 문서에 적어 두었습니다(삭제를 먼저 차단한 이유, 승인을 두 번 받는 이유, 예약을 다시 세는 이유, 보고를 나중에 내는 이유).',
+    '그 결정을 문서에 적어 두었습니다(삭제를 먼저 차단한 이유, 승인을 두 번 받는 이유, 예약을 다시 세는 이유).',
     false,
     'doc',
   ],
@@ -295,7 +296,8 @@ export const SELF_CHECK_CASES = [
   ['`불러오다`는 통과', '설정에서 plugin을 불러옵니다.', false, 'doc'],
 
   /* --- 격식 있는 문어체 --- */
-  ['어려운 한자어', '향후 일정을 정리했습니다.', true, 'doc'],
+  ['어려운 한자어', '금번 일정을 정리했습니다.', true, 'doc'],
+  ['업무 문서에서 흔히 쓰는 `향후`는 통과', '향후 일정을 정리했습니다.', false, 'doc'],
   ['문장 첫머리의 한자 관형사', '본 PR은 오류를 고칩니다.', true, 'doc'],
   ['관형사가 아닌 `본`은 통과', '앞에서 본 문서입니다. 본인 확인을 마쳤습니다.', false, 'doc'],
   ['구어 표현', '응답이 되게 빠릅니다.', true, 'doc'],
@@ -312,7 +314,7 @@ export const SELF_CHECK_CASES = [
   /* --- 접속 부사 --- */
   ['이유 문장 바로 뒤의 그래서', 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.', true, 'doc'],
   ['이유를 앞 문장 안으로 옮기고 따라서로 이으면 통과', '서울에는 Haiku model이 없으므로 Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 따라서 서비스는 model ID를 변경하지 않아도 됩니다.', false, 'doc'],
-  ['원인 문장 뒤의 그래서는 통과', 'Test server가 멈췄습니다. 그래서 deploy가 하루 늦어졌습니다.', false, 'doc'],
+  ['원인 문장 뒤의 그래서는 통과', 'Test server가 중단됐습니다. 그래서 deploy가 하루 늦어졌습니다.', false, 'doc'],
   ['차별 소지가 있는 용어', 'Whitelist에 주소를 넣었습니다.', true, 'doc'],
   ['대체 용어는 통과', 'Allowlist에 주소를 넣었습니다.', false, 'doc'],
   /* 식별자 안은 산문이 아닙니다. */
@@ -386,24 +388,24 @@ function runSelfCheck(r) {
     }
     const ok = got === expect;
     if (!ok) failed += 1;
-    process.stdout.write(
+    writeOut(
       `${ok ? '  성공' : '  실패'} [${target}/${register}] ${label} (기대: ${expect ? '위반' : '통과'}, 결과: ${got === true ? '위반' : got === false ? '통과' : got})\n`,
     );
     if (!ok && typeof got === 'boolean') {
-      process.stdout.write(`        입력: ${JSON.stringify(input)}\n`);
+      writeOut(`        입력: ${JSON.stringify(input)}\n`);
       const v = checkText(input, rules, target, options);
-      if (v.length > 0) process.stdout.write(`${formatViolations(v, rules)}\n`);
+      if (v.length > 0) writeOut(`${formatViolations(v, rules)}\n`);
     }
   }
   const where = r.source === null ? `기본값 (${r.reason})` : toProjectRelative(r.source, PROJECT_ROOT) ?? r.source;
-  process.stdout.write(`기본 규칙 문서: ${reference.source ?? '읽기 실패'}\n프로젝트 규칙 문서: ${where}\n`);
+  writeOut(`기본 규칙 문서: ${reference.source ?? '읽기 실패'}\n프로젝트 규칙 문서: ${where}\n`);
   if (r.source === null) {
-    process.stdout.write('규칙 문서를 읽지 못했으므로 위 검사를 모두 통과해도 이번 실행은 실패로 봅니다.\n');
+    writeOut('규칙 문서를 읽지 못했으므로 위 검사를 모두 통과해도 이번 실행은 실패로 봅니다.\n');
   }
   const passed = failed === 0 && r.source !== null && reference.source !== null;
-  if (passed) process.stdout.write('자체 검사 통과\n');
-  else if (failed > 0) process.stdout.write(`자체 검사 실패: ${failed}건\n`);
-  else process.stdout.write('자체 검사 실패: 규칙 문서를 읽지 못했습니다.\n');
+  if (passed) writeOut('자체 검사 통과\n');
+  else if (failed > 0) writeOut(`자체 검사 실패: ${failed}건\n`);
+  else writeOut('자체 검사 실패: 규칙 문서를 읽지 못했습니다.\n');
   return passed;
 }
 
@@ -437,20 +439,33 @@ function explain(name, { doc, docLabel }) {
   const fallback = own.length === 0 ? linesNaming(defaultRulesDoc(), name) ?? [] : [];
   const [label, hits] = own.length > 0 ? [docLabel, own] : [toProjectRelative(defaultRulesDoc(), PROJECT_ROOT) ?? defaultRulesDoc(), fallback];
   if (hits.length === 0) {
-    process.stdout.write(`${docLabel}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
+    writeOut(`${docLabel}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
     return 1;
   }
-  for (const { line, n } of hits) process.stdout.write(`${label}:${n}: ${line.trim()}\n`);
+  for (const { line, n } of hits) writeOut(`${label}:${n}: ${line.trim()}\n`);
   return 0;
 }
 
 /* 규칙 문서를 못 읽었으면 위반이 없어도 통과라고 쓰지 않습니다. */
 const passLabel = (r) => (r.source === null ? '위반 없음' : '통과');
 
+/* 바꾼 낱말을 한 줄로 보여 줍니다. */
+const changedWords = (changes) => `변경한 낱말: ${changes.map(({ from, to, count }) => `${from} → ${to} ${count}곳`).join(', ')}`;
+
+/* 파일에서 정해진 낱말을 바꿔 저장합니다. 바꾼 낱말이 없으면 파일을 다시 쓰지 않습니다. */
+function fixFile(path, r, root, forced) {
+  const rel = toProjectRelative(path, root) ?? path;
+  const target = forced ?? targetForPath(rel, r);
+  if (target === null) return [];
+  const fixed = autoReplace(readFileSync(path, 'utf-8'), r, target, { path: rel });
+  if (fixed.changes.length > 0) writeFileSync(path, fixed.text);
+  return fixed.changes;
+}
+
 /* 통과로 보고해도 되는지를 종료 코드로 돌려줍니다. */
-function exitCodeForPass(r) {
+function exitCodeForPass(r, report = writeOut) {
   if (r.source !== null) return 0;
-  process.stdout.write(`${r.reason} 금지 문자와 생성 표시, 답변의 호칭과 언어만 검사했으므로 통과로 보지 않습니다.\n`);
+  report(`${r.reason} 금지 문자와 생성 표시, 답변의 호칭과 언어만 검사했으므로 통과로 보지 않습니다.\n`);
   return 1;
 }
 
@@ -478,12 +493,12 @@ function main() {
   if (argv.includes('--self-check')) process.exit(runSelfCheck(r) ? 0 : 1);
 
   if (argv.includes('--rules')) {
-    process.stdout.write(`규칙을 읽은 곳: ${r.source ?? `기본값 (${r.reason})`}\n`);
-    process.stdout.write(`말투: ${r.register}\n`);
-    process.stdout.write(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
-    process.stdout.write(`금지 문자: ${r.bannedChar.join(', ')}\n`);
-    process.stdout.write(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 고칠 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}\n`,
+    writeOut(`규칙을 읽은 곳: ${r.source ?? `기본값 (${r.reason})`}\n`);
+    writeOut(`말투: ${r.register}\n`);
+    writeOut(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
+    writeOut(`금지 문자: ${r.bannedChar.join(', ')}\n`);
+    writeOut(
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}\n`,
     );
     process.exit(0);
   }
@@ -506,6 +521,7 @@ function main() {
   }
   /* `--bot`을 주면 bot이 쓴 글로 보고 `self-reference` 규칙도 적용합니다. */
   const bot = argv.includes('--bot');
+  const fix = argv.includes('--fix');
 
   if (argv.includes('--text') || argv.includes('--stdin')) {
     const target = forced ?? 'chat';
@@ -521,13 +537,18 @@ function main() {
         process.exit(2);
       }
     }
-    const v = checkText(text, r, target, { bot });
+    /* `--fix`를 주면 정해진 낱말을 바꾼 글만 표준 출력으로 내보냅니다. 검사 결과는 표준 오류로 내보내므로 바꾼 글을 파일에 그대로 담을 수 있습니다. */
+    const fixed = fix ? autoReplace(text, r, target) : { text, changes: [] };
+    const report = (line) => writeOut(line, fix ? 2 : 1);
+    if (fix) writeOut(fixed.text);
+    if (fixed.changes.length > 0) report(`${changedWords(fixed.changes)}\n`);
+    const v = checkText(fixed.text, r, target, { bot });
     if (v.length === 0) {
-      process.stdout.write(`${passLabel(r)} (${target})\n`);
-      process.exit(exitCodeForPass(r));
+      report(`${passLabel(r)} (${target})\n`);
+      process.exit(exitCodeForPass(r, report));
     }
-    process.stdout.write(`${formatViolations(v, r)}\n`);
-    process.exit(argv.includes('--strict') || blockingViolations(v).length ? 1 : exitCodeForPass(r));
+    report(`${formatViolations(v, r)}\n`);
+    process.exit(argv.includes('--strict') || blockingViolations(v).length ? 1 : exitCodeForPass(r, report));
   }
 
   if (argv.includes('--file')) {
@@ -538,21 +559,29 @@ function main() {
     }
     const path = resolve(p);
     const own = rulesFor(path);
-    const { target, violations } = checkFile(path, own.rules, own.root, forced, { bot });
     const rel = toProjectRelative(path, PROJECT_ROOT) ?? path;
+    if (fix) {
+      const changes = fixFile(path, own.rules, own.root, forced);
+      if (changes.length > 0) writeOut(`${rel}: ${changedWords(changes)}\n`);
+    }
+    const { target, violations } = checkFile(path, own.rules, own.root, forced, { bot });
     if (target === null) {
-      process.stdout.write(`검사 대상이 아닙니다: ${rel}\n`);
+      writeOut(`검사 대상이 아닙니다: ${rel}\n`);
       process.exit(0);
     }
     if (violations.length === 0) {
-      process.stdout.write(`${passLabel(own.rules)}: ${rel} (${target})\n`);
+      writeOut(`${passLabel(own.rules)}: ${rel} (${target})\n`);
       process.exit(exitCodeForPass(own.rules));
     }
-    process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
+    writeOut(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
     process.exit(argv.includes('--strict') || blockingViolations(violations).length ? 1 : exitCodeForPass(own.rules));
   }
 
   if (argv.includes('--all')) {
+    if (fix) {
+      process.stderr.write('`--all`에는 `--fix`를 쓸 수 없습니다. 파일마다 `--file <경로> --fix`를 실행하십시오.\n');
+      process.exit(2);
+    }
     let bad = 0;
     let seen = 0;
     for (const p of listCheckableFiles(PROJECT_ROOT, base)) {
@@ -563,16 +592,16 @@ function main() {
       seen += 1;
       if (violations.length === 0) continue;
       if (argv.includes('--strict') || blockingViolations(violations).length) bad += 1;
-      process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
+      writeOut(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
     }
-    process.stdout.write(bad === 0 ? `${passLabel(base)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
+    writeOut(bad === 0 ? `${passLabel(base)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
     /* 규칙 문서를 못 읽었으면 위반이 없어도 종료 코드 1로 끝냅니다. */
     const guard = exitCodeForPass(base);
     process.exit(bad === 0 ? guard : 1);
   }
 
   process.stderr.write(
-    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--bot] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
+    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--bot] [--fix] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
   );
   process.exit(2);
 }

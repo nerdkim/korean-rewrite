@@ -304,12 +304,14 @@ test('commit 메시지와 사용자에게 보내는 질문에서 나온 경고�
   }), null);
 });
 
-test('사용자에게 보내는 질문과 agent에게 주는 prompt에 쓴 한글 음차는 막지 않는다', () => {
-  /* 질문과 prompt에는 사용자가 준 글이나 이용자 공지에 담을 사실이 들어 있을 때가 많아서 답변처럼 경고로만 봅니다. */
-  assert.equal(runHook('pretooluse.mjs', {
+test('사용자에게 보내는 질문에 쓴 한글 음차는 영어 원어로 치환하고 agent에게 주는 prompt에 쓴 한글 음차는 막지 않는다', () => {
+  /* 질문과 prompt에는 사용자가 준 글이나 이용자 공지에 담을 사실이 들어 있을 때가 많아서 한글 음차를 썼다는 이유로 막지 않습니다. 질문에 쓴 음차는 영어 원어로 치환하고 prompt에 쓴 음차는 그대로 둡니다. */
+  const asked = runHook('pretooluse.mjs', {
     tool_name: 'AskUserQuestion',
     tool_input: { questions: [{ question: '서버를 다시 띄울까요?', header: '확인' }] },
-  }), null);
+  });
+  assert.equal(asked.hookSpecificOutput.permissionDecision, undefined);
+  assert.equal(asked.hookSpecificOutput.updatedInput.questions[0].question, 'Server를 다시 띄울까요?');
   assert.equal(runHook('pretooluse.mjs', { tool_name: 'Agent', tool_input: { prompt: '이용자 공지 초안을 써 주십시오. 서버 점검 동안 로그인할 수 없다는 내용입니다.' } }), null);
 });
 
@@ -464,10 +466,10 @@ test('규칙을 지킨 한국어 subagent prompt는 통과시킨다', () => {
 test('규칙을 어긴 commit 메시지를 거부한다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: 'git commit -m "워크플로우를 정리했습니다"' },
+    tool_input: { command: 'git commit -m "Workflow를 정리했어요"' },
   });
   assert.ok(out !== null, '거부해야 합니다');
-  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('workflow'));
+  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('wrong-register'));
 });
 
 test('git commit이 아닌 Bash 명령은 보지 않는다', () => {
@@ -495,10 +497,11 @@ test('사용자가 정한 공동 작성자 줄은 commit 메시지에 남겨도 
   assert.equal(out, null);
 });
 
-test('commit 메시지에 IT 용어의 한글 음차를 쓰면 거부한다', () => {
+test('Commit 메시지에 쓴 IT 용어의 한글 음차는 거부하지 않고 영어 원어로 치환한다', () => {
   const out = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: HEREDOC_COMMIT('fix: 캐시 무효화 순서 수정') } });
-  assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[transliteration\] .*"캐시" → "cache"/);
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, undefined);
+  assert.equal(out.hookSpecificOutput.updatedInput.command, HEREDOC_COMMIT('fix: cache 무효화 순서 수정'));
+  assert.match(out.hookSpecificOutput.additionalContext, /"캐시" → "cache" 1곳/);
 });
 
 test('gh 명령에서 PR과 issue의 제목, 설명, comment를 모두 뽑는다', () => {

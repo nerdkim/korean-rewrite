@@ -110,17 +110,11 @@ test('구절은 답변마다 따로 찾으므로 다른 답변에도 나오는 �
   assert.deepEqual(errors, []);
 });
 
-test('설명을 적으면 빈 구절 목록도 통과한다', () => {
-  /* Test용 비교 항목 파일의 3번 항목은 오른쪽 구절 목록이 비어 있고 `rightNote`에 설명이 있습니다. */
+test('한쪽 답변에만 구절을 적어도 통과한다', () => {
+  /* Test용 비교 항목 파일의 3번 항목은 오른쪽 구절 목록이 비어 있습니다. */
   const { items, errors } = validateAnnotations(annotations(), SOURCES);
   assert.deepEqual(errors, []);
   assert.deepEqual(items[2].ranges.right, []);
-});
-
-test('`excerpt`를 생략하면 `sentence` 방식으로 본다', () => {
-  /* Test용 비교 항목 파일의 1번 항목에는 `excerpt`가 없습니다. */
-  const { items } = validateAnnotations(annotations(), SOURCES);
-  assert.equal(items[0].excerpt, 'sentence');
 });
 
 test('비교 항목 파일의 형식 오류를 찾아 알린다', () => {
@@ -129,10 +123,9 @@ test('비교 항목 파일의 형식 오류를 찾아 알린다', () => {
     ['`number`가 정수가 아니다', (data) => (data.items[0].number = '1'), /1번째 항목: `number` 값은 1 이상의 정수여야 합니다/],
     ['`what`이 없다', (data) => delete data.items[0].what, /1번 항목: `what` 값은 비어 있지 않은 문자열이어야 합니다/],
     ['구절 목록이 없다', (data) => delete data.items[0].left, /1번 항목: `left` 배열이 없습니다/],
-    ['빈 구절 목록에 설명이 없다', (data) => delete data.items[2].rightNote, /3번 항목: `right` 배열이 비어 있으면 `rightNote` 값을 적어 주십시오/],
-    ['설명이 공백뿐이다', (data) => (data.items[2].rightNote = ' '), /3번 항목: `rightNote` 값은 비어 있지 않은 문자열이어야 합니다/],
-    ['`excerpt` 값이 잘못되었다', (data) => (data.items[2].excerpt = 'word'), /3번 항목: `excerpt` 값은 `sentence`나 `phrase`여야 합니다/],
-    ['비교 항목에 알 수 없는 key가 있다', (data) => (data.items[0].exerpt = 'phrase'), /1번 항목: 알 수 없는 key가 있습니다\(exerpt\)\./],
+    ['두 답변에 모두 구절이 없다', (data) => (data.items[2].left = []), /3번 항목: `left`와 `right` 가운데 하나에는 구절을 적어 주십시오/],
+    ['`why`가 공백뿐이다', (data) => (data.items[2].why = ' '), /3번 항목: `why` 값은 비어 있지 않은 문자열이어야 합니다/],
+    ['비교 항목에 알 수 없는 key가 있다', (data) => (data.items[0].reason = '이유'), /1번 항목: 알 수 없는 key가 있습니다\(reason\)\./],
     ['구절 객체에 알 수 없는 key가 있다', (data) => (data.items[1].left[0].inside = '쿼리 수'), /2번 항목, 왼쪽 답변의 1번째 구절: 알 수 없는 key가 있습니다\(inside\)\./],
     ['구절이 문자열이 아니다', (data) => (data.items[0].left[0] = 3), /구절이 비어 있거나 문자열이 아닙니다/],
     ['구절이 코드 블록을 여는 줄만 가리킨다', (data) => (data.items[0].left[0] = '```sql'), /화면에 보이는 글자가 없습니다/],
@@ -161,12 +154,12 @@ test('이미지에 들어갈 문장에서 검사기가 오류를 찾으면 --che
   const r = check(annotations((data) => {
     data.items[0].why = '제목에 그 절의 내용을 써 주세요.';
     data.items[1].name = '테스트 결과';
-    data.items[2].rightNote = '굵은 글씨가 없어요.';
+    data.items[2].what = '오른쪽에는 굵은 글씨가 없어요.';
   }));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /\[wrong-register\] 1번 항목의 `why`/);
   assert.match(r.stderr, /\[transliteration\] 2번 항목의 `name`/);
-  assert.match(r.stderr, /\[wrong-register\] 3번 항목의 `rightNote`/);
+  assert.match(r.stderr, /\[wrong-register\] 3번 항목의 `what`/);
 });
 
 test('백틱으로 감싼 인용 안의 음차와 해요체는 잡지 않는다', () => {
@@ -211,6 +204,29 @@ test('`--run`으로 고른 결과가 없거나 두 답변의 요청 id가 다르
   const r = run(['--request', fixture('request.json'), '--left', fixture('left.json'), '--right', right, '--annotations', fixture('annotations.json'), '--check']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /두 답변의 요청 id가 다릅니다\(sample, other\)/);
+});
+
+test('결과 파일 하나에 요청과 프로필이 여럿이면 `--id`로 지정한 요청의 답변 가운데 왼쪽은 `baseline` 프로필에서 읽고 오른쪽은 `installed` 프로필에서 읽는다', () => {
+  const [left] = JSON.parse(readFileSync(fixture('left.json'), 'utf-8')).results;
+  const [right] = JSON.parse(readFileSync(fixture('right.json'), 'utf-8')).results;
+  const other = { ...left, answers: [{ ...left.answers[0], id: 'other', text: '다른 요청의 답변입니다.' }] };
+  const all = join(scratch(), 'results.json');
+  const results = [other, { ...right, profile: 'installed' }, { ...left, profile: 'previous' }, { ...left, profile: 'baseline' }];
+  writeFileSync(all, JSON.stringify({ results }));
+  const args = ['--request', fixture('request.json'), '--left', all, '--right', all, '--annotations', fixture('annotations.json'), '--check'];
+
+  const picked = run([...args, '--id', 'sample']);
+  assert.equal(picked.status, 0, picked.stderr);
+  assert.match(picked.stdout, /구절 5개를 모두 답변에서 찾았습니다/);
+
+  const missing = run([...args, '--id', 'none']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /`results`에서 `run` 값이 1이고 요청 id가 none인 결과가 0개입니다/);
+
+  /* `--id`를 주지 않으면 어느 요청의 답변인지 알 수 없습니다. */
+  const ambiguous = run(args);
+  assert.equal(ambiguous.status, 1);
+  assert.match(ambiguous.stderr, /결과가 \d개입니다\. 정확히 하나여야 합니다/);
 });
 
 test('비교 항목 파일을 주지 않으면 docs/images/readme-compare.json을 읽는다', () => {

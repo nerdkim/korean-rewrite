@@ -119,7 +119,7 @@ export function installCommitHook(root, dry = false) {
 
 export function reportCommitHook(result) {
   const labels = { linked: 'commit-msg hook을 설치했습니다', already: 'commit-msg hook이 이미 설치되어 있습니다',
-    occupied: '다른 commit-msg hook이 이미 있어 그대로 두었습니다. 사람이 직접 하거나 다른 프로그램으로 하는 commit도 검사하려면 그 hook이 검사기를 실행하도록 고쳐야 합니다',
+    occupied: '다른 commit-msg hook이 이미 있어 그대로 두었습니다. 사람이 직접 하거나 다른 프로그램으로 하는 commit도 검사하려면 그 hook이 검사기를 실행하도록 수정해야 합니다',
     broken: '기존 commit-msg hook의 symlink가 끊겼습니다. 그 hook을 복구해야 합니다',
     'not-git': '프로젝트 root directory에 .git이 없어 commit-msg hook은 설치하지 않습니다.', would: 'commit-msg hook을 설치할 경로입니다' };
   console.log(`${labels[result.state] ?? result.state}${result.path ? `: ${result.path}` : ''}`);

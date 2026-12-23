@@ -14,6 +14,7 @@ const TOOL = toolRoot();
 /* `--self-check`가 없어도 되는 진입점과 그 이유입니다. */
 const SELF_CHECK_EXEMPT = {
   'gate.mjs': 'gate는 검사기와 설치 script의 자체 검사를 실행하는 script이므로 --self-check를 두면 자기 자신을 검사하게 됩니다.',
+  'answer.mjs': 'answer.mjs는 mod가 stdin으로 주는 JSON을 받으므로 --self-check option이 없습니다. 대신 test/answer.test.mjs가 이 script를 검사합니다.',
 };
 
 /* Hook은 Claude Code가 stdin으로 주는 JSON이나 Git이 넘겨 주는 메시지 파일을 받으므로 `--self-check` option이 없습니다. */
@@ -64,8 +65,8 @@ function selfCheckContract(scripts) {
   const missing = [];
   const exempt = [];
   for (const s of scripts) {
-    if (SELF_CHECK_EXEMPT[s.name] !== undefined) {
-      exempt.push({ name: s.rel, reason: SELF_CHECK_EXEMPT[s.name] });
+    if (SELF_CHECK_EXEMPT[s.rel] !== undefined) {
+      exempt.push({ name: s.rel, reason: SELF_CHECK_EXEMPT[s.rel] });
       continue;
     }
     /* `lib/` 아래는 module이고 진입점이 아닙니다. */

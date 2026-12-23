@@ -60,6 +60,61 @@ export function stripCode(text) {
     .replace(/`[^`\n]*`/g, blank);
 }
 
+/* 사용자가 복사해 쓸 글이 들어 있을 수 있는 코드 블록의 언어 이름입니다. */
+const PROSE_FENCES = ['', 'text', 'txt', 'plain', 'plaintext', 'md', 'markdown'];
+
+/* 명령을 실행한 결과를 담는 코드 블록의 언어 이름입니다. */
+const OUTPUT_FENCES = ['console', 'output', 'log', 'logs', 'terminal', 'shell-session'];
+
+/* 입력한 명령이나 program이 출력한 오류를 옮긴 줄입니다. */
+const OUTPUT_LINE = /^\s*(?:\$\s|(?:치명적 )?(?:오류|에러|경고|error|warning|fatal)\s*[:\]]|(?:bash|sh|zsh|ls|cat|cp|mv|rm|cd|git|npm|node|python3?):\s)/imu;
+
+/*
+ * 코드 블록을 차례로 돌려줍니다. `first`와 `last`는 여닫는 줄의 번호이며 0부터 시작합니다.
+ * 사용자가 복사해 쓸 한국어 글을 담은 블록이면 `prose`가 true입니다. 언어 이름이 없거나 `text`, `md`처럼 글을 뜻하고, 한글이 20자 이상이면서 글자의 절반 이상이고, 명령이나 오류를 옮긴 줄이 없어야 합니다.
+ * 실행 결과를 옮긴 블록이면 `output`이 true입니다.
+ */
+export function fencedBlocks(text) {
+  const lines = text.split('\n');
+  const marks = fenceLines(lines);
+  const blocks = [];
+  let open = null;
+  marks.forEach((mark, i) => {
+    if (mark.kind === 'fence' && open === null) {
+      open = { first: i, last: lines.length, body: [], info: FENCE_OPEN.exec(lines[i])[2].trim().split(/\s/)[0].toLowerCase() };
+    } else if (mark.kind === 'code') {
+      open.body.push(lines[i]);
+    } else if (mark.kind === 'fence') {
+      blocks.push({ ...open, last: i });
+      open = null;
+    }
+  });
+  if (open !== null) blocks.push(open);
+  return blocks.map(({ first, last, body, info }) => {
+    const inside = body.join('\n');
+    const letters = (inside.match(/\p{L}/gu) ?? []).length;
+    const hangul = (inside.match(/[가-힣]/gu) ?? []).length;
+    const output = OUTPUT_FENCES.includes(info) || OUTPUT_LINE.test(inside);
+    return { first, last, info, body: inside, output, prose: PROSE_FENCES.includes(info) && !output && hangul >= 20 && hangul * 2 >= letters };
+  });
+}
+
+/* 코드 블록만 공백으로 바꾸고 인라인 코드는 그대로 둡니다. */
+export function stripFences(text) {
+  const lines = text.split('\n');
+  const marks = fenceLines(lines);
+  return lines.map((line, i) => (marks[i].kind === 'text' ? line : blank(line))).join('\n');
+}
+
+/* 사용자가 복사해 쓸 글을 담은 코드 블록의 여닫는 줄을 공백으로 바꿔 안쪽 글을 본문처럼 만듭니다. 글자 위치는 원문과 같습니다. */
+export function unwrapProse(text) {
+  const marks = new Set(fencedBlocks(text).filter((block) => block.prose).flatMap(({ first, last }) => [first, last]));
+  return text.split('\n').map((line, i) => (marks.has(i) ? blank(line) : line)).join('\n');
+}
+
+/* 본문과 사용자가 복사해 쓸 글만 남기고 나머지 코드를 공백으로 바꿉니다. */
+export const proseOf = (text) => stripCode(unwrapProse(text));
+
 /* `<!-- marker -->` 줄과 `<!-- /marker -->` 줄 사이를 공백으로 바꿉니다. 닫는 줄이 없으면 여는 줄 뒤를 그대로 둡니다. */
 export function blankQuoteRegions(text, marker) {
   if (!marker) return text;
@@ -80,13 +135,25 @@ export function blankQuoteRegions(text, marker) {
   return lines.map((line, i) => (quoted.has(i) ? blank(line) : line)).join('\n');
 }
 
-/* {@link stripCode}와 달리 코드 블록 안쪽만 남깁니다. Info string이 exemptInfo에 든 코드 블록은 공백으로 바꿉니다. */
-export function onlyFenced(text, exemptInfo = []) {
-  const lines = text.split('\n');
-  const marks = fenceLines(lines);
-  return lines
-    .map((line, i) => (marks[i].kind === 'code' && !exemptInfo.includes(marks[i].info) ? line : blank(line)))
-    .join('\n');
+/* {@link stripCode}와 달리 코드 블록 안쪽만 남깁니다. `skip`이 true를 돌려주는 코드 블록은 공백으로 바꿉니다. */
+export function onlyFenced(text, skip = () => false) {
+  const blocks = fencedBlocks(text).filter((block) => !skip(block));
+  return text.split('\n').map((line, i) => (blocks.some(({ first, last }) => first < i && i < last) ? line : blank(line))).join('\n');
+}
+
+/* Markdown link 주소, HTML tag, URL, `/`, `./`, `../`, `~/`로 시작하는 경로, 영문이 섞인 경로, 확장자가 붙은 파일 이름입니다. */
+const ADDRESSES = [
+  /\]\([^)\n]*\)/gu,
+  /<[^>\n]*>/gu,
+  /[a-z][a-z0-9+.-]*:\/\/[^\s)>\]"'`]+/giu,
+  /(?<![^\s"'`()<>])(?:~|\.{0,2})\/[^\s"'`()<>]+/gu,
+  /[^\s"'`()<>]*[A-Za-z][^\s"'`()<>]*\/[^\s"'`()<>]*|[^\s"'`()<>]*\/[^\s"'`()<>]*[A-Za-z][^\s"'`()<>]*/gu,
+  /[^\s"'`()<>]+\.[A-Za-z][A-Za-z0-9]{0,7}(?![A-Za-z0-9])/gu,
+];
+
+/* 주소와 경로를 공백으로 바꿉니다. 글자 위치는 원문과 같습니다. */
+export function maskAddresses(text) {
+  return ADDRESSES.reduce((out, re) => out.replace(re, blank), text);
 }
 
 /* 글자나 숫자 없이 부호만 늘어놓은 줄인지 봅니다. */
