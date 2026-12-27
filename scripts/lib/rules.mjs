@@ -601,6 +601,8 @@ export function fenceRules(rules) {
     conjunctiveAdverbs: [],
     connectiveEndings: [],
     demonstratives: [],
+    pluralQuantifiers: [],
+    inclusiveTerms: new Map(),
     nominalizationEndings: [],
     doublePassive: new Map(),
     flatteryOpeners: [],

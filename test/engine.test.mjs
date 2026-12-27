@@ -299,6 +299,12 @@ test('코드 블록 안에는 낱말 규칙을 적용하고 문장 규칙은 적
   assert.equal(checkText(command, r, 'doc').length, 0);
 });
 
+test('코드 블록 안에서는 차별로 읽힐 수 있는 용어와 `여러 파일들` 같은 복수 표현을 찾지 않는다', () => {
+  const r = rulesOf(['plural-quantifiers: 여러', 'inclusive-terms: blacklist=Blocklist']);
+  assert.deepEqual(names(checkText('여러 파일들을 blacklist에 추가합니다.', r, 'doc')).sort(), ['inclusive-term', 'redundant-plural']);
+  assert.equal(checkText('아래를 실행합니다.\n```\n여러 파일들을 blacklist에 추가\n```', r, 'doc').length, 0);
+});
+
 test('코드 블록 안을 따로 검사할 때 규칙 블록은 뺀다', () => {
   /* 규칙 블록에는 금지할 낱말이 그대로 적혀 있습니다. */
   const r = rulesOf(['loanword-spelling: 워크플로우=워크플로']);
