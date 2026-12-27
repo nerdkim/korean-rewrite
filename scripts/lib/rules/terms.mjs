@@ -99,6 +99,30 @@ function exemptSpans(text, phrases) {
   return spans;
 }
 
+/* 낱말을 찾기 쉬운 형태로 표를 변환한 결과입니다. 규칙 문서를 읽은 뒤에는 표가 달라지지 않으므로 같은 표는 한 번만 변환합니다. */
+const prepared = new WeakMap();
+
+/* 표의 항목을 첫 글자로 묶고 긴 항목부터 정렬합니다. 앞말에 붙여 쓴 어미는 `endings`에 따로 모읍니다. */
+function prepare(map) {
+  const known = prepared.get(map);
+  if (known !== undefined) return known;
+  const byFirst = new Map();
+  const endings = [];
+  for (const [key, right] of map) {
+    for (const { text: form, kind } of formsOf(key)) {
+      const entry = { key, right, form, kind };
+      if (kind === 'ending') {
+        endings.push({ entry, pattern: new RegExp(`(?<=[가-힣])${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![가-힣])`, 'gu') });
+      } else if (byFirst.has(form[0])) byFirst.get(form[0]).push(entry);
+      else byFirst.set(form[0], [entry]);
+    }
+  }
+  for (const list of byFirst.values()) list.sort((a, b) => b.form.length - a.form.length);
+  const result = { byFirst, endings };
+  prepared.set(map, result);
+  return result;
+}
+
 /*
  * 여러 낱말 표를 한꺼번에 보고 찾은 자리를 돌려줍니다. 표마다 `{ map, rule }`을 넘깁니다.
  * 한 자리에서 여러 항목이 맞으면 가장 긴 항목 하나만 고릅니다. 그래서 `로그인`에서 `로그`를 따로 잡지 않고 `코드 리뷰`에서 `리뷰`를 따로 잡지 않습니다.
@@ -106,47 +130,39 @@ function exemptSpans(text, phrases) {
  */
 export function findTableWords(text, tables, exemptPhrases = []) {
   const plain = stripQuoted(text);
-  const words = [];
-  const endings = [];
-  for (const { map, rule } of tables) {
-    for (const [key, right] of map ?? []) {
-      for (const form of formsOf(key)) {
-        const entry = { key, right, rule, form: form.text, kind: form.kind };
-        (form.kind === 'ending' ? endings : words).push(entry);
-      }
-    }
-  }
-  /* 첫 글자로 항목을 묶고 긴 항목부터 맞춰 봅니다. */
-  const byFirst = new Map();
-  for (const entry of words.sort((a, b) => b.form.length - a.form.length)) {
-    const list = byFirst.get(entry.form[0]) ?? [];
-    list.push(entry);
-    byFirst.set(entry.form[0], list);
-  }
+  const sources = tables.filter(({ map }) => map).map(({ map, rule }) => ({ rule, ...prepare(map) }));
 
   const hits = [];
   const tail = /[가-힣]*/uy;
+  /* 항목이 `at`에서 시작하고 뒤에 이어진 글자까지 맞는지 봅니다. */
+  const fits = (entry, at) => {
+    if (!plain.startsWith(entry.form, at)) return false;
+    const end = at + entry.form.length;
+    tail.lastIndex = end;
+    const rest = tail.exec(plain)[0];
+    if (entry.kind === 'alone' || entry.kind === 'start') {
+      if (rest.length > 0 || (plain[end] !== ' ' && plain[end] !== '\t')) return false;
+      return entry.kind === 'alone' || isSentenceStart(plain, at);
+    }
+    return entry.kind !== 'word' || REST.test(rest);
+  };
   let next = 0;
   for (const m of plain.matchAll(WORD_START)) {
     const at = m.index;
     if (at < next) continue;
-    for (const entry of byFirst.get(plain[at]) ?? []) {
-      if (!plain.startsWith(entry.form, at)) continue;
-      const end = at + entry.form.length;
-      tail.lastIndex = end;
-      const rest = tail.exec(plain)[0];
-      if (entry.kind === 'alone' || entry.kind === 'start') {
-        if (rest.length > 0 || (plain[end] !== ' ' && plain[end] !== '\t')) continue;
-        if (entry.kind === 'start' && !isSentenceStart(plain, at)) continue;
-      } else if (entry.kind === 'word' && !REST.test(rest)) continue;
-      hits.push({ ...entry, index: at, end });
-      next = end;
-      break;
+    let best = null;
+    for (const { rule, byFirst } of sources) {
+      const longer = byFirst.get(plain[at])?.find((entry) => entry.form.length > (best?.form.length ?? 0) && fits(entry, at));
+      if (longer !== undefined) best = { ...longer, rule };
     }
+    if (best === null) continue;
+    next = at + best.form.length;
+    hits.push({ ...best, index: at, end: next });
   }
-  for (const entry of endings) {
-    const re = new RegExp(`(?<=[가-힣])${entry.form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![가-힣])`, 'gu');
-    for (const m of plain.matchAll(re)) hits.push({ ...entry, index: m.index, end: m.index + m[0].length });
+  for (const { rule, endings } of sources) {
+    for (const { entry, pattern } of endings) {
+      for (const m of plain.matchAll(pattern)) hits.push({ ...entry, rule, index: m.index, end: m.index + m[0].length });
+    }
   }
 
   const spans = exemptSpans(plain, exemptPhrases);
