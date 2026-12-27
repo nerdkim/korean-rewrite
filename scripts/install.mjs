@@ -563,7 +563,7 @@ function main() {
   console.log(`설치할 프로젝트: ${root}\n말투: ${register}\n${refresh ? '새 기본 규칙을 씁니다.' : '기존 규칙을 그대로 둡니다.'}`);
   if (!refresh) console.log('새 기본 규칙이 필요하면 --force를 붙여 다시 설치해야 합니다. 이때 설치 script가 기존 규칙을 backup합니다.');
   if (backup) console.log(`규칙 backup: ${backup}`);
-  if (before && !ownsRules) console.log(`이제 기본 규칙을 ${INSTALLED_DIR}/docs/defaults.md에서 읽으므로 ${INSTALLED_DIR}/rules.md와 defaults.sha256은 삭제합니다. 두 파일을 삭제한 변경을 commit해 주십시오.`);
+  if (before && !ownsRules) console.log(`이제 기본 규칙을 ${INSTALLED_DIR}/docs/defaults.md에서 읽으므로 ${INSTALLED_DIR}/rules.md와 defaults.sha256은 삭제합니다.${inRepository ? ' 두 파일을 삭제한 변경을 commit해 주십시오.' : ''}`);
   if (style.settings.outputStyle !== OUTPUT_STYLE_NAME) console.log('기존 output style을 유지합니다. korean-style로 변경하려면 --activate를 붙여 다시 설치해야 합니다.');
   const effective = Object.assign({}, style.settings, ...local.map(x => x.settings));
   if (effective.disableAllHooks) console.log('disableAllHooks가 켜져 있습니다. 이 설정을 꺼야 hook이 실행됩니다.');

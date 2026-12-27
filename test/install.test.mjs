@@ -297,8 +297,9 @@ test('말투를 지정하지 않고 설치하면 규칙 문서를 만들지 않�
 test('수정하지 않은 이전 버전의 규칙 문서는 재설치할 때 삭제하고, 직접 수정한 규칙 문서는 남긴다', () => {
   const previous = readFileSync(join(ROOT, 'docs', 'rules.md'), 'utf-8').replace(/^banned-attribution:.*\n/m, '');
   const hash = createHash('sha256').update(previous.replace(/^register:.*$/m, 'register:')).digest('hex');
-  for (const changed of [false, true]) {
-    const target = scratch();
+  /* Git repository가 아닌 프로젝트에서는 삭제한 파일을 commit할 수 없으므로 commit하라고 안내하지 않습니다. */
+  for (const [changed, inGit] of [[false, true], [false, false], [true, true]]) {
+    const target = inGit ? gitScratch() : scratch();
     const body = changed ? previous.replace(/^max-sentence-chars:.*$/m, 'max-sentence-chars: 150') : previous;
     const path = seedRules(target, body);
     writeFileSync(join(target, INSTALLED_DIR, 'defaults.sha256'), `${hash}\n`);
@@ -306,7 +307,7 @@ test('수정하지 않은 이전 버전의 규칙 문서는 재설치할 때 삭
     assert.equal(r.status, 0, r.stderr);
     assert.equal(existsSync(path), changed);
     assert.equal(existsSync(join(target, INSTALLED_DIR, 'defaults.sha256')), changed);
-    assert.equal(/두 파일을 삭제한 변경을 commit해 주십시오/.test(r.stdout), !changed);
+    assert.equal(/두 파일을 삭제한 변경을 commit해 주십시오/.test(r.stdout), !changed && inGit);
     if (changed) assert.equal(readFileSync(path, 'utf-8'), body);
   }
 });
