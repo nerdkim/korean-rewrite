@@ -6,12 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { loadRules, REGISTER_BANNED_ENDINGS } from './lib/rules.mjs';
 import { CHAR_CLASSES } from './lib/rules/chars.mjs';
 import { attributionViolations } from './lib/rules/attribution.mjs';
-import { readSettings, localSettingsPaths, commitHookState, installCommitHook, reportCommitHook, hookCommand, isOffValue, PROGRESS_SUMMARY_ENV } from './lib/setup.mjs';
+import { rulesDocIn } from './lib/paths.mjs';
+import { readSettings, localSettingsPaths, commitHookState, installCommitHook, reportCommitHook, hookCommand, isOffValue, usesAutoUpdate, PROGRESS_SUMMARY_ENV } from './lib/setup.mjs';
+import { cacheDir, installedVersion, lastFailure } from './lib/update.mjs';
 
 const tool = dirname(dirname(fileURLToPath(import.meta.url)));
 const installed = basename(tool) === '.korean-style';
 const root = installed ? dirname(tool) : tool;
-const rulesPath = join(tool, installed ? 'rules.md' : 'docs/rules.md');
+const rulesPath = (installed ? rulesDocIn(tool) : null) ?? join(tool, installed ? 'docs/defaults.md' : 'docs/rules.md');
+/* 기본 규칙을 그대로 쓰는 프로젝트에는 `rules.md`가 없습니다. */
+const ownsRules = installed && existsSync(join(tool, 'rules.md'));
 let failures = 0, warnings = 0;
 const ok = message => console.log(`  통과  ${message}`);
 const bad = message => { failures++; console.log(`  실패  ${message}`); };
@@ -29,7 +33,17 @@ console.log(`한국어 문체 점검 (${installed ? '설치된 프로젝트' : '
 const rules = loadRules(rulesPath);
 if (!existsSync(rulesPath)) bad(`규칙 문서가 없습니다: ${rulesPath}`);
 else if (!rules.source) bad('규칙 문서에 유효한 korean-style-rules 블록이 없습니다');
-else ok('규칙 문서가 있고 규칙 블록을 읽었습니다');
+else if (!installed) ok('규칙 문서가 있고 규칙 블록을 읽었습니다');
+else ok(ownsRules ? '프로젝트의 규칙 문서를 사용합니다. 새 release의 기본 규칙은 이 문서에 자동으로 반영되지 않습니다' : '규칙 문서를 따로 두지 않아 기본 규칙을 사용합니다');
+if (installed) {
+  const version = installedVersion(root);
+  if (version) ok(`설치된 버전은 ${version}입니다`);
+  else bad('설치된 버전을 확인하지 못했습니다. 다시 설치하면 복구됩니다.');
+  const failure = lastFailure(cacheDir());
+  if (!usesAutoUpdate(root)) ok('자동 업데이트를 사용하지 않습니다. 새 release를 설치하려면 설치 명령을 다시 실행해야 합니다. 이때 --no-auto-update를 붙이지 않으면 자동 업데이트를 다시 사용하게 됩니다');
+  else if (failure) warn(`새 release를 적용하지 못해 이전 버전을 사용합니다. ${failure}`);
+  else ok('자동 업데이트를 사용합니다');
+}
 if (!Object.hasOwn(REGISTER_BANNED_ENDINGS, rules.register)) bad(`알 수 없는 말투입니다: ${rules.register}`);
 for (const name of rules.bannedChar) {
   if (!Object.hasOwn(CHAR_CLASSES, name)) bad(`알 수 없는 금지 문자 종류입니다: ${name}`);
@@ -129,7 +143,6 @@ if (rules.reviewerModel) {
   if (cli.status === 0) ok(`claude 명령이 있습니다. 검토 hook은 이 명령으로 검토 model(${rules.reviewerModel})을 호출합니다`);
   else warn('claude 명령을 찾지 못해 검토 hook이 검토 model을 호출하지 못합니다. Hook을 실행하는 shell의 PATH에 claude가 있어야 합니다.');
 }
-if (installed && !existsSync(join(tool, 'defaults.sha256'))) warn('기본 규칙 hash(defaults.sha256)가 없어 다시 설치해도 기존 규칙이 그대로 남습니다. 새 기본 규칙으로 교체하려면 --force를 붙여 다시 설치해야 합니다.');
 try {
   const hook = commitHookState(root);
   if (hook.state === 'not-git') console.log('  건너뜀  프로젝트 root directory에 .git이 없습니다');
@@ -140,7 +153,7 @@ try {
   else ok('commit-msg hook이 연결되어 있고 실행 권한도 있습니다');
 } catch (e) { bad(`commit-msg hook을 점검하지 못했습니다: ${e.message}`); }
 if (installed && existsSync(join(root, '.git'))) {
-  for (const path of ['.korean-style/rules.md', '.korean-style/defaults.sha256', '.claude/settings.json']) {
+  for (const path of [...(ownsRules ? ['.korean-style/rules.md', '.korean-style/defaults.sha256'] : []), '.claude/settings.json']) {
     if (spawnSync('git', ['check-ignore', '-q', '--no-index', path], { cwd: root }).status === 0) {
       warn(`Git에서 제외된 파일입니다: ${path}. 팀과 공유하려면 ignore 규칙을 수정해야 합니다.`);
     }

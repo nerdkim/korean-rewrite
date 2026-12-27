@@ -561,7 +561,7 @@ function run() {
           `검사하지 않는 경로에는 shell 명령으로 써도 됩니다. 어떤 파일을 검사할지는 확장자와 규칙 문서(${RULES_DOC})에 적힌 경로 pattern으로 정합니다.` +
           (process.env.KOREAN_STYLE_RULES
             ? ''
-            : '\n규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 하위 프로젝트의 `.korean-style/rules.md`에 적힌 경로 pattern으로 검사할지 정합니다.'),
+            : '\n규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 하위 프로젝트의 규칙 문서에 적힌 경로 pattern으로 검사할지 정합니다.'),
       );
     }
     pass(changed(fixed, { ...ti, command: fixed.command }, messages.length > 0 ? 'commit 메시지' : 'PR이나 issue에 올릴 글'));

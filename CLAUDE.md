@@ -31,6 +31,15 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 - Hook은 오류만 차단하고 답변을 다시 쓰라는 요구는 한 번만 합니다.
 - 동작을 변경하면 회귀 test를 추가하고 `npm run gate`를 통과시킵니다. 회귀 test에는 검사기가 잡으면 안 되는 문장도 넣습니다.
 
+## 설치와 release
+
+- 자동 업데이트를 사용하는 프로젝트에는 새 release가 자동으로 설치됩니다. 따라서 tag를 push하면 사용자가 확인하지 않아도 이런 프로젝트에 모두 적용됩니다. Release하기 전에 GitHub Actions의 gate를 통과시키고, release한 뒤 임시 프로젝트에서 설치와 업데이트를 확인합니다.
+- Tag 이름은 `package.json`의 `version` 앞에 `v`를 붙인 값과 같아야 합니다. `SessionStart` hook은 `v1.2.3` 형식의 tag 가운데 버전이 가장 높은 tag를 최신 release로 보며, tag와 `version`의 버전이 다르면 그 release를 설치하지 않습니다.
+- 프로젝트마다 commit된 `SessionStart` hook 명령(`scripts/lib/setup.mjs`의 `SESSION_START_COMMAND`)은 새 release가 나와도 변경되지 않습니다. 따라서 이 명령이 사용하는 `scripts/hooks/sessionstart.mjs`의 위치와 `~/.cache/korean-rewrite/current`의 형식은 변경하지 않습니다.
+- 새 release를 사용해도 되는지는 각 컴퓨터에 있는 이전 버전의 `scripts/lib/update.mjs`가 확인합니다. 확인에 실패하면 새 release가 설치되지 않습니다. 따라서 이 코드가 사용하는 `scripts/check-korean.mjs --self-check`, `scripts/lib/update.mjs`의 위치, `.korean-style/version`의 형식은 변경하지 않습니다. 이 코드는 `scripts/hooks/`의 script를 모두 import해 오류가 없는지도 확인합니다. 따라서 이 script는 import만 했을 때는 실행되지 않도록 `isEntryPoint`를 확인하게 작성합니다.
+- 자동 업데이트는 프로젝트의 `.claude/settings.json`, `.gitignore`, `.worktreeinclude`, `.korean-style/rules.md`를 변경하지 않습니다. Hook을 추가하거나 새 위치에 파일을 설치하는 release는 설치 명령을 다시 실행해야 변경 사항이 모두 적용됩니다. 따라서 release note에 설치 명령을 다시 실행해야 한다고 적습니다.
+- 기본 규칙을 그대로 쓰는 프로젝트에는 `.korean-style/rules.md`가 없고, 검사기는 함께 설치된 `.korean-style/docs/defaults.md`를 읽습니다. 설치 script와 안내문은 `rules.md`가 없는 프로젝트에도 맞게 작성합니다.
+
 ## 문서와 측정
 
 - 동작에 영향을 주는 파일(`scripts/`, `skill/`, `agents/`, `output-styles/`, `plugin/`, `package.json`, `test/fixtures/eval/`, `docs/rules.md`의 규칙 블록)을 변경했으면 같은 commit에서 `README.md`, `docs/`의 문서, `CLAUDE.md`, `.claude/agents/korean-reviewer.md`의 설명도 수정합니다. 변경된 동작을 설명하는 곳을 찾아 지금 동작과 맞는지 확인하고, 맞지 않으면 수정합니다. `npm run gate`가 실행하는 `test/docs.test.mjs`는 규칙 키, 규칙 이름, 설치 option, 설치되는 파일, 평가 입력 파일, hook script, npm 명령이 문서에 빠짐없이 적혀 있는지만 확인하며 설명 문장이 맞는지는 확인하지 못합니다. Claude Code에서는 Claude가 요청을 마칠 때 `.claude/hooks/docs-sync.mjs` Stop hook이 실행됩니다. 이 hook은 아직 push하지 않은 변경에 동작에 영향을 주는 파일이 있으면 문서를 확인하라고 한 번 요구하고 같은 변경에는 다시 요구하지 않습니다. 그러나 다른 agent에서는 이 Stop hook이 실행되지 않으므로 일을 마치기 전에 위 문서를 직접 확인합니다.
@@ -48,5 +57,5 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 - Commit과 PR에 `Co-Authored-By: Claude`나 `Generated with [Claude Code]` 같은 생성 표시를 넣지 않습니다.
 - 한국어 산문(문서, 메시지, 주석, test 제목, release note)을 새로 쓰거나 수정했으면 commit하기 전에 `korean-reviewer` agent로 diff와 commit 메시지를 검토합니다. 지적은 모두 반영합니다. `.claude/agents`를 쓰지 못하는 agent는 `.claude/agents/korean-reviewer.md`의 점검 목록으로 직접 검토합니다.
 
-설치 script는 `scripts/install.mjs`, 검사기 코드는 `scripts/lib/`, hook은 `scripts/hooks/`, 답변 확인 mod는 `plugin/korean-answer/`에 있습니다.
+설치 script는 `scripts/install.mjs`, 자동 업데이트 코드는 `scripts/lib/update.mjs`, 검사기 코드는 `scripts/lib/`, hook은 `scripts/hooks/`, 답변 확인 mod는 `plugin/korean-answer/`에 있습니다.
 사용법은 `README.md`와 `docs/usage.md`에, 제약은 `docs/limits.md`에 있습니다. 평가 입력은 `test/fixtures/eval/`에 두고 결과는 `.eval/`에만 둡니다.

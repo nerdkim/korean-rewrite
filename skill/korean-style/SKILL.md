@@ -22,5 +22,5 @@ node .korean-style/scripts/doctor.mjs
 ```
 
 이 도구의 repository에서는 위 경로에서 `.korean-style/`을 뺍니다.
-규칙 값은 설치한 프로젝트의 `.korean-style/rules.md`에서 변경하고, 이 도구의 repository에서는 `docs/rules.md`에서 변경합니다. 규칙 문서의 IT 용어 표를 수정하면 검사기가 잡는 표기가 달라집니다. 코드가 답변, commit 메시지, PR과 issue에 올리는 글에서 자동으로 변경하는 표기도 함께 달라집니다. Skill의 지시는 달라지지 않으므로 Claude가 IT 용어를 한글로 적게 하려면 프로젝트의 `CLAUDE.md`에 그렇게 하라고 적습니다.
+규칙 값은 설치한 프로젝트의 `.korean-style/rules.md`에서 변경합니다. 이 파일이 없으면 기본 규칙을 사용하는 프로젝트입니다. 이때는 `.korean-style/docs/defaults.md`를 `.korean-style/rules.md`로 복사하고 `rules.md`를 수정합니다. `defaults.md`는 업데이트할 때 새 파일로 교체되므로 직접 수정하지 않습니다. 이 도구의 repository에서는 규칙 값을 `docs/rules.md`에서 변경합니다. 규칙 문서의 IT 용어 표를 수정하면 검사기가 잡는 표기가 달라집니다. 코드가 답변, commit 메시지, PR과 issue에 올리는 글에서 자동으로 변경하는 표기도 함께 달라집니다. Skill의 지시는 달라지지 않으므로 Claude가 IT 용어를 한글로 적게 하려면 프로젝트의 `CLAUDE.md`에 그렇게 하라고 적습니다.
 규칙을 변경하면 그 규칙이 잡아야 할 문장과 통과시켜야 할 문장을 함께 확인합니다.

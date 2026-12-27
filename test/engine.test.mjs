@@ -58,6 +58,15 @@ test('백틱으로 감싼 항목 사이의 쉼표는 절을 잇는 쉼표로 보
   assert.deepEqual(names(checkText(clauses, r, 'doc')), ['comma-per-sentence'], '절을 잇는 쉼표는 걸려야 합니다');
 });
 
+test('줄바꿈이 CRLF인 규칙 문서도 읽는다', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'korean-style-')), 'rules.md');
+  writeFileSync(path, ['# 규칙', '', '```' + RULE_FENCE, 'register: 해요체', 'banned-address: 당신', '```', ''].join('\r\n'));
+  const r = loadRules(path);
+  assert.equal(r.source, path);
+  assert.equal(r.register, '해요체');
+  assert.deepEqual(names(checkText('당신이 확인했어요.', r, 'chat')), ['banned-address']);
+});
+
 test('나열 항목의 어절 상한은 규칙 문서의 값을 따른다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const three = '상태 넷을 따라갑니다. 평문, 따옴표 안, 한 줄 주석, 여러 줄 주석입니다.';

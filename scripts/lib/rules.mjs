@@ -540,7 +540,8 @@ function withMinimum(rules) {
 export function loadRules(docPath) {
   let src;
   try {
-    src = readFileSync(docPath, 'utf-8');
+    /* Git이 줄바꿈을 CRLF로 변경하도록 설정한 컴퓨터에서도 규칙을 읽을 수 있게 합니다. */
+    src = readFileSync(docPath, 'utf-8').replaceAll('\r\n', '\n');
   } catch {
     return { ...withMinimum(freshRules()), source: null, reason: `규칙 문서(${docPath})를 열지 못했습니다.` };
   }
