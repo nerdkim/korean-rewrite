@@ -81,6 +81,8 @@ node /tmp/korean-rewrite/scripts/install.mjs --target . --activate
 - 새 release에서 달라진 hook 설정과 `.gitignore` 내용은 자동으로 적용되지 않습니다. `doctor`가 빠진 hook을 알려 주면 설치 명령을 실행하고 변경된 파일을 commit합니다.
 - `.claude/settings.json`을 Git에서 제외했거나 Git repository가 아닌 프로젝트에서는 컴퓨터마다 설치 명령을 한 번 실행합니다. 그 뒤에는 자동으로 업데이트됩니다.
 
+v0.9.0 이하를 설치하고 CI나 제품 코드에서 검사기를 직접 실행하는 프로젝트에서는 설치 명령을 실행하기 전에 `.korean-style/defaults.sha256`을 삭제합니다. 그러면 기존 `.korean-style/rules.md`가 유지되어 검사기가 전과 같은 규칙으로 검사합니다. `defaults.sha256`을 삭제하지 않으면 수정한 적이 없는 `rules.md`가 설치 중에 삭제되거나 교체되어 새 기본 규칙이 적용됩니다.
+
 ### 자동 업데이트 해제
 
 자동 업데이트는 GitHub에서 내려받은 코드를 실행합니다. 검토한 버전만 사용해야 하면 버전을 지정하고 `--no-auto-update`를 붙여 설치합니다.
