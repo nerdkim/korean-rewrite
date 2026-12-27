@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { isEntryPoint, projectRoot, rulesDocPath } from '../lib/paths.mjs';
 import { loadRules } from '../lib/rules.mjs';
 import { autoReplace, checkText, formatViolations, blockingViolations } from '../lib/check.mjs';
+import { changeLabel } from '../lib/replace.mjs';
 import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
@@ -38,7 +39,7 @@ function main() {
   const fixed = autoReplace(raw, rules, 'commit', { before: comments });
   if (fixed.changes.length > 0) {
     writeFileSync(path, fixed.text);
-    writeOut(`Commit 메시지의 낱말을 규칙 문서에 정한 대로 변경했습니다: ${fixed.changes.map(({ from, to }) => `${from} → ${to}`).join(', ')}\n`, 2);
+    writeOut(`Commit 메시지의 낱말을 규칙 문서에 정한 대로 변경했습니다(${fixed.changes.map(changeLabel).join(', ')}).\n`, 2);
   }
   const body = messageBody(fixed.text);
   const violations = blockingViolations(checkText(body, rules, 'commit'));

@@ -290,7 +290,7 @@ export function parseVerdict(text) {
   return { ok: issues.length === 0, issues };
 }
 
-/* `claude -p`로 검토 model을 호출합니다. 이 session은 도구와 MCP server를 쓰지 않고 설정 파일도 읽지 않습니다. 빈 임시 directory에서 실행하므로 프로젝트의 hook과 CLAUDE.md가 끼어들지 않습니다. 실행에 실패하거나 시간을 넘기면 null을 돌려줍니다. */
+/* `claude -p`로 검토 model을 호출합니다. 이 session은 도구와 MCP server를 사용하지 않고 설정 파일도 읽지 않습니다. 빈 임시 directory에서 실행하므로 프로젝트의 hook과 CLAUDE.md가 끼어들지 않습니다. 실행에 실패하거나 시간을 넘기면 null을 돌려줍니다. */
 export function runReviewer(input, options) {
   const outer = callReviewer(input, options);
   return outer === null ? null : parseVerdict(outer.result);

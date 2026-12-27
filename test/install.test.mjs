@@ -188,7 +188,7 @@ test('설치하면 commit-msg hook이 실제로 걸린다', () => {
   assert.ok(existsSync(realpathSync(hook)), 'hook이 끊어진 symlink이면 안 됩니다');
 });
 
-test('설치된 commit-msg hook이 규칙을 어긴 메시지를 막는다', () => {
+test('설치된 commit-msg hook이 규칙을 어긴 메시지를 차단한다', () => {
   const target = gitScratch();
   install(target);
   const msg = join(target, 'MSG');
@@ -198,7 +198,7 @@ test('설치된 commit-msg hook이 규칙을 어긴 메시지를 막는다', () 
     cwd: target,
     env: envFor(target),
   });
-  assert.notEqual(r.status, 0, '위반을 막아야 합니다');
+  assert.notEqual(r.status, 0, '규칙을 어긴 메시지를 차단해야 합니다');
 });
 
 test('원래 있던 commit-msg hook을 덮어쓰지 않는다', () => {
@@ -646,7 +646,7 @@ test('settings.json이 가리키는 hook 파일이 실제로 있다', () => {
   }
 });
 
-test('두 번 설치해도 settings.json의 hook 항목이 늘지 않는다', () => {
+test('두 번 설치해도 settings.json의 hook 항목 수가 증가하지 않는다', () => {
   const target = scratch();
   install(target);
   install(target);
@@ -731,7 +731,7 @@ const OLD_GITIGNORE_COMMENTS = [
   '# korean-style이 설치한 파일입니다. 직접 고치는 파일은 rules.md뿐입니다',
 ];
 
-test('회귀: 예전 버전에서 gitignore에 쓰던 주석은 다시 설치하면 새 문구로 바뀌고 한 줄만 남는다', () => {
+test('예전 버전에서 gitignore에 쓰던 주석은 다시 설치하면 새 문구로 바뀌고 한 줄만 남는다', () => {
   for (const old of OLD_GITIGNORE_COMMENTS) {
     const target = gitScratch();
     writeFileSync(join(target, '.gitignore'), `node_modules/\n\n${old}\n${INSTALLED_DIR}/*\n`, 'utf-8');
@@ -771,7 +771,7 @@ test('이 도구 경로를 직접 적어 둔 gitignore는 손대지 않는다', 
 });
 
 test('git repository가 아니면 gitignore와 .worktreeinclude를 만들지 않는다', () => {
-  /* 아무것도 막지 못하는 파일을 남기면 사용자는 이 도구가 무언가를 보장한다고 오해합니다. */
+  /* 아무 역할도 하지 못하는 파일을 남기면 사용자는 이 도구가 무언가를 보장한다고 오해합니다. */
   const target = scratch();
   const r = install(target);
 
@@ -799,7 +799,7 @@ test('설치된 검사기가 자체 검사를 통과한다', () => {
   assert.match(r.stdout, /자체 검사 통과/);
 });
 
-test('회귀: 설치할 때 어느 말투를 골라도 자체 검사를 통과한다', () => {
+test('설치할 때 어느 말투를 골라도 자체 검사를 통과한다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   for (const register of ['합니다체', '해요체', '혼용']) {
     const target = scratch();
@@ -826,7 +826,7 @@ test('설치된 검사기가 프로젝트 문서의 위반을 잡는다', () => 
   assert.match(r.stdout, /파일 2개/);
 });
 
-test('설치된 hook이 규칙을 어긴 글은 쓰지 못하게 막는다', () => {
+test('설치된 hook이 규칙을 어긴 글을 차단한다', () => {
   const target = scratch();
   install(target);
 
@@ -841,8 +841,8 @@ test('설치된 hook이 규칙을 어긴 글은 쓰지 못하게 막는다', () 
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /double-passive/);
 });
 
-test('설치된 hook이 규칙을 지킨 글은 막지 않는다', () => {
-  /* 규칙을 어긴 글을 잡는 것보다 규칙을 지킨 글을 막지 않는 것이 더 중요합니다. */
+test('설치된 hook이 규칙을 지킨 글은 차단하지 않는다', () => {
+  /* 규칙을 어긴 글을 잡는 것보다 규칙을 지킨 글을 차단하지 않는 것이 더 중요합니다. */
   const target = scratch();
   install(target);
 
@@ -855,7 +855,7 @@ test('설치된 hook이 규칙을 지킨 글은 막지 않는다', () => {
   assert.equal(out, null);
 });
 
-test('설치된 hook은 새로 쓴 글에 번역투로 보이는 곳이 있으면 쓰기를 막지 않고 Claude에게 알린다', () => {
+test('설치된 hook은 새로 쓴 글에 번역투로 보이는 곳이 있으면 쓰기를 차단하지 않고 Claude에게 알린다', () => {
   /* 설치된 규칙 문서에 review-rules가 들어가지 않으면 이 알림은 아무 표시 없이 꺼집니다. */
   const target = scratch();
   install(target);
@@ -1081,7 +1081,7 @@ function runHookCommand(target, event, input = {}) {
   return spawnSync('sh', ['-c', command], { input: JSON.stringify(input), encoding: 'utf-8', cwd: target, env: envFor(target) });
 }
 
-test('회귀: clone한 직후 설치 명령을 실행하기 전에도 hook이 실패하지 않고 다시 설치하라는 안내를 남긴다', () => {
+test('Clone한 직후 설치 명령을 실행하기 전에도 hook이 실패하지 않고 다시 설치하라는 안내를 남긴다', () => {
   /* 설치 script가 복사한 hook script는 Git에서 제외되므로 새로 clone한 repository에는 없습니다. 예전에는 hook 셋이 event마다 "Cannot find module"로 실패했습니다. */
   const target = gitScratch();
   assert.equal(install(target).status, 0);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* 실제 model의 답변을 비교하는 script입니다. 유료 API를 쓰므로 --run을 줄 때만 model을 호출합니다. --with-hooks를 주면 이 도구를 설치한 프로젝트에서 hook과 skill이 실제로 동작합니다. 주지 않으면 모든 프로필의 프로젝트에서 hook과 skill, Claude Code의 내장 도구를 끕니다. */
+/* 실제 model의 답변을 비교하는 script입니다. 유료 API를 사용하므로 --run을 줄 때만 model을 호출합니다. --with-hooks를 주면 이 도구를 설치한 프로젝트에서 hook과 skill이 실제로 동작합니다. 주지 않으면 모든 프로필의 프로젝트에서 hook과 skill, Claude Code의 내장 도구를 끕니다. */
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -50,7 +50,7 @@ export function summarize(rows, rules) {
       overLength: 0, forbidden: 0, chars: 0, costUsd: 0, seconds: 0, firstAnswers: 0, firstCostUsd: 0, repeatAnswers: 0, repeatCostUsd: 0 });
     t.costUsd += row.costUsd ?? 0;
     t.seconds += row.seconds ?? 0;
-    /* 같은 요청을 다시 보내면 API가 처음 요청 때 cache에 저장해 둔 입력을 다시 읽으므로 비용이 줄어듭니다. 따라서 다시 보낸 요청의 비용은 따로 집계합니다. `run`이 없는 행은 처음 보낸 요청으로 봅니다. */
+    /* 같은 요청을 다시 보내면 API가 처음 요청 때 cache에 저장해 둔 입력을 다시 읽으므로 비용이 감소합니다. 따라서 다시 보낸 요청의 비용은 따로 집계합니다. `run`이 없는 행은 처음 보낸 요청으로 봅니다. */
     if ((row.run ?? 1) > 1) {
       t.repeatAnswers += row.answers.length;
       t.repeatCostUsd += row.costUsd ?? 0;
@@ -99,7 +99,7 @@ export function formatSummary(summary) {
   const count = (key) => profiles.map((p) => `${summary[p].answers}개 중 ${summary[p][key]}개`);
   /* `whenAny`로 넣는 항목은 모든 프로필에서 0이면 표에 넣지 않습니다. 그래서 이 항목을 추가하기 전에 README에 옮긴 표도 같은 명령으로 다시 만들 수 있습니다. */
   const whenAny = (key, label) => (profiles.some((p) => summary[p][key] > 0) ? [[label, count(key)]] : []);
-  /* 같은 요청을 다시 보낸 결과가 있으면 비용을 두 줄로 나눕니다. 그러면 다시 보낸 요청이 cache를 쓰지 못해 비용이 줄지 않은 경우를 표에서 바로 알아볼 수 있습니다. */
+  /* 같은 요청을 다시 보낸 결과가 있으면 비용을 두 줄로 나눕니다. 그러면 다시 보낸 요청이 cache를 쓰지 못해 비용이 감소하지 않은 경우를 표에서 바로 알아볼 수 있습니다. */
   const cost = profiles.some((p) => summary[p].repeatAnswers > 0)
     ? [['처음 보낸 요청에서 답변 하나에 든 평균 비용', profiles.map((p) => ratio(p, 'firstCostUsd', 'firstAnswers', 3, '$'))],
       ['같은 요청을 다시 보냈을 때 답변 하나에 든 평균 비용', profiles.map((p) => ratio(p, 'repeatCostUsd', 'repeatAnswers', 3, '$'))]]

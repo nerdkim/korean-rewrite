@@ -20,6 +20,7 @@ import { habitViolations } from './rules/habits.mjs';
 import { nativeVerbViolations } from './rules/native.mjs';
 import { tableCatchesWord } from './rules/terms.mjs';
 import { applyReplacements, asksForWording, mentions, wordsIn } from './replace.mjs';
+import { colonViolations, labelsIn } from './rules/colon.mjs';
 import { readabilityViolations } from './rules/readability.mjs';
 import { selfReferenceViolations } from './rules/selfReference.mjs';
 
@@ -38,6 +39,8 @@ function isGeneralReader(text, target, path, rules) {
  * `options.toolInput`이 true이면 도구에 넘기는 글로 봅니다. 이때는 답변과 마찬가지로 `chat-advisory-rules`에 든 규칙에 걸린 표현을 경고로 보고합니다.
  * `options.keep`은 사용자가 요청에 직접 쓴 낱말의 집합입니다. 외래어 표기, 프로젝트 표기, 오타 규칙은 이 낱말을 위반으로 보고하지 않습니다.
  * `options.anyRegister`가 true이면 사용자가 말투를 정한 답변으로 보고 말투와 명령 어미를 검사하지 않습니다.
+ * `options.labels`는 사용자가 요청에 콜론을 붙여 쓴 이름표의 집합입니다. 이 이름표 뒤의 콜론은 위반으로 보고하지 않습니다.
+ * `options.anyColon`이 true이면 콜론을 검사하지 않습니다.
  * `options.bot`이 true이면 bot이 쓴 글로 봅니다. 이때만 bot이 자기 자신을 1인칭으로 부른 곳을 찾는 `self-reference` 규칙을 적용합니다.
  */
 export function checkText(input, rules, target = 'chat', options = {}) {
@@ -58,7 +61,7 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     const comments = koreanCommentsOf(rawText, options.path);
     if (comments.trim().length === 0) return [];
     /* 뽑아낸 주석은 문서와 같은 규칙(`doc`)으로 다시 검사합니다. */
-    return checkText(comments, rules, 'doc', { inFence: false, generalReader });
+    return checkText(comments, rules, 'doc', { inFence: false, generalReader, comment: true });
   }
 
   /* 도구에 넘기는 글과 답변에서는 `chat-advisory-rules`에 든 규칙에 걸린 표현도 경고로 보고합니다. */
@@ -86,6 +89,8 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     ...attributionViolations(text, rules),
     ...notationViolations(text, rules, rawText),
     ...readabilityViolations(text, rules, target),
+    /* Agent에게 주는 prompt와 일반 독자용 글에서는 콜론을 검사하지 않습니다. */
+    ...(generalReader || options.anyColon === true || (toolInput && target === 'doc') ? [] : colonViolations(text, rules, { raw: rawText, target, comment: options.comment, labels: options.labels })),
     ...(options.bot === true ? selfReferenceViolations(text, rules) : []),
   ];
 
@@ -114,12 +119,14 @@ export const RECENT_REQUESTS = 5;
 /*
  * 답변을 검사할 때 `checkText`에 넘길 값을 요청에서 정합니다. `recent`는 이번 요청을 포함한 최근 요청을 이어 붙인 글입니다.
  * 사용자가 프로젝트와 다른 말투로 써 달라고 했거나 글을 다듬어 달라고 했으면 답변의 말투를 검사하지 않습니다. `조금 더 짧게 써줘`처럼 말투를 다시 말하지 않은 요청에서도 앞에서 정한 말투를 지키도록 최근 요청까지 봅니다.
- * 일반 독자가 읽을 글을 부탁했으면 IT 용어 표와 보고서 용어 규칙을 적용하지 않습니다.
+ * 일반 독자가 읽을 글을 부탁했으면 IT 용어 표, 보고서 용어, 콜론 규칙을 적용하지 않습니다. 글을 다듬어 달라고 했을 때도 콜론을 검사하지 않습니다.
  */
 export const answerOptions = (request, rules, recent = request) => ({
   keep: wordsIn(request, rules),
   anyRegister: mentions(recent, (rules.registerRequests ?? []).filter((word) => word !== rules.register)) || mentions(request, rules.wordingRequests),
   generalReader: mentions(request, rules.generalReaderRequests),
+  anyColon: mentions(request, rules.wordingRequests),
+  labels: labelsIn(request, rules),
 });
 
 /* 글에서 정해진 낱말을 바꿉니다. 답변과 commit 메시지에서는 `message-replace-rules`에 든 규칙도 적용합니다. 문서와 소스 주석에서 IT 용어 표에 걸리는 낱말은 검사기가 영어 원어로 쓰라고 알리므로 외래어 표기를 바꾸지 않습니다. `options.request`는 사용자의 요청이고 나머지는 `checkText`와 `applyReplacements`에 넘기는 값과 같습니다. */

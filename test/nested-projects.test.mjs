@@ -108,7 +108,7 @@ test('PreToolUse hook은 하위 프로젝트의 파일을 그 프로젝트의 �
   const top = writeWith(project, 'docs/a.md', TERM_TEXT);
   assert.equal(decisionOf(top), 'deny', 'Session 프로젝트의 파일은 IT 용어 표가 있는 규칙으로 검사합니다');
   assert.match(top.hookSpecificOutput.permissionDecisionReason, /"서버"/);
-  assert.equal(writeWith(project, 'sub/docs/a.md', TERM_TEXT), null, '하위 프로젝트의 규칙 문서는 IT 용어 표가 비어 있으므로 hook이 음차를 막지 않습니다');
+  assert.equal(writeWith(project, 'sub/docs/a.md', TERM_TEXT), null, '하위 프로젝트의 규칙 문서는 IT 용어 표가 비어 있으므로 hook이 음차를 차단하지 않습니다');
   const nested = writeWith(project, 'sub/docs/a.md', PASSIVE_TEXT);
   assert.equal(decisionOf(nested), 'deny', '하위 프로젝트의 규칙 문서에 남은 규칙은 그대로 적용합니다');
   assert.match(nested.hookSpecificOutput.permissionDecisionReason, /double-passive/);
@@ -146,7 +146,7 @@ test('프로젝트 밖에 설치한 hook은 프로젝트에 규칙 문서가 없
   assert.ok(rules.stdout.includes(`규칙을 읽은 곳: ${join(home, '.korean-style', 'rules.md')}`), rules.stdout);
 });
 
-test('회귀: 이 도구의 repository에서 실행한 script는 규칙 문서가 없는 프로젝트에서 `docs/rules.md`를 찾는다', () => {
+test('이 도구의 repository에서 실행한 script는 규칙 문서가 없는 프로젝트에서 `docs/rules.md`를 찾는다', () => {
   const bare = mkdtempSync(join(tmpdir(), 'korean-style-bare-'));
   assert.equal(rulesDocPath(bare), join(bare, 'docs', 'rules.md'));
   const project = layout();

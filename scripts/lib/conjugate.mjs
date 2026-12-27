@@ -15,11 +15,13 @@ const CONTRACTED = { 8: 9, 13: 14, 18: 4, 20: 6, 0: 0, 1: 1, 4: 4, 5: 5, 6: 6 };
 
 /* 활용형 뒤에 이어질 수 있는 글자입니다. */
 const AFTER = {
-  open: /^(?:고|며|면|지|는|기|려|도록|자|니|겠|거나|거든|던|든|시|십|셨|셔|세|신|실|므로|게|곤|다|더|네|냐|나|되|라|러|오|죠)[가-힣]*$/u,
-  closed: /^(?:고|지|는|기|도록|자|니|겠|거나|거든|던|든|게|곤|다|더|네|냐|나|되|죠)[가-힣]*$/u,
+  open: /^(?:고|며|면|지|는|느|기|려|도록|자|니|겠|거나|거든|던|든|시|십|셨|셔|세|신|실|므로|게|곤|다|더|네|냐|나|되|라|러|오|죠)[가-힣]*$/u,
+  closed: /^(?:고|지|는|느|기|도록|자|니|겠|거나|거든|던|든|게|곤|다|더|네|냐|나|되|죠)[가-힣]*$/u,
   rieul: /^(?:고|며|면|지|기|려|도록|자|겠|거나|거든|던|든|므로|게|곤|다|더|되|러|죠)[가-힣]*$/u,
-  dropped: /^(?:는|니|시|십|셨|셔|세|신|실|네|냐|나|오)[가-힣]*$/u,
-  linked: /^(?:며|면|려|니|므로|시|십|셨|셔|세|신|실|러|나)[가-힣]*$/u,
+  dropped: /^(?:는|느|니|시|십|셨|셔|세|신|실|네|냐|나|오)[가-힣]*$/u,
+  linked: /^(?:며|면|려|니|므로|시|십|셨|셔|세|신|실|라|러|나)[가-힣]*$/u,
+  plain: /^(?:다|단|답|대)[가-힣]*$/u,
+  single: /^(?:고|며|면|거나|겠|던|도록|므로)[가-힣]*$/u,
   n: /^(?:들|(?:다|데|지|가|걸|만)[가-힣]*)?$/u,
   l: /^(?:수록|(?:지|까|게|래|걸|만)[가-힣]*)?$/u,
   b: /^(?:니다|니까|시다)[가-힣]*$/u,
@@ -28,6 +30,9 @@ const AFTER = {
   noun: /^(?:이|가|을|를|은|는|의|에|도|만|과|와|으로|로|까지|부터|입니다|이며|이고|이나)?$/u,
 };
 
+/* 다음 어절이 `않다`인지 봅니다. */
+const NEXT_IS_NOT = /^\s+않/u;
+
 const TARGETS = {
   하다: { stem: '하', n: '한', l: '할', b: '합', eo: '해', ss: '했', long: '하여' },
   되다: { stem: '되', n: '된', l: '될', b: '됩', eo: '되어', ss: '됐', long: '되어' },
@@ -35,7 +40,7 @@ const TARGETS = {
 
 const longestFirst = (forms) => forms.sort((a, b) => b[0].length - a[0].length);
 
-/* `[활용형, 대신 쓸 말, 뒤에 이어질 글자]` 목록입니다. */
+/* `[활용형, 대신 쓸 말, 뒤에 이어질 글자, 다음 어절]` 목록입니다. 다음 어절은 정해진 활용형에만 있습니다. */
 export function verbForms(from, to) {
   const stem = from.endsWith('다') ? from.slice(0, -1) : '';
   const last = syllable(stem.at(-1));
@@ -44,6 +49,16 @@ export function verbForms(from, to) {
   const noun = to.slice(0, -2);
   const bright = last.vowel === 0 || last.vowel === 8;
   const form = (text, key, rest) => [text, noun + target[key], rest];
+  if (last.final === FINALS.l && stem.length === 1) {
+    /* `늘다`, `줄다`처럼 어간이 한 글자이고 `ㄹ` 받침이 있으면 `는`, `늘`, `줄`, `준`, `줄게`처럼 다른 낱말과 형태가 같은 활용형이 많습니다. 그래서 헷갈리지 않는 활용형만 찾습니다. */
+    return longestFirst([
+      form(stem, 'stem', AFTER.single),
+      /* `줄지`는 `확인해 줄지`에 쓴 `주다`의 활용형과 형태가 같으므로 `줄지 않다`로 쓸 때만 찾습니다. */
+      [`${stem}지`, `${noun}${target.stem}지`, /^(?:는|도)?$/u, NEXT_IS_NOT],
+      form(stem + (bright ? '아' : '어'), 'eo', AFTER.eo),
+      form(stem + (bright ? '았' : '었'), 'ss', AFTER.ss),
+    ]);
+  }
   if (last.final === FINALS.l) {
     /* `만들다`가 `만드는`, `만듭니다`로 활용하는 것처럼 `ㄹ` 받침이 빠지는 활용형입니다. */
     return longestFirst([
@@ -60,6 +75,8 @@ export function verbForms(from, to) {
   if (last.final !== 0) {
     return longestFirst([
       form(stem, 'stem', AFTER.closed),
+      /* `하다`와 `되다`는 어간에 받침이 없으므로 `-는다`가 아니라 `-ㄴ다`를 붙입니다. 그래서 `막는다`는 `차단한다`로 치환합니다. */
+      form(`${stem}는`, 'n', AFTER.plain),
       form(`${stem}으`, 'stem', AFTER.linked),
       form(`${stem}은`, 'n', AFTER.n),
       form(`${stem}을`, 'l', AFTER.l),
@@ -105,7 +122,7 @@ const formsFor = (from, to) => {
 
 /* 표에 적은 동사가 나온 자리입니다. `exempt`에 적은 구절 안에서 시작한 동사는 뺍니다. */
 export function findVerbs(text, table, exempt = []) {
-  const forms = longestFirst([...(table ?? [])].flatMap(([from, to]) => formsFor(from, to).map(([form, right, rest]) => [form, right, rest, from])));
+  const forms = longestFirst([...(table ?? [])].flatMap(([from, to]) => formsFor(from, to).map(([form, right, rest, next]) => [form, right, rest, from, next])));
   if (forms.length === 0) return [];
   const spans = exempt.filter((phrase) => phrase.length > 0).flatMap((phrase) => {
     const found = [];
@@ -114,7 +131,7 @@ export function findVerbs(text, table, exempt = []) {
   });
   const hits = [];
   for (const { 0: word, index } of text.matchAll(/(?<![가-힣])[가-힣]+/gu)) {
-    const found = forms.find(([form, , rest]) => word.startsWith(form) && rest.test(word.slice(form.length)));
+    const found = forms.find(([form, , rest, , next]) => word.startsWith(form) && rest.test(word.slice(form.length)) && (next === undefined || next.test(text.slice(index + word.length))));
     if (found === undefined || spans.some(([start, end]) => start <= index && index < end)) continue;
     hits.push({ key: found[3], from: found[0], to: found[1], index, word });
   }

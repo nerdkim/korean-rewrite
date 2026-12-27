@@ -20,6 +20,7 @@ export const REWRITE_PROMPT = [
   '',
   '- 보고서와 검토 의견에 쓴 일상어는 그 분야의 계약서, 법령, 공문에 나오는 용어로 변경하십시오. 예를 들면 `배상할 돈`은 `손해배상금`으로 씁니다.',
   '- 이름표 뒤에 이어 쓴 문장과 문장 속 계산식은 결론부터 문장으로 서술하십시오.',
+  '- 이름표나 문장 뒤에 콜론을 쓰지 마십시오. `**검증:** 통과`는 `검증을 통과했습니다.`처럼 이름표에 든 말을 넣은 문장으로 쓰고, 여러 항목을 같은 기준으로 비교할 때만 표로 정리하십시오.',
   '- 수치가 많은 문장에서는 결론에 필요하지 않은 수치를 삭제하십시오. 모두 필요하면 두 문장으로 나누고, 같은 기준으로 비교하는 수치는 표로 정리하십시오.',
   '- 괄호 안의 나열은 필요하면 문장이나 목록으로 쓰고, 필요하지 않으면 건수만 쓰십시오.',
   '- 습관처럼 붙인 인사와 묻지 않은 제안은 삭제하십시오. 이 부분이 모두 그런 문장이면 `<answer></answer>`만 쓰십시오.',
@@ -158,7 +159,7 @@ function lostContent(draft, next, problemsIn) {
   return lost === undefined ? null : `문제가 없던 문장이 사라졌습니다: ${lost.text.trim()}`;
 }
 
-/* Claude가 수정한 글을 확인해 표시할 글을 돌려줍니다. 형식이 맞지 않거나, 허용한 길이를 넘었거나, 문제가 없던 문장이나 코드가 사라졌거나, 사실이 달라졌거나, 오류가 늘었거나, 영어로 쓴 IT 용어를 한글로 바꿨으면 초안을 돌려줍니다. 앞뒤의 빈 줄은 초안과 같게 둡니다. */
+/* Claude가 수정한 글을 확인해 표시할 글을 돌려줍니다. 형식이 맞지 않거나, 허용한 길이를 넘었거나, 문제가 없던 문장이나 코드가 사라졌거나, 사실이 달라졌거나, 오류가 증가했거나, 영어로 쓴 IT 용어를 한글로 바꿨으면 초안을 돌려줍니다. 앞뒤의 빈 줄은 초안과 같게 둡니다. */
 export function acceptAnswer({ draft, reply, request = '', recent = request }, rules) {
   const problemsIn = (text) => answerProblems(text, rules, request, recent);
   const keep = (reason) => ({ text: draft, accepted: false, reason });
@@ -180,7 +181,7 @@ export function acceptAnswer({ draft, reply, request = '', recent = request }, r
   if (lost !== null) return keep(lost);
   const text = autoReplace(`${/^\s*/u.exec(draft)[0]}${body}${/\s*$/u.exec(draft)[0]}`, rules, 'chat', { request }).text;
   const [found, foundBefore] = [text, draft].map((value) => checkText(value, rules, 'chat', answerOptions(request, rules, recent)));
-  if (blockingViolations(found).length > blockingViolations(foundBefore).length) return keep('오류가 늘었습니다.');
+  if (blockingViolations(found).length > blockingViolations(foundBefore).length) return keep('오류가 증가했습니다.');
   const koreanTerms = (violations) => violations.filter((v) => KOREAN_TERMS.has(v.rule)).length;
   if (koreanTerms(found) > koreanTerms(foundBefore)) return keep('영어로 쓴 IT 용어를 한글로 변경했습니다.');
   return { text, accepted: true, reason: null };

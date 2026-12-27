@@ -67,7 +67,7 @@ function run() {
     const requests = recentUserPrompts(input.transcript_path ?? '', RECENT_REQUESTS);
     prompt = requests.at(-1) ?? '';
     answer = typeof input.last_assistant_message === 'string' ? input.last_assistant_message : '';
-    /* 답변에 검사기가 막는 오류가 있으면 Stop hook이 답변을 다시 쓰게 합니다. 따라서 이 답변은 검토에서 뺍니다. */
+    /* 검사기가 답변에서 오류를 찾으면 Stop hook이 답변을 다시 쓰게 합니다. 따라서 이 답변은 검토에서 뺍니다. */
     if (answer.length > 0 && blockingViolations(checkText(answer, rules, 'chat', answerOptions(prompt, rules, requests.join('\n')))).length > 0) answer = null;
   }
   if (entries === null || typeof input.session_id !== 'string') process.exit(0);

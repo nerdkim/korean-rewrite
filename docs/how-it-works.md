@@ -2,7 +2,7 @@
 
 README와 [설치와 사용](usage.md)에서 다루지 않는 내부 동작을 설명합니다.
 
-Claude는 session에서 처음 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출합니다. Skill에는 처음부터 한국어로 생각하는 원칙과 작성 순서가 들어 있습니다. Claude가 쓴 글은 검사기가 프로젝트 규칙과 대조합니다. 규칙 문서에 정한 낱말은 코드가 바로 변경합니다. Hook은 skill을 호출하기 전에 쓴 글과 검사기가 오류를 찾은 글을 파일, commit, PR에 쓰지 못하게 막습니다. 답변은 Claude Code plugin인 답변 확인 mod가 화면에 표시하기 전에 문단마다 확인하고, 문제가 있는 문단만 Claude에게 수정하게 합니다. Mod가 동작하지 않고 hook만 실행되는 session에서는 Stop hook이 표시된 답변을 검사하고, 오류가 있으면 한 번 다시 쓰게 합니다. 기존 파일을 수정할 때는 이번 편집으로 새로 발생한 오류만 막습니다. Claude가 요청을 마치면 검토 hook이 그 요청에서 쓴 한국어를 검토 model에게 따로 보내 다시 읽게 합니다.
+Claude는 session에서 처음 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출합니다. Skill에는 처음부터 한국어로 생각하는 원칙과 작성 순서가 들어 있습니다. Claude가 쓴 글은 검사기가 프로젝트 규칙과 대조합니다. 규칙 문서에 정한 낱말은 코드가 바로 변경합니다. Hook은 skill을 호출하기 전에 쓴 글과 검사기가 오류를 찾은 글을 파일, commit, PR에 쓰지 못하게 차단합니다. 답변은 Claude Code plugin인 답변 확인 mod가 화면에 표시하기 전에 문단마다 확인하고, 문제가 있는 문단만 Claude에게 수정하게 합니다. Mod가 동작하지 않고 hook만 실행되는 session에서는 Stop hook이 표시된 답변을 검사하고, 오류가 있으면 한 번 다시 쓰게 합니다. 기존 파일을 수정할 때는 이번 편집으로 새로 발생한 오류만 차단합니다. Claude가 요청을 마치면 검토 hook이 그 요청에서 쓴 한국어를 검토 model에게 따로 보내 다시 읽게 합니다.
 검사기는 Node.js 프로그램이고 규칙 문서에 적힌 목록과 한도에 따라 글을 검사합니다. Model을 호출하거나 network에 접속하지 않으므로 같은 글을 같은 규칙으로 검사하면 결과도 항상 동일합니다.
 
 ```mermaid
@@ -38,13 +38,13 @@ flowchart LR
 사용자가 prompt를 보낼 때마다 UserPromptSubmit hook(`userprompt.mjs`)이 그 prompt에 안내를 덧붙여 Claude에게 전합니다. 이 session에서 skill을 아직 호출하지 않았으면 한국어를 쓰기 전에 Skill 도구로 `korean-rewrite` skill을 호출하라고 안내합니다. 이미 호출했으면 Skill 도구로 다시 호출하지 말고 skill에 적힌 절차를 따르라고 안내합니다. 어느 쪽이든 구상할 때부터 한국어로 생각하라는 안내도 붙입니다.
 
 이 문서에서 요청 하나는 사용자가 prompt를 보낸 뒤 Claude가 답을 마칠 때까지를 말합니다. Claude Code는 이 단위를 turn이라고 부릅니다.
-Claude가 이 session에서 skill을 호출하지 않은 채 한국어를 쓰려 하면 hook이 아래 표의 시점에 막습니다. 답변은 막을 수 없으므로 다시 쓰게 합니다. 다만 이번에 쓰는 글에 든 한글이 규칙 문서의 `writing-skill-min-hangul`에 적은 수보다 적으면 skill을 요구하지 않습니다.
+Claude가 이 session에서 skill을 호출하지 않은 채 한국어를 쓰려 하면 hook이 아래 표의 시점에 이를 차단합니다. 답변은 차단할 수 없으므로 다시 쓰게 합니다. 다만 이번에 쓰는 글에 든 한글이 규칙 문서의 `writing-skill-min-hangul`에 적은 수보다 적으면 skill을 요구하지 않습니다.
 
 | 시점 | 보는 글 | Skill을 호출하지 않았을 때 |
 | --- | --- | --- |
-| 검사하는 파일에 쓰기 직전(`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) | 이번에 새로 쓰는 내용 | 쓰기를 막고 skill을 호출한 뒤 다시 쓰라고 안내합니다 |
-| 사용자에게 묻거나 계획을 올리거나 파일을 보내기 직전(`AskUserQuestion`, `ExitPlanMode`, `SendUserFile`) | `chat-tool-fields`에 적은 필드 | 도구 실행을 막고 skill을 호출한 뒤 다시 시도하라고 안내합니다 |
-| `git commit`으로 commit하거나 `gh pr`, `gh issue`로 글을 올리기 직전(`Bash`) | Commit 메시지, PR과 issue의 제목과 설명 | 명령을 막고 skill을 호출한 뒤 다시 실행하라고 안내합니다 |
+| 검사하는 파일에 쓰기 직전(`Write`, `Edit`, `MultiEdit`, `NotebookEdit`) | 이번에 새로 쓰는 내용 | 쓰기를 차단하고 skill을 호출한 뒤 다시 쓰라고 안내합니다 |
+| 사용자에게 묻거나 계획을 올리거나 파일을 보내기 직전(`AskUserQuestion`, `ExitPlanMode`, `SendUserFile`) | `chat-tool-fields`에 적은 필드 | 도구 실행을 차단하고 skill을 호출한 뒤 다시 시도하라고 안내합니다 |
+| `git commit`으로 commit하거나 `gh pr`, `gh issue`로 글을 올리기 직전(`Bash`) | Commit 메시지, PR과 issue의 제목과 설명 | 명령을 차단하고 skill을 호출한 뒤 다시 실행하라고 안내합니다 |
 | 답변을 마칠 때(Stop) | 최종 답변 | Skill을 호출한 뒤 답변을 다시 쓰라고 요구합니다 |
 
 Hook은 transcript를 보고 이 session에서 Skill 도구로 이 skill을 호출한 기록을 찾습니다. 마지막으로 대화를 압축한 지점 뒤를 보고, 압축한 적이 없으면 session 처음부터 봅니다. 이번 요청에서 호출한 기록은 압축 지점 앞에 있어도 skill을 호출한 것으로 봅니다.
@@ -52,19 +52,19 @@ Hook은 transcript를 보고 이 session에서 Skill 도구로 이 skill을 호�
 Claude가 이미 불러온 skill을 Skill 도구로 다시 호출하면 Claude Code 2.1.310은 본문을 다시 넣지 않고 `Skill /korean-rewrite is already loaded above; instructions unchanged.`라는 안내만 대화에 남깁니다. 요청마다 다시 호출하게 해도 본문은 다시 들어가지 않고 이 안내만 화면에 남으므로 hook은 session에서 한 번 호출한 skill을 다시 요구하지 않습니다. 압축 지점, `invoked_skills` 첨부, 이 안내가 transcript에 남는 형식은 Claude Code 2.1.310에서 확인했습니다.
 Subagent가 도구를 호출해도 Claude Code는 hook에 main session의 transcript 경로를 넘깁니다. 그래서 hook은 `agent_id`로 `<세션 ID>/subagents/agent-<agent_id>.jsonl`을 찾아 그 subagent가 skill을 호출했는지 봅니다.
 
-Hook은 skill을 호출하지 않았다는 이유로 막은 횟수와 작성 agent에게 글을 맡겼는지를 이번 요청 안에서만 확인합니다. 이번 요청은 사용자가 직접 보낸 마지막 메시지 뒤에서 시작합니다. Claude Code는 도구 결과, skill 본문, background agent가 끝났다는 알림, 대화를 압축한 요약도 사용자 메시지로 기록하지만 hook은 이런 줄을 사용자가 보낸 메시지로 보지 않습니다.
+Hook은 skill을 호출하지 않았다는 이유로 차단한 횟수와 작성 agent에게 글을 맡겼는지를 이번 요청 안에서만 확인합니다. 이번 요청은 사용자가 직접 보낸 마지막 메시지 뒤에서 시작합니다. Claude Code는 도구 결과, skill 본문, background agent가 끝났다는 알림, 대화를 압축한 요약도 사용자 메시지로 기록하지만 hook은 이런 줄을 사용자가 보낸 메시지로 보지 않습니다.
 
 Hook은 다음 경우에도 skill을 요구하지 않습니다.
 
 - `writing-skill`의 값이 비어 있거나 프로젝트의 `.claude/skills/`와 사용자 설정 directory의 `skills/` 어디에도 그 skill이 없을 때
 - Transcript를 읽지 못할 때
-- 같은 요청에서 skill을 호출하지 않았다는 이유로 이미 두 번 막았을 때
+- 같은 요청에서 skill을 호출하지 않았다는 이유로 이미 두 번 차단했을 때
 - 도구가 `Task`나 `Agent`일 때
 - 프로젝트 밖의 파일, `skip-globs`에 든 경로의 파일, 검사하지 않는 확장자의 파일에 쓸 때
 
 첫 번째 조건의 사용자 설정 directory는 `CLAUDE_CONFIG_DIR` 환경 변수에 적힌 경로이고, 이 환경 변수가 없으면 home directory의 `.claude/`입니다. Hook은 Claude Code처럼 이 directory의 `skills/`와 `agents/`도 확인합니다. 그래서 이 도구를 프로젝트 밖에 설치하고 skill과 agent를 사용자 설정 directory에만 두어도 hook은 skill과 작성 agent를 요구합니다.
 
-세 번째 조건은 Skill 도구를 쓸 수 없는 환경에서 Claude가 계속 막히지 않게 하려고 둔 것입니다.
+세 번째 조건은 Skill 도구를 사용할 수 없는 환경에서 Claude가 계속 막히지 않게 하려고 둔 것입니다.
 네 번째 조건은 subagent prompt를 영어로 써도 되기 때문에 둔 것입니다. 이때도 hook은 오류가 있는지는 검사합니다.
 같은 요청에서 작성 agent에게 글을 맡겼을 때도 skill을 요구하지 않습니다. 작성 agent의 frontmatter에 이 skill을 미리 불러오도록 적어 두었기 때문입니다.
 
@@ -82,7 +82,7 @@ Agent 파일의 본문은 메모의 `꼭 담을 내용`은 모두 쓰고 `참고
 
 UserPromptSubmit hook은 skill 안내에 작성 agent 안내도 붙입니다. 파일, commit 메시지, PR과 issue에 올리는 글에 한 번에 쓰는 한글이 `writer-agent-min-hangul`에 적은 수 이상이면 이 agent에게 맡기라는 안내입니다. 돌려받은 글에서 `빠진 정보:` 줄은 빼고 그 내용을 사용자에게 알리라고도 안내합니다. `writer-agent-answer-min-hangul`이 0보다 크면 답변도 안내에 넣습니다.
 
-PreToolUse hook은 skill을 호출했는지 보기 전에 이 agent를 호출했는지 먼저 확인합니다. 다음 세 조건을 모두 갖추면 도구 실행을 막습니다.
+PreToolUse hook은 skill을 호출했는지 보기 전에 이 agent를 호출했는지 먼저 확인합니다. 다음 세 조건을 모두 갖추면 도구 실행을 차단합니다.
 
 - 이번에 쓰는 글이 파일 내용, commit 메시지, PR이나 issue에 올리는 글입니다. 질문, 계획, 파일 설명처럼 `chat-tool-fields`로 검사하는 글에는 이 agent를 요구하지 않습니다.
 - 그 글에 든 한글이 `writer-agent-min-hangul`에 적은 수 이상입니다. 소스 파일에서는 주석에 든 한글만 계산에 넣습니다. `Edit` 도구로 기존 블록 주석의 안쪽 줄만 수정하면 새 문자열에 주석 표시가 없으므로 그 줄의 한글은 계산에 넣지 않습니다.
@@ -92,7 +92,7 @@ Stop hook은 `writer-agent-answer-min-hangul`을 기준으로 답변에 같은 �
 
 Background로 호출한 agent가 끝나면 Claude Code는 그 알림을 `origin.kind`가 `task-notification`인 사용자 메시지로 기록합니다. Hook은 이 알림을 사용자가 보낸 메시지로 보지 않습니다. 그래서 알림을 받은 뒤에 쓰는 글도 agent를 호출한 요청 안에서 쓴 글로 봅니다. 이 기록 형식은 Claude Code 2.1.310에서 확인했습니다.
 
-Hook은 subagent가 쓰는 글에는 이 agent를 요구하지 않습니다. 같은 요청에서 이 agent를 호출하지 않았다는 이유로 두 번 막았으면 그 뒤로는 이 이유로 막지 않습니다. `writer-agent`의 값이 비어 있거나 프로젝트의 `.claude/agents/`와 사용자 설정 directory의 `agents/` 어디에도 그 agent가 없을 때도 요구하지 않습니다.
+Hook은 subagent가 쓰는 글에는 이 agent를 요구하지 않습니다. 같은 요청에서 이 agent를 호출하지 않았다는 이유로 두 번 차단했으면 그 뒤로는 이 이유로 차단하지 않습니다. `writer-agent`의 값이 비어 있거나 프로젝트의 `.claude/agents/`와 사용자 설정 directory의 `agents/` 어디에도 그 agent가 없을 때도 요구하지 않습니다.
 
 ## 답변을 표시하기 전에 확인하는 방식
 
@@ -120,12 +120,12 @@ Mod는 script를 실행할 때 이번 요청을 포함한 최근 요청 5개를 
 
 - Claude Code 버전이 2.1.287보다 낮거나 Desktop 앱 버전이 2.1.286보다 낮은 경우
 - `--plugin-dir` 없이 `claude -p`를 실행한 경우
-- 조직 설정이 사용자가 설치한 mod만 막은 경우
+- 조직 설정이 사용자가 설치한 mod만 차단한 경우
 
 다음 경우에는 Stop hook도 실행되지 않아 답변을 확인하지 못합니다.
 
 - 프로젝트 folder를 신뢰하지 않은 경우
-- `disableAllHooks`를 켰거나 조직 설정이 사용자의 hook까지 막은 경우
+- `disableAllHooks`를 켰거나 조직 설정이 사용자의 hook까지 차단한 경우
 
 규칙 문서를 읽지 못하거나 script가 없어도 답변을 그대로 표시합니다.
 
@@ -133,7 +133,7 @@ Mod는 home directory인 `~`에만 설치해도 모든 프로젝트에서 동작
 
 ## 낱말을 자동으로 변경하는 방식
 
-정해진 낱말을 변경하는 일은 판단이 필요 없습니다. Claude에게 다시 쓰게 하면 시간과 비용만 추가되므로 코드가 바로 변경합니다. 낱말은 뜻이 하나로 정해진 것만 변경합니다. `백업`처럼 IT 용어로도 일반적인 뜻으로도 쓰는 낱말은 변경하지 않고 경고로만 알립니다.
+정해진 낱말을 변경하는 일은 판단이 필요 없습니다. Claude에게 다시 쓰게 하면 시간과 비용만 추가되므로 코드가 바로 변경합니다. 낱말은 뜻이 하나로 정해졌거나 함께 쓴 말로 뜻을 정할 수 있는 것만 변경합니다. `백업`처럼 IT 용어로도 일반적인 뜻으로도 쓰는 낱말은 변경하지 않고 경고로만 알립니다.
 
 | 변경하는 글 | 변경하는 주체 | 시점 |
 | --- | --- | --- |
@@ -145,13 +145,13 @@ Mod는 home directory인 `~`에만 설치해도 모든 프로젝트에서 동작
 
 계획과 agent에게 주는 prompt는 변경하지 않습니다. Auto mode에서는 질문과 파일 설명도 변경하지 않습니다.
 
-문장이 어색해지지 않도록 조사도 받침에 맞춰 변경합니다. 예를 들어 `콘셉트를`은 `컨셉을`로 변경합니다. 답변과 commit 메시지처럼 파일이 아닌 글에서는 동사도 활용형까지 찾아 `고쳤습니다`를 `수정했습니다`로 변경합니다. Hook은 변경한 낱말을 Claude에게 알립니다.
+문장이 어색해지지 않도록 조사도 받침에 맞춰 변경합니다. 예를 들어 `콘셉트를`은 `컨셉을`로 변경합니다. 답변과 commit 메시지처럼 파일이 아닌 글에서는 동사도 활용형까지 찾아 `고쳤습니다`를 `수정했습니다`로 변경합니다. `막다`, `늘다` 같은 동사는 함께 쓴 말도 확인합니다. 그래서 `재발을 막습니다`는 `재발을 방지합니다`로, `접속을 막습니다`는 `접속을 차단합니다`로 변경합니다. Hook은 변경한 낱말을 Claude에게 알립니다.
 
 코드나 따옴표 안처럼 변경하지 않는 곳은 [검사 규칙](rules.md#낱말-자동-치환)에 있습니다.
 
 ## 요청을 마친 뒤 검토 model이 다시 읽게 하는 방식
 
-검사기는 규칙 문서에 적힌 낱말과 구절을 찾습니다. 낱말 하나하나가 맞는 한국어이면 문장이 어색해도 검사기는 찾지 못합니다. `항목 942개 가운데 최근 200개를 표시했습니다. 앞선 항목은 journal 원문에 있습니다.`의 `앞선 항목`이 그런 예입니다. 이런 문장은 사례마다 규칙을 추가해도 다음 사례를 막지 못합니다.
+검사기는 규칙 문서에 적힌 낱말과 구절을 찾습니다. 낱말 하나하나가 맞는 한국어이면 문장이 어색해도 검사기는 찾지 못합니다. `항목 942개 가운데 최근 200개를 표시했습니다. 앞선 항목은 journal 원문에 있습니다.`의 `앞선 항목`이 그런 예입니다. 이런 문장은 사례마다 규칙을 추가해도 다음 사례를 찾지 못합니다.
 
 Skill에는 다 쓴 글을 다시 읽으라고 적어 두었습니다. 그러나 Claude가 글을 정말 다시 읽는지는 Claude 안에서 일어나는 일이라 hook이 확인할 수 없습니다. Transcript에도 thinking 본문이 남지 않습니다.
 
@@ -180,7 +180,7 @@ Claude가 요청을 마칠 때(Stop) 검토 hook(`scripts/hooks/review.mjs`)이 
 claude -p --model <모델> --system-prompt <검토 지시> --tools "" --setting-sources "" --strict-mcp-config --no-session-persistence --output-format json
 ```
 
-이 session은 도구와 MCP server를 쓰지 않고 설정 파일도 읽지 않습니다. 검토 hook은 이 명령을 빈 임시 directory에서 실행하므로 프로젝트의 hook과 CLAUDE.md가 끼어들지 않습니다. 환경 변수 `KOREAN_STYLE_REVIEWING`도 `1`로 정합니다. 그러면 검토 model의 session에서 검토 hook이 다시 실행되어도 바로 끝납니다.
+이 session은 도구와 MCP server를 사용하지 않고 설정 파일도 읽지 않습니다. 검토 hook은 이 명령을 빈 임시 directory에서 실행하므로 프로젝트의 hook과 CLAUDE.md가 끼어들지 않습니다. 환경 변수 `KOREAN_STYLE_REVIEWING`도 `1`로 정합니다. 그러면 검토 model의 session에서 검토 hook이 다시 실행되어도 바로 끝납니다.
 
 검토 지시는 `scripts/lib/review.mjs`의 `REVIEWER_PROMPT`에 있습니다. 검토 지시는 skill의 '상황에 맞는 용어', '실무 표현', '용어 표기', '쓰지 않는 표현' 절과 참고 파일 `references/wording.md`를 기준으로 삼습니다. 검토 지시는 AI가 쓴 한국어에 낱말 하나하나는 맞는데 한국 사람이라면 그 문맥에서 쓰지 않을 말이 섞인다고 알려 줍니다. 그리고 한국어를 모국어로 쓰는 개발자라면 쓰지 않을 표현을 줄마다 따져 모두 찾으라고 합니다. 낱말이 사전에 있고 뜻이 통해도 한국 개발자가 그 자리에 쓰지 않는 말이면 지적하라고도 합니다.
 
@@ -254,7 +254,7 @@ claude -p --model <모델> --system-prompt <검토 지시> --tools "" --setting-
 - 파일이 속한 프로젝트의 규칙에서 `skip-globs` 경로에 든 파일. 하위 프로젝트(`.korean-style/rules.md`를 따로 둔 directory)에 든 파일은 그 하위 프로젝트의 규칙으로 뺄지 정합니다.
 - 프로젝트 밖 파일
 - 결과가 오류로 끝난 도구 호출
-- 검사기가 막는 오류가 있어 Stop hook이 다시 쓰게 하는 답변
+- 검사기가 오류를 찾아 Stop hook이 다시 쓰게 하는 답변
 
 사용자 문장을 찾을 때 검토 hook은 숫자와 `{count}` 같은 자리 표시를 같은 기호로 변경하고 공백을 삭제한 뒤 비교합니다. 그래서 Claude가 사용자 문장의 숫자를 자리 표시로 대체했거나 답변에서 그 문장을 따옴표로 감싸 다시 보여 줘도 검토 hook은 그 문장을 뺍니다. 사용자 문장은 Stop에서만 빼고 SubagentStop에서는 빼지 않습니다. Subagent가 받은 prompt는 작업하던 Claude가 쓴 글이어서 그 안의 문장도 검토해야 하기 때문입니다.
 
@@ -267,7 +267,7 @@ Session 프로젝트는 hook이 `CLAUDE_PROJECT_DIR` 환경 변수로 받는 프
 규칙 문서를 읽지 못했을 때도 세 표가 비어 있으므로 이 표시를 붙입니다.
 예를 들면 `[sub/docs/a.md: IT 용어 표기를 검사하지 않는 프로젝트]`입니다.
 검토 지시에는 이렇게 표시한 글에서 IT 용어의 음차와 번역어를 지적하지 말라는 문장이 있습니다.
-이 표시는 검사기가 IT 용어 표기를 검사하지 않는 프로젝트에서 검토 model만 음차와 번역어를 영어로 수정하라고 지적하는 일을 막으려고 붙입니다.
+검사기가 IT 용어 표기를 검사하지 않는 프로젝트에서는 검토 model도 음차와 번역어를 지적하지 않아야 하므로 이 표시를 붙입니다.
 이 표시를 붙인 글에서 검토 model이 음차와 번역어를 지적하지 않는지는 측정하지 않았습니다.
 
 규칙 키는 `reviewer-model`, `reviewer-min-hangul`, `reviewer-answer-min-hangul`, `reviewer-max-hangul`, `reviewer-timeout`입니다. 키마다 뜻과 기본값은 [검사 규칙](rules.md)에 있습니다. 설치 script는 검토 hook의 시간 제한을 300초로 등록합니다.
@@ -282,7 +282,7 @@ Subagent가 끝난 뒤 나온 지적을 Claude Code가 어느 session의 Claude�
 
 ## Output style이 적용되는 방식
 
-Claude Code는 session을 시작할 때 `outputStyle`로 고른 파일을 system prompt에 넣습니다. Output style에는 말투와 기본 원칙이 들어 있습니다. 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출하라는 지시와 hook이 안내한 글을 `korean-writer` agent에게 맡기라는 지시도 있습니다. Shell 출력을 byte 단위로 잘라 한글이 깨지는 것을 막는 지시도 있습니다. 자세한 기준과 예시는 skill에 있습니다.
+Claude Code는 session을 시작할 때 `outputStyle`로 고른 파일을 system prompt에 넣습니다. Output style에는 말투와 기본 원칙이 들어 있습니다. 한국어를 쓰기 전에 `korean-rewrite` skill을 한 번 호출하라는 지시와 hook이 안내한 글을 `korean-writer` agent에게 맡기라는 지시도 있습니다. 한글이 깨지지 않게 shell 출력을 byte 단위로 자르지 말라는 지시도 있습니다. 자세한 기준과 예시는 skill에 있습니다.
 Output style과 skill은 모두 한국어로 씁니다. 지시문이 영어이면 Claude가 영어로 구상한 뒤 옮기기 쉽기 때문입니다.
 Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 Claude Code의 기본 코딩 지침도 함께 적용됩니다.
 
@@ -297,18 +297,18 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 모든 검사는 `scripts/lib/check.mjs`의 `checkText`를 거칩니다. Hook과 CLI는 글마다 `chat`, `doc`, `comment`, `commit` 가운데 한 종류를 정해 이 함수에 넘깁니다. 종류에 따라 적용하는 규칙이 다릅니다.
 `checkText`는 받은 글을 다음 순서로 처리합니다.
 
-1. **정규화와 인용 제외:** 자모가 분리된 채 들어온 한글을 완성형 음절로 합칩니다(NFC). 종류가 `doc`이면 `<!-- korean-style-quote -->` 줄과 `<!-- /korean-style-quote -->` 줄 사이를 공백으로 변경해 옮겨 적은 글을 검사에서 뺍니다. 인용 표시에 쓰는 이름은 규칙 문서의 `quote-marker`를 따릅니다.
-2. **일반 독자가 읽는 글인지 판단:** 경로가 `general-reader-globs`에 들었거나, 종류가 `doc`인 글의 코드 블록 밖에 `<!-- korean-style: general-reader -->` 줄이 있으면 일반 독자가 읽는 글로 봅니다. 이런 글에는 IT 용어 표 규칙을 적용하지 않습니다.
-3. **주석 추출:** 종류가 `comment`이면 확장자별 주석 문법(`//`, `/* */`, `#`, `--`, Python docstring)으로 주석만 남기고 문자열 literal을 포함한 나머지는 공백으로 변경합니다. 한글이 든 줄만 남긴 뒤 `doc`으로 검사합니다.
-4. **코드 제외:** 코드 블록과 인라인 코드를 같은 길이의 공백으로 변경합니다. 줄 수가 그대로이므로 보고하는 줄 번호가 원문과 맞습니다. 코드 블록은 백틱이나 물결표 세 개 이상으로 시작하는 줄에서 열립니다. 여는 줄과 같은 글자를 같은 개수 이상 쓰고 다른 글자는 없는 줄에서 닫힙니다. 따라서 백틱 네 개로 연 코드 블록 안에 백틱 세 개로 감싼 예제를 넣을 수 있습니다.
-5. **규칙 실행:** `scripts/lib/rules/`의 규칙 module 열세 개를 차례로 실행해 위반을 모읍니다. 호출한 쪽이 `options`에 `{ bot: true }`를 넘겨 bot의 글이라고 알렸으면 `selfReference.mjs`도 실행합니다.
-6. **코드 블록 검사:** 코드 블록 안쪽은 따로 꺼내 일부 규칙으로만 검사합니다. 금지 문자(emoji 제외), 말투, 외래어 표기, 오타 규칙을 적용합니다. 수량 표현 뒤에 쓴 복수 접미사와 차별 소지가 있는 용어, 생성 표시도 봅니다. Bot의 글이면 `self-reference`도 봅니다. 호칭과 팀 용어 표기는 `chat`에서만 봅니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많으므로 IT 용어 표, 한자어, 구어 표현, `formal-word`, `business-term`, `native-verb`, 접속 부사 규칙과 읽기 어려운 구성을 찾는 규칙(`readability.mjs`)은 적용하지 않습니다. 규칙 설정 블록(`korean-style-rules`)은 뺍니다. 실행 결과를 옮긴 코드 블록은 원문대로 두어야 하므로 금지 문자와 생성 표시만 검사합니다. 실행 결과인지는 언어 이름(`console`, `output`, `log`)과, 입력한 명령이나 오류를 옮긴 줄이 있는지로 판단합니다.
-7. **등급 분류:** `advisory-rules`에 든 규칙의 위반은 경고로, 나머지는 오류로 나눕니다. 종류가 `chat`인 글과 도구에 넘기는 글에서는 `chat-advisory-rules`에 든 규칙의 위반도 경고로 나눕니다. Hook은 오류가 있을 때만 막습니다.
+1. **글을 정규화하고 인용을 제외합니다.** 자모가 분리된 채 들어온 한글을 완성형 음절로 합칩니다(NFC). 종류가 `doc`이면 `<!-- korean-style-quote -->` 줄과 `<!-- /korean-style-quote -->` 줄 사이를 공백으로 변경해 옮겨 적은 글을 검사에서 뺍니다. 인용 표시에 쓰는 이름은 규칙 문서의 `quote-marker`를 따릅니다.
+2. **일반 독자가 읽는 글인지 판단합니다.** 경로가 `general-reader-globs`에 들었거나, 종류가 `doc`인 글의 코드 블록 밖에 `<!-- korean-style: general-reader -->` 줄이 있으면 일반 독자가 읽는 글로 봅니다. 이런 글에는 IT 용어 표 규칙, `business-term`, `colon`을 적용하지 않습니다.
+3. **소스 파일에서는 주석만 남깁니다.** 종류가 `comment`이면 확장자별 주석 문법(`//`, `/* */`, `#`, `--`, Python docstring)으로 주석만 남기고 문자열 literal을 포함한 나머지는 공백으로 변경합니다. 한글이 든 줄만 남긴 뒤 `doc`으로 검사합니다.
+4. **코드를 제외합니다.** 코드 블록과 인라인 코드를 같은 길이의 공백으로 변경합니다. 줄 수가 그대로이므로 보고하는 줄 번호가 원문과 맞습니다. 코드 블록은 백틱이나 물결표 세 개 이상으로 시작하는 줄에서 열립니다. 여는 줄과 같은 글자를 같은 개수 이상 쓰고 다른 글자는 없는 줄에서 닫힙니다. 따라서 백틱 네 개로 연 코드 블록 안에 백틱 세 개로 감싼 예제를 넣을 수 있습니다.
+5. **규칙을 실행합니다.** `scripts/lib/rules/`의 규칙 module 열네 개를 차례로 실행해 위반을 모읍니다. 호출한 쪽이 `options`에 `{ bot: true }`를 넘겨 bot의 글이라고 알렸으면 `selfReference.mjs`도 실행합니다.
+6. **코드 블록 안쪽은 일부 규칙으로만 검사합니다.** 금지 문자(emoji 제외), 말투, 외래어 표기, 오타 규칙을 적용합니다. 수량 표현 뒤에 쓴 복수 접미사와 차별 소지가 있는 용어, 생성 표시도 봅니다. Bot의 글이면 `self-reference`도 봅니다. 호칭과 팀 용어 표기는 `chat`에서만 봅니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많으므로 IT 용어 표, 한자어, 구어 표현, `formal-word`, `business-term`, `native-verb`, 접속 부사, `colon` 규칙과 읽기 어려운 구성을 찾는 규칙(`readability.mjs`)은 적용하지 않습니다. 규칙 설정 블록(`korean-style-rules`)은 뺍니다. 실행 결과를 옮긴 코드 블록은 원문대로 두어야 하므로 금지 문자와 생성 표시만 검사합니다. 실행 결과인지는 언어 이름(`console`, `output`, `log`)과, 입력한 명령이나 오류를 옮긴 줄이 있는지로 판단합니다.
+7. **오류와 경고로 구분합니다.** `advisory-rules`에 든 규칙의 위반은 경고로, 나머지는 오류로 나눕니다. 종류가 `chat`인 글과 도구에 넘기는 글에서는 `chat-advisory-rules`에 든 규칙의 위반도 경고로 나눕니다. Hook은 오류가 있을 때만 차단합니다.
 
 | 종류 | 검사하는 글 | 적용하는 규칙 |
 | --- | --- | --- |
 | `chat` | 최종 답변, 사용자에게 묻는 질문, 승인받을 계획, 사용자에게 보내는 파일 설명 | 공통 규칙에 더해 명령, 호칭, 칭찬, 영어 답변 규칙(`chat-advisory-rules`에 든 규칙은 경고)과 최종 답변에만 적용하는 `filler`, `offer` 규칙 |
-| `doc` | Markdown 문서, subagent prompt | 공통 규칙(subagent prompt에서는 `chat-advisory-rules`에 든 규칙이 경고) |
+| `doc` | Markdown 문서, subagent prompt | 공통 규칙(subagent prompt에는 `colon`을 적용하지 않으며 `chat-advisory-rules`에 든 규칙은 경고) |
 | `comment` | 소스 파일의 주석 | 공통 규칙 |
 | `commit` | Commit 메시지, PR과 issue에 올리는 글 | 공통 규칙 |
 
@@ -319,7 +319,7 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 
 ## 규칙 module
 
-`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열네 개를 실행합니다. 맨 끝의 `selfReference.mjs`는 bot의 글일 때만 실행하고 나머지 열세 개는 항상 실행합니다.
+`checkText`는 `scripts/lib/rules/`에 있는 규칙 module 열다섯 개를 실행합니다. 맨 끝의 `selfReference.mjs`는 bot의 글일 때만 실행하고 나머지 열네 개는 항상 실행합니다.
 
 | Module | 보는 것 | 기본 등급 |
 | --- | --- | --- |
@@ -333,6 +333,7 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 | `native.mjs` | `견주다`, `나쁘다`, `나빠지다`와 `native-verb-subjects`에 적은 낱말 뒤에 쓴 `나다`, `생기다` | 경고 |
 | `connectives.mjs` | 이유 문장 바로 다음 문장 첫머리의 접속 부사 | 경고 |
 | `readability.mjs` | 문장 속 계산식, 한 문장에 든 수치의 개수, 괄호 안의 글자 수, `원인:` 같은 이름표 뒤에 이어 쓴 문장의 개수 | 경고 |
+| `colon.mjs` | 이름표나 문장 뒤에 쓴 콜론 | 오류 |
 | `density.mjs` | 조사가 붙은 영어 낱말, 같은 용어를 거듭 설명한 곳, 굵은 글씨, 대조 구문이 나오는 빈도 | 경고 |
 | `attribution.mjs` | Claude Code가 commit 메시지와 PR 설명에 붙이는 생성 표시 | 오류 |
 | `notation.mjs` | 문장, 제목, 목록 항목, 표 칸의 첫머리에 소문자로 쓴 영어 낱말, 숫자 뒤에 `달러`를 붙인 금액, 동사를 명사처럼 쓴 꼴로 끝나는 Markdown 제목 | 오류(답변과 도구에 넘기는 글에서는 경고) |
@@ -343,7 +344,7 @@ Output style의 frontmatter에 `keep-coding-instructions: true`가 있으므로 
 IT 용어 표는 키 세 개로 정합니다. `banned-transliteration`에 적은 한글 음차는 `transliteration` 오류입니다. `ambiguous-transliteration`에는 일반 뜻으로도 흔히 쓰는 음차를 적습니다. 검사기는 이 음차를 같은 이름의 경고로 알립니다. `banned-translation`에 적은 번역어는 `loose-translation` 경고입니다.
 답변과 도구에 넘기는 글에서는 `chat-advisory-rules`에 든 규칙을 경고로 낮춥니다. 기본값은 `transliteration`, `lowercase-start`, `currency-notation`, `heading-form`입니다. 따라서 답변, 질문, 계획, 파일 설명, agent에게 주는 prompt에서는 이 네 규칙에 걸린 표현을 경고로만 알립니다. 한글 음차, 첫머리를 소문자로 쓴 영어 낱말, 숫자 뒤에 `달러`를 붙인 금액, 동사를 명사처럼 쓴 꼴로 끝나는 제목(`## 다시 설치하기`)이 여기에 듭니다.
 `terms.mjs`는 표에 적은 말을 낱말 단위로 찾습니다. `블로그`, `1분기`처럼 앞에 한글이나 숫자가 붙은 자리는 다른 낱말의 일부로 봅니다. `머지않아`, `캐시백`처럼 뒤에 조사, 접미사, `-하다`, `-되다`가 아닌 말이 이어진 자리도 잡지 않습니다. 한 자리에 여러 항목이 맞으면 가장 긴 항목 하나만 고르므로 `로그인`에서 `로그`를 따로 잡지 않습니다. 같은 항목은 처음 나온 자리 하나만 보고합니다. 따옴표 안과 `term-exempt`에 적은 구절 안에서 찾은 말은 뺍니다.
-일반 독자가 읽는 글에는 IT 용어 표 규칙 세 가지를 적용하지 않습니다. 경로가 `general-reader-globs`에 든 파일과 코드 블록 밖에 `<!-- korean-style: general-reader -->` 줄이 있는 문서가 여기에 듭니다. 문서와 주석에서 처음 나온 `transliteration` 오류에는 일반 독자가 읽는 글로 정하는 두 방법을 알리는 안내를 붙입니다.
+일반 독자가 읽는 글에는 IT 용어 표 규칙 세 가지와 `business-term`, `colon`을 적용하지 않습니다. 경로가 `general-reader-globs`에 든 파일과 코드 블록 밖에 `<!-- korean-style: general-reader -->` 줄이 있는 문서가 여기에 듭니다. 문서와 주석에서 처음 나온 `transliteration` 오류에는 일반 독자가 읽는 글로 정하는 두 방법을 알리는 안내를 붙입니다.
 
 `hanja-words`에 적은 한자 관형사와 어려운 한자어는 `hanja-word` 경고이고 `colloquial-words`에 적은 구어 표현은 `colloquial` 경고이며 `formal-words`에 적은 낱말(기본값 `날수=일수`)은 `formal-word` 경고입니다. 세 표에 적은 말도 `terms.mjs`의 함수로 찾습니다. 이 세 규칙은 일반 독자가 읽는 글에도 적용합니다. 표의 원문 앞에 `_`를 붙이면 조사나 어미 없이 홀로 쓴 낱말만 잡고 `^`를 붙이면 그 가운데 문장 첫머리에 쓴 낱말만 잡습니다. `-`를 붙이면 앞말에 붙여 쓴 어미만 잡습니다. 세 표의 낱말도 IT 용어 표처럼 뒤에 한글이 이어지면 그 한글이 접미사 두 개까지와 그 뒤의 조사, 서술격 조사, `하다`, `되다`, `시키다`의 활용형일 때만 잡습니다.
 
@@ -352,7 +353,7 @@ IT 용어 표는 키 세 개로 정합니다. `banned-transliteration`에 적은
 `connectives.mjs`는 같은 문단에서 `reason-endings`에 적은 말로 끝난 이유 문장 바로 다음 문장이 `result-adverbs`에 적은 접속 부사로 시작하면 `adverb-after-reason` 경고를 냅니다. `reason-endings`의 기본값은 `때문입니다`, `때문이다`, `때문이에요`, `때문이죠`이고 `result-adverbs`의 기본값은 `그래서`입니다. 앞 문장의 일 때문에 뒤 문장의 일이 일어난 글도 같은 꼴이므로 경고로만 알립니다.
 
 `needs-gloss`는 기본값이 비어 있고 `max-bound-english-per-sentence`는 0입니다. 팀이 목록을 채우거나 한도를 0보다 크게 정하면 검사기가 그때부터 검사합니다.
-말투, 명령, 호칭, 칭찬, 오타 규칙은 따옴표 안을 보지 않으므로 인용한 문장은 이 규칙들에 걸리지 않습니다. IT 용어 표, 한자어, 구어 표현, `formal-word`, `business-term`, `native-verb`, `filler`, `offer`, `lowercase-start`, `currency-notation` 규칙과 영어를 낱말 단위로 옮겨 만든 말을 찾는 규칙도 따옴표 안과 코드 블록 안을 보지 않습니다. `self-reference` 규칙도 따옴표 안과 인라인 코드는 보지 않습니다. 다만 bot의 글이면 코드 블록 안쪽을 따로 꺼내 검사할 때 이 규칙을 적용하므로 코드 블록 안에 쓴 `제가`는 잡습니다.
+말투, 명령, 호칭, 칭찬, 오타 규칙은 따옴표 안을 보지 않으므로 인용한 문장은 이 규칙들에 걸리지 않습니다. IT 용어 표, 한자어, 구어 표현, `formal-word`, `business-term`, `native-verb`, `filler`, `offer`, `lowercase-start`, `currency-notation`, `colon` 규칙과 영어를 낱말 단위로 옮겨 만든 말을 찾는 규칙도 따옴표 안과 코드 블록 안을 보지 않습니다. `self-reference` 규칙도 따옴표 안과 인라인 코드는 보지 않습니다. 다만 bot의 글이면 코드 블록 안쪽을 따로 꺼내 검사할 때 이 규칙을 적용하므로 코드 블록 안에 쓴 `제가`는 잡습니다.
 검사기는 문장 단위 규칙을 적용하기 전에 글을 문단, 목록 항목, 표 칸으로 나누고 마침표, 물음표, 느낌표 뒤에서 문장을 자릅니다. 제목 줄과 부호만 늘어놓은 줄은 문장으로 보지 않습니다.
 쉼표 수, 쉼표 구간 길이, 긴 문장 규칙은 두 조건을 모두 갖춘 조각만 한국어 문장으로 봅니다. 한글 비율이 `sentence-min-hangul-ratio` 이상이어야 하고 종결어미나 물음표, 느낌표로 끝나야 합니다.
 두 쉼표 규칙은 따옴표와 괄호 안, 숫자 사이의 쉼표를 계산에 넣지 않습니다. 짧은 항목을 쉼표로 늘어놓은 문장도 두 규칙에 걸리지 않습니다.
@@ -377,8 +378,8 @@ PreToolUse hook은 검사하기 전에 규칙 문서에 정한 낱말을 변경�
 파일 쓰기는 다음 순서로 검사합니다.
 
 1. 편집을 적용한 뒤의 파일 전체를 경로에 맞는 종류(`doc`, `comment`)로 검사합니다. 오류가 없으면 편집 전 파일과 비교하지 않고 경고를 알리는 단계로 넘어갑니다.
-2. 편집 전 파일이 없거나 읽지 못하면 찾은 오류를 모두 보여 주고 막습니다. 새 파일을 만드는 `Write`가 여기에 해당합니다. `NotebookEdit`은 편집 전 셀과 비교하지 않고 새 셀 내용 전체로 판단합니다.
-3. `Edit`, `MultiEdit`, 기존 파일을 덮어쓰는 `Write`에서는 이번 편집으로 새로 발생한 오류만 막습니다.
+2. 편집 전 파일이 없거나 읽지 못하면 찾은 오류를 모두 보여 주고 쓰기를 차단합니다. 새 파일을 만드는 `Write`가 여기에 해당합니다. `NotebookEdit`은 편집 전 셀과 비교하지 않고 새 셀 내용 전체로 판단합니다.
+3. `Edit`, `MultiEdit`, 기존 파일을 덮어쓰는 `Write`에서는 이번 편집으로 새로 발생한 오류만 차단합니다.
 
 새로 발생한 오류로 보는 것은 두 가지입니다.
 
@@ -386,19 +387,19 @@ PreToolUse hook은 검사하기 전에 규칙 문서에 정한 낱말을 변경�
 
 둘째는 편집 전 파일 전체에서 한 건도 나오지 않던 규칙의 오류입니다. 일반 독자용 표시 줄을 삭제하면 문서 전체의 한글 음차가 오류가 됩니다. 코드 블록 안에 가운뎃점 같은 금지 문자를 쓰면 산문만 남긴 글에는 그 문자가 없습니다. 이런 오류는 변경된 줄의 산문만 검사해서는 찾지 못하므로 파일 전체를 비교해 찾습니다.
 
-두 오류가 같은지는 규칙 이름과 설명에서 큰따옴표로 감싼 말(찾은 표현과 대신 쓸 말)로 판단합니다. 처음 나온 음차에만 붙는 안내처럼 검사한 범위에 따라 설명 끝이 달라질 수 있으므로 설명 전체는 비교하지 않습니다. 큰따옴표로 감싼 말이 없을 때만 설명 전체를 비교합니다. 같은 오류가 여럿이면 개수까지 비교합니다. 막을 때는 새로 발생한 오류만 파일 줄 번호와 함께 보여 줍니다.
+두 오류가 같은지는 규칙 이름과 설명에서 큰따옴표로 감싼 말(찾은 표현과 대신 쓸 말)로 판단합니다. 처음 나온 음차에만 붙는 안내처럼 검사한 범위에 따라 설명 끝이 달라질 수 있으므로 설명 전체는 비교하지 않습니다. 큰따옴표로 감싼 말이 없을 때만 설명 전체를 비교합니다. 같은 오류가 여럿이면 개수까지 비교합니다. 차단할 때는 새로 발생한 오류만 파일 줄 번호와 함께 보여 줍니다.
 
-편집 전부터 있던 오류는 막지 않으므로 예전 표기가 남은 파일도 수정할 수 있습니다. 변경되지 않은 줄에 같은 오류가 있어도 변경된 줄에 새로 쓴 오류는 막습니다. 다만 수정한 줄에 원래 있던 오류와 같은 오류가 이번 편집에서 하나 더 발생하면 막지 못합니다. IT 용어 표 규칙처럼 같은 표현을 처음 나온 곳에서 한 번만 보고하는 규칙이 많아 편집 전과 후의 오류 수가 같게 나오기 때문입니다.
+편집 전부터 있던 오류는 차단하지 않으므로 예전 표기가 남은 파일도 수정할 수 있습니다. 변경되지 않은 줄에 같은 오류가 있어도 변경된 줄에 새로 쓴 오류는 차단합니다. 다만 수정한 줄에 원래 있던 오류와 같은 오류가 이번 편집에서 하나 더 발생하면 차단하지 못합니다. IT 용어 표 규칙처럼 같은 표현을 처음 나온 곳에서 한 번만 보고하는 규칙이 많아 편집 전과 후의 오류 수가 같게 나오기 때문입니다.
 
-`Edit`과 `MultiEdit` 도구에서 파일이 없거나 읽지 못하면 새 문자열을 편집 뒤 내용으로 보고 찾은 오류를 모두 막습니다. `MultiEdit`에서는 편집마다 쓴 새 문자열을 이어 붙인 글을 검사합니다. `Edit`과 `MultiEdit`에서 변경할 문자열을 찾지 못하면 그 편집의 새 문자열만 편집 뒤 내용으로 보고 편집 전 파일과 비교합니다. `.ipynb`는 기본 규칙에서 검사하지 않으므로 `doc-globs`에 넣어야 검사합니다.
+`Edit`과 `MultiEdit` 도구에서 파일이 없거나 읽지 못하면 새 문자열을 편집 뒤 내용으로 보고 찾은 오류를 모두 차단합니다. `MultiEdit`에서는 편집마다 쓴 새 문자열을 이어 붙인 글을 검사합니다. `Edit`과 `MultiEdit`에서 변경할 문자열을 찾지 못하면 그 편집의 새 문자열만 편집 뒤 내용으로 보고 편집 전 파일과 비교합니다. `.ipynb`는 기본 규칙에서 검사하지 않으므로 `doc-globs`에 넣어야 검사합니다.
 
 Hook은 `Bash` 명령을 따옴표 밖의 `&&`, `||`, `;`, `|`, 줄바꿈에서 나눠 실제로 실행하는 `git commit`과 `gh pr`, `gh issue` 명령에서만 글을 뽑습니다. `echo`로 출력하는 글이나 heredoc으로 파일에 쓰는 글 속의 명령은 건너뜁니다.
 
 Claude는 여러 줄 메시지를 `"$(cat <<'EOF' ... EOF)"` 형태로 씁니다. Hook은 이 형태에서 heredoc 본문을 메시지로 읽습니다. `-am`처럼 다른 option과 붙여 쓴 `-m`, `$'...'` 따옴표, `-F -`나 `--body-file -`로 넘긴 heredoc 본문도 읽습니다. `gh`에서는 `create`의 별칭인 `new`와 merge commit을 만드는 `merge`도 봅니다.
 
-Commit 메시지와 PR, issue에 올리는 글은 새로 쓰는 글이므로 글 전체를 검사하고 찾은 오류를 모두 막습니다.
+Commit 메시지와 PR, issue에 올리는 글은 새로 쓰는 글이므로 글 전체를 검사하고 찾은 오류를 모두 차단합니다.
 
-Claude가 `Bash` 도구에서 `>`, `>>`, `tee`, `sed -i`, `perl -i`로 검사하는 파일에 쓰려 하면 hook은 명령을 막고 Write나 Edit 도구로 다시 쓰라고 안내합니다. 이런 명령으로는 무엇을 쓸지 hook이 미리 알 수 없기 때문입니다.
+Claude가 `Bash` 도구에서 `>`, `>>`, `tee`, `sed -i`, `perl -i`로 검사하는 파일에 쓰려 하면 hook은 명령을 차단하고 Write나 Edit 도구로 다시 쓰라고 안내합니다. 이런 명령으로는 무엇을 쓸지 hook이 미리 알 수 없기 때문입니다.
 
 PreToolUse hook은 도구 호출에서 오류를 찾으면 `permissionDecision: deny`와 위반 목록을 돌려줍니다. Claude는 이 목록을 도구 실행 결과로 받아 문장을 수정한 뒤 다시 시도합니다.
 
@@ -414,7 +415,7 @@ Claude Code가 답변을 마치면 `stop.mjs`가 hook 입력의 마지막 답변
 Mod가 동작하는 session에서는 답변이 이미 확인을 거쳐 표시되므로 Stop hook이 오류를 찾는 일이 거의 없습니다. 다만, Stop hook은 mod가 동작하는지와 관계없이 답변을 검사합니다. Mod는 skill을 호출했는지 확인하지 않으므로, skill을 호출하지 않고 쓴 답변은 Stop hook이 찾습니다. Stop hook도 transcript에서 최근 요청 5개를 읽고, mod와 같은 기준으로 말투와 IT 용어 표를 적용할지 정합니다.
 Skill을 호출하지 않았거나 오류가 있으면 hook은 `decision: block`과 그 이유를 돌려줍니다. Claude는 내용을 유지한 채 답변을 다시 씁니다.
 Claude가 답변을 다시 쓰고 나면 hook이 한 번 더 실행되지만 이때는 `stop_hook_active`가 켜져 있으므로 검사하지 않고 끝납니다. 따라서 hook은 답변을 한 번만 다시 쓰게 합니다.
-Claude Code가 `last_assistant_message`를 넘겨 주면 Claude가 도구를 호출하는 사이에 쓴 진행 보고는 검사기가 검사하지 않습니다. `last_assistant_message`에는 마지막 답변만 들어 있기 때문입니다. 검토 hook은 transcript에서 그 요청의 진행 보고도 모아 검토 model에게 보냅니다. Claude Code 2.1.310에서는 PreToolUse hook이 실행될 때 Claude가 그 도구를 호출하기 직전에 쓴 진행 보고가 아직 transcript에 없습니다. 진행 보고는 이미 화면에 나왔으므로 hook이 막을 수도 없습니다.
+Claude Code가 `last_assistant_message`를 넘겨 주면 Claude가 도구를 호출하는 사이에 쓴 진행 보고는 검사기가 검사하지 않습니다. `last_assistant_message`에는 마지막 답변만 들어 있기 때문입니다. 검토 hook은 transcript에서 그 요청의 진행 보고도 모아 검토 model에게 보냅니다. Claude Code 2.1.310에서는 PreToolUse hook이 실행될 때 Claude가 그 도구를 호출하기 직전에 쓴 진행 보고가 아직 transcript에 없습니다. 진행 보고는 이미 화면에 나왔으므로 hook이 차단할 수도 없습니다.
 
 설치 script는 `git rev-parse --git-path hooks/commit-msg`가 가리키는 경로에 검사 script를 실행하는 작은 Node.js 파일을 만듭니다.
 이 파일은 현재 commit하는 worktree의 최상위 directory를 찾아 그 안의 `.korean-style/scripts/hooks/commit-msg.mjs`를 실행합니다. 이 script는 검사 전에 메시지 파일의 낱말을 변경하고, 변경한 낱말을 terminal에 출력합니다. 그다음 `#`으로 시작하는 줄을 뺀 메시지를 `commit`으로 검사하고 오류가 있으면 종료 코드 1로 commit을 중단합니다. `#`으로 시작하는 줄의 낱말은 변경하지 않습니다.

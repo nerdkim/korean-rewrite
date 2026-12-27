@@ -247,12 +247,12 @@ function selfCheck() {
   report(mergeHookSettings({}).added.length === 4, '빈 설정이면 event 네 개에 hook을 추가한다');
   report(mergeHookSettings(null).added.length === 4, '설정 파일이 없어도 event 네 개에 hook을 추가한다');
 
-  /* 두 번 합쳐도 항목이 늘면 안 됩니다. */
+  /* 두 번 합쳐도 항목 수가 증가하면 안 됩니다. */
   const once = mergeHookSettings({}).settings;
   const twice = mergeHookSettings(once);
   report(
     twice.added.length === 0 && twice.settings.hooks.PreToolUse.length === 1 && twice.settings.hooks.Stop.length === 2,
-    '두 번 설치해도 항목이 늘지 않는다',
+    '두 번 설치해도 항목 수가 증가하지 않는다',
   );
 
   /* 설치할 프로젝트에 다른 hook이 이미 있으면 그 hook이 남아야 합니다. */

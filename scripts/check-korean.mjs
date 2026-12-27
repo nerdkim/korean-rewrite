@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { isEntryPoint, nestedProject, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
 import { loadRules, projectRulesResolver, withRegister } from './lib/rules.mjs';
 import { autoReplace, checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
+import { changeLabel } from './lib/replace.mjs';
 import { targetForPath, TARGETS, toProjectRelative } from './lib/targets.mjs';
 import { writeOut } from './lib/output.mjs';
 
@@ -119,7 +120,7 @@ export const SELF_CHECK_CASES = [
   ],
   [
     '개조식 목록 항목은 문장이 아니다',
-    '- 남은 일: 승인 대기 queue를 손으로 정리, worker image를 최신으로 상향, 예약 적용 시각을 다시 계산',
+    '- 승인 대기 queue를 손으로 정리, worker image를 최신으로 상향, 예약 적용 시각을 다시 계산',
     false,
     'doc',
   ],
@@ -289,6 +290,15 @@ export const SELF_CHECK_CASES = [
   ['동사 `쓰다`에 `-기`를 붙인 꼴로 끝나는 제목', '## 메모로 PR 설명 쓰기\n\n메모를 받아 PR 설명을 씁니다.', true, 'doc'],
   ['원래 명사인 `띄어쓰기`로 끝나는 제목은 `-쓰기` 꼴이어도 통과', '## 맞춤법과 띄어쓰기\n\n띄어쓰기 규칙을 설명합니다.', false, 'doc'],
 
+  /* --- 콜론 ---  이름표나 문장 뒤에 콜론을 쓴 줄은 오류입니다. 표기에 원래 들어가는 콜론과 값만 적는 이름표 뒤의 콜론은 잡지 않습니다. */
+  ['이름표 뒤의 콜론', '검증: test를 모두 통과했습니다.', true, 'doc'],
+  ['문장 끝의 콜론', '다음 항목을 확인해 주십시오:', true, 'chat'],
+  ['이름표와 콜론 없이 쓴 문장은 통과', 'Test를 모두 통과했습니다.', false, 'doc'],
+  ['시각, 출처의 쪽수, 주소에 든 콜론은 통과', '회의는 14:30에 시작합니다. 근거[1: 5쪽]는 https://example.com:8080/docs에 있습니다.', false, 'doc'],
+  ['값만 적는 이름표 뒤의 콜론은 통과', '일시: 1월 8일 14:00', false, 'doc'],
+  ['값만 적는 이름표 뒤에 문장을 쓰면 위반', '문의: 총무팀으로 연락해 주십시오.', true, 'doc'],
+  ['Commit 제목의 종류 이름 뒤 콜론은 통과', 'fix: 설정 파일을 읽지 못하는 오류 수정', false, 'commit'],
+
   /* 함수나 도구를 실행하게 하는 일을 `부르다`로 쓴 문장은 경고입니다. 이름을 붙이는 `부르다`와 `불러오다`는 잡지 않습니다. */
   ['실행한다는 뜻의 `부르다`', 'Skill을 부르고 변경 사항을 확인하겠습니다.', true, 'doc'],
   ['`호출하다`는 통과', 'Skill을 호출하고 변경 사항을 확인하겠습니다.', false, 'doc'],
@@ -334,7 +344,7 @@ export const SELF_CHECK_CASES = [
   ],
   [
     '영어 낱말이 몰린 개조식 항목은 통과',
-    '- 배선: plan을 stage에서 apply로 넘기고 worker가 state를 lock으로 잡는 자리',
+    '- Plan을 stage에서 apply로 넘기고 worker가 state를 lock으로 잡는 자리',
     false,
     'doc',
   ],
@@ -450,7 +460,7 @@ function explain(name, { doc, docLabel }) {
 const passLabel = (r) => (r.source === null ? '위반 없음' : '통과');
 
 /* 바꾼 낱말을 한 줄로 보여 줍니다. */
-const changedWords = (changes) => `변경한 낱말: ${changes.map(({ from, to, count }) => `${from} → ${to} ${count}곳`).join(', ')}`;
+const changedWords = (changes) => `변경한 낱말: ${changes.map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ')}`;
 
 /* 파일에서 정해진 낱말을 바꿔 저장합니다. 바꾼 낱말이 없으면 파일을 다시 쓰지 않습니다. */
 function fixFile(path, r, root, forced) {

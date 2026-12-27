@@ -81,7 +81,7 @@ Skill을 직접 호출하려면 메시지 맨 앞에 `/`와 skill 이름을 입�
 | 시점 | 보는 글 | 하는 일 |
 | --- | --- | --- |
 | 사용자가 prompt를 보낼 때 | 없음 | 한국어를 쓰기 전에 skill을 호출하고 처음부터 한국어로 생각하라고 Claude에게 알립니다. 이 session에서 skill을 이미 호출했으면 다시 호출하지 말라고 알립니다. |
-| Claude Code가 도구를 실행하기 직전 | 파일에 쓸 내용, 사용자에게 하는 질문, 승인받을 계획, 사용자에게 보내는 파일 설명, subagent prompt, `git commit` 메시지, `gh pr`과 `gh issue`로 올리는 제목과 설명 | 정해진 낱말을 변경한 뒤 검사합니다. 다만, 계획과 subagent prompt는 낱말을 변경하지 않고 검사만 합니다. Auto mode에서는 질문과 파일 설명도 검사만 합니다. 오류가 있거나 skill을 호출하기 전에 한국어를 쓰면 실행을 막고 이유를 알려 줍니다. 파일 내용, commit 메시지, PR과 issue에 올리는 글은 한 번에 쓰는 한글이 200자 이상인데 작성 agent에게 맡기지 않았을 때도 막습니다. 소스 파일에서는 주석의 한글만 계산에 넣습니다. |
+| Claude Code가 도구를 실행하기 직전 | 파일에 쓸 내용, 사용자에게 하는 질문, 승인받을 계획, 사용자에게 보내는 파일 설명, subagent prompt, `git commit` 메시지, `gh pr`과 `gh issue`로 올리는 제목과 설명 | 정해진 낱말을 변경한 뒤 검사합니다. 다만, 계획과 subagent prompt는 낱말을 변경하지 않고 검사만 합니다. Auto mode에서는 질문과 파일 설명도 검사만 합니다. 오류가 있거나 skill을 호출하기 전에 한국어를 쓰면 실행을 차단하고 이유를 알려 줍니다. 파일 내용, commit 메시지, PR과 issue에 올리는 글은 한 번에 쓰는 한글이 200자 이상인데 작성 agent에게 맡기지 않았을 때도 차단합니다. 소스 파일에서는 주석의 한글만 계산에 넣습니다. |
 | 답변을 화면에 표시하기 직전 | 답변의 문단 | 정해진 낱말을 변경하고, 검사기가 문제를 찾은 문단만 Claude에게 수정하게 한 뒤 표시합니다. 이 작업은 hook이 아니라 mod가 합니다. |
 | Claude Code가 답변을 마칠 때 | 최종 답변 | Skill을 호출하지 않았거나 오류가 있으면 한 번 다시 쓰게 합니다. 답변도 작성 agent에게 맡기도록 규칙을 변경했으면 맡기지 않은 긴 답변도 다시 쓰게 합니다. |
 | Claude Code가 답변을 마치거나 subagent가 끝날 때 | 이번 요청에서 쓴 한국어 가운데 파일에 새로 쓴 줄, commit 메시지, PR과 issue에 올린 글, 답변 | 검토 hook이 background에서 이 글을 검토 model에게 따로 보내 다시 읽게 합니다. |
@@ -89,11 +89,11 @@ Skill을 직접 호출하려면 메시지 맨 앞에 `/`와 skill 이름을 입�
 
 Subagent prompt는 영어로 써도 되므로 hook은 skill을 요구하지 않고 오류만 검사합니다. 한글이 20자보다 적은 글에도 skill을 요구하지 않습니다. 이 기준을 변경하려면 규칙 문서의 `writing-skill-min-hangul` 값을 수정합니다.
 
-이미 있는 파일을 편집할 때 hook은 이번 편집으로 새로 발생한 오류만 막습니다. 파일에 쓸 내용에 오류가 없고 경고만 있으면 쓰기를 막지 않습니다. 다만 이번 편집으로 변경된 문단에서 `review-rules`에 든 규칙의 경고가 새로 나오면 hook이 Claude에게 알려 다시 살펴보게 합니다. `review-rules`는 규칙 문서의 키입니다. 경고 규칙 가운데 hook이 Claude에게 알릴 규칙을 이 키에 적습니다. 기본값에는 번역투와 읽기 어려운 구성을 찾는 규칙을 비롯한 경고 규칙 17개가 들어 있습니다.
+이미 있는 파일을 편집할 때 hook은 이번 편집으로 새로 발생한 오류만 차단합니다. 파일에 쓸 내용에 오류가 없고 경고만 있으면 쓰기를 차단하지 않습니다. 다만, 이번 편집으로 변경된 문단에서 `review-rules`에 든 규칙의 경고가 새로 나오면 hook이 Claude에게 알려 다시 살펴보게 합니다. `review-rules`는 규칙 문서의 키입니다. 경고 규칙 가운데 hook이 Claude에게 알릴 규칙을 이 키에 적습니다. 기본값에는 번역투와 읽기 어려운 구성을 찾는 규칙을 비롯한 경고 규칙 17개가 들어 있습니다.
 
 Hook과 mod의 동작 가운데 알아 둘 점은 다음과 같습니다.
 
-- Claude가 shell 명령으로 검사 대상 파일에 쓰려 하면 hook은 쓸 내용을 미리 볼 수 없으므로 그 명령을 막고 Write나 Edit 도구로 다시 쓰라고 안내합니다.
+- Claude가 shell 명령으로 검사 대상 파일에 쓰려 하면 hook은 쓸 내용을 미리 볼 수 없으므로 그 명령을 차단하고 Write나 Edit 도구로 다시 쓰라고 안내합니다.
 - 답변은 낱말 단위가 아니라 문단 단위로 표시됩니다. 쓰는 대로 표시하려면 `.korean-style/rules.md`의 `answer-gate` 값을 `off`로 변경해야 합니다.
 - 답변을 다른 말투로 받으려면 요청에 `해요체로 써 줘`처럼 적습니다. 이 요청과 그다음 요청 네 개까지는 답변의 말투를 검사하지 않습니다.
 - Mod가 동작하지 않는 환경에서는 Stop hook만 답변을 검사합니다. 이 hook은 답변이 표시된 뒤에 실행되므로 다시 쓴 답변이 원래 답변 아래에 표시됩니다.
@@ -103,7 +103,7 @@ Hook과 mod의 동작 가운데 알아 둘 점은 다음과 같습니다.
 
 Subagent가 끝날 때 검토 hook은 그 subagent가 쓴 파일, commit 메시지, PR과 issue에 올린 글만 검토 model에게 보냅니다. Subagent가 쓴 진행 보고와 마지막 보고는 보내지 않습니다.
 
-검토 hook은 background에서 실행되므로 답변이 늦어지지 않습니다. 검토 model을 호출할 때마다 Claude Code 계정의 사용량이 늘어납니다.
+검토 hook은 background에서 실행되므로 답변이 늦어지지 않습니다. 검토 model을 호출할 때마다 Claude Code 계정의 사용량이 증가합니다.
 
 검토 model의 지적을 처리하는 방식은 글 종류마다 다릅니다. 파일, commit 메시지, PR과 issue에 올린 글에 대한 지적은 Claude Code가 Claude에게 전달합니다. Claude는 이 지적을 다음과 같이 처리합니다.
 
@@ -149,11 +149,13 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 | 변경 내용 | 키 | 수정 방법 |
 | --- | --- | --- |
-| 막지 않고 경고만 할 규칙 지정 | `advisory-rules` | 규칙 이름을 추가합니다. |
+| 차단하지 않고 경고만 할 규칙 지정 | `advisory-rules` | 규칙 이름을 추가합니다. |
 | 답변 표시 전 확인 해제 | `answer-gate` | `off`를 적습니다. |
 | 문단 수정 없이 낱말만 변경 | `answer-gate` | `replace`를 적습니다. |
 | 팀 표기 자동 치환 | `required-spelling` | `홈페이지=웹사이트`처럼 적습니다. |
 | 보고서에 쓰지 않을 일상어 추가 | `business-terms` | `배상할 돈=손해배상금`처럼 적습니다. |
+| 함께 쓴 말에 따라 다르게 변경할 낱말 추가 | `work-expression-contexts` | `token>을 바꾸다=교체하다`처럼 적습니다. |
+| 콜론을 붙여도 되는 이름표 추가 | `colon-exempt` | `일시`처럼 이름표만 적습니다. |
 | Skill 요구 해제 | `writing-skill` | 값을 비웁니다. |
 | 생성 표시 검사 해제 | `banned-attribution` | 값을 비웁니다. |
 | 작성 agent 요구 해제 | `writer-agent` | 값을 비웁니다. |
@@ -175,7 +177,7 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 도구에 넘기는 글은 Claude가 도구를 호출할 때 입력에 쓰는 글입니다. 사용자에게 하는 질문, 승인받을 계획, 사용자에게 보내는 파일 설명, agent에게 주는 prompt가 여기에 듭니다. 검사기는 답변과 도구에 넘기는 글에서는 `banned-transliteration`에 적은 낱말도 경고로만 알립니다. 이런 글에서도 이 낱말을 오류로 보고하게 하려면 `chat-advisory-rules`에서 `transliteration`을 뺍니다.
 
-이용자 공지, 웹 페이지, 앱 문구처럼 일반 독자가 읽는 글에서는 `페이지`, `브라우저`처럼 사전에 오른 외래어를 한글로 적습니다. 일반 독자가 읽는 파일에는 위 세 키로 정한 IT 용어 규칙을 적용하지 않습니다. 다른 규칙은 그대로 적용합니다. 이런 파일은 다음 두 방법 가운데 하나로 지정합니다.
+이용자 공지, 웹 페이지, 앱 문구처럼 일반 독자가 읽는 글에서는 `페이지`, `브라우저`처럼 사전에 오른 외래어를 한글로 적습니다. 일반 독자가 읽는 파일에는 위 세 키로 정한 IT 용어 규칙, `business-term`, `colon`을 적용하지 않습니다. 다른 규칙은 그대로 적용합니다. 이런 파일은 다음 두 방법 가운데 하나로 지정합니다.
 
 - 규칙 문서의 `general-reader-globs`에 `notices/**`처럼 경로 pattern을 적습니다. 형식은 `doc-globs`와 같습니다.
 - 문서 파일 첫머리에 `<!-- korean-style: general-reader -->` 줄을 넣습니다. 이 줄은 문서 파일에만 쓸 수 있습니다.
@@ -184,9 +186,11 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 `때문입니다`처럼 이유를 밝히는 말로 끝난 문장 바로 다음 문장이 `그래서`로 시작할 때도 검사기는 경고로만 알립니다. 이유 문장이 근거와 결론 사이에 끼어 결론이 무엇을 근거로 하는지 흐려졌을 수 있다는 경고입니다. 이유를 밝히는 문장을 끝내는 말(기본값 `때문입니다`, `때문이다`, `때문이에요`, `때문이죠`)은 `reason-endings`에 적혀 있습니다. 그 문장 바로 다음 문장 첫머리에 오면 알릴 접속 부사(기본값 `그래서`)는 `result-adverbs`에 적혀 있습니다. `그래서` 경고는 `reason-endings`나 `result-adverbs`의 값을 비우면 꺼집니다.
 
-검사기는 답변 끝에 습관처럼 붙인 인사와, 조건을 붙여 무엇을 해 주겠다고 제안하는 문장을 오류로 잡습니다. `도움이 되었기를 바랍니다` 같은 인사는 `filler` 규칙이 잡습니다. `원하시면 ~해 드리겠습니다` 같은 제안은 `offer` 규칙이 잡습니다. 두 규칙은 최종 답변에만 적용하고 도구에 넘기는 글, 코드 블록, 따옴표 안은 보지 않습니다. `offer`는 답변의 마지막 문단만 봅니다. 두 규칙에 걸린 표현은 오류이므로 mod가 표시하기 전에 수정하게 하고, mod가 동작하지 않으면 Stop hook이 한 번 다시 쓰게 합니다. `filler`를 끄려면 `filler-phrases` 두 줄의 값을 모두 비웁니다. `offer`를 끄려면 `offer-conditions`나 `offer-endings`의 값을 비웁니다. 막지 않고 경고로만 알리게 하려면 `advisory-rules`에 규칙 이름을 추가합니다.
+검사기는 답변 끝에 습관처럼 붙인 인사와, 조건을 붙여 무엇을 해 주겠다고 제안하는 문장을 오류로 잡습니다. `도움이 되었기를 바랍니다` 같은 인사는 `filler` 규칙이 잡습니다. `원하시면 ~해 드리겠습니다` 같은 제안은 `offer` 규칙이 잡습니다. 두 규칙은 최종 답변에만 적용하고 도구에 넘기는 글, 코드 블록, 따옴표 안은 보지 않습니다. `offer`는 답변의 마지막 문단만 봅니다. 두 규칙에 걸린 표현은 오류이므로 mod가 표시하기 전에 수정하게 하고, mod가 동작하지 않으면 Stop hook이 한 번 다시 쓰게 합니다. `filler`를 끄려면 `filler-phrases` 두 줄의 값을 모두 비웁니다. `offer`를 끄려면 `offer-conditions`나 `offer-endings`의 값을 비웁니다. 오류 대신 경고로만 알리게 하려면 `advisory-rules`에 규칙 이름을 추가합니다.
 
-검사기는 `오류`, `비용` 같은 낱말 뒤에 `나다`, `생기다`를 쓴 문장과 `견주다`, `나쁘다`, `나빠지다`를 쓴 문장을 `native-verb` 경고로 알립니다. 사건이나 현상이 일어난 일은 `발생하다`로, 둘을 맞대어 살피는 일은 `비교하다`로 쓰라는 경고입니다. 평가 결과는 `나빠지다`로 뭉뚱그리지 않고 `품질이 저하되다`처럼 무엇이 어떻게 달라졌는지 밝히라고 알립니다. `오류`, `비용` 같은 낱말은 `native-verb-subjects`에, 잡을 활용형은 `native-verbs`에 적혀 있습니다. `native-verbs` 다섯 줄의 값을 모두 비우면 이 경고가 꺼집니다. `native-verb-subjects`만 비우면 `견주다`, `나쁘다`, `나빠지다`만 잡습니다. `advisory-rules`에서 `native-verb`를 빼면 검사기가 이 표현을 오류로 잡습니다. 그러면 hook이 이런 표현이 든 파일 쓰기와 commit을 막습니다. 답변은 mod가 표시하기 전에 수정하게 하고, mod가 동작하지 않으면 Stop hook이 한 번 다시 쓰게 합니다.
+검사기는 이름표나 문장 뒤에 붙인 콜론을 `colon` 오류로 잡습니다. 따라서 `검증: 통과`는 `검증을 통과했습니다`처럼 문장으로 작성해야 합니다. 답변, commit 메시지, PR과 issue에 올리는 글에서 줄 끝의 콜론은 hook과 mod가 자동으로 변경하고, 줄 가운데의 콜론은 Claude가 문장으로 다시 작성합니다. 문서와 소스 주석의 콜론은 자동으로 변경하지 않으며, 콜론이 있으면 hook이 쓰기를 차단합니다. 다만, `일시: 1월 8일 14:00`처럼 값만 적는 이름표는 `colon-exempt`에 적으면 사용할 수 있습니다. 기본값에는 `일시`, `장소`, `문의` 같은 이름표 15개가 들어 있습니다. 콜론 검사를 끄려면 `colon-exempt`로 시작하는 줄을 삭제합니다. 오류 대신 경고로만 알리게 하려면 `advisory-rules`에 `colon`을 추가합니다.
+
+검사기는 `오류`, `비용` 같은 낱말 뒤에 `나다`, `생기다`를 쓴 문장과 `견주다`, `나쁘다`, `나빠지다`를 쓴 문장을 `native-verb` 경고로 알립니다. 사건이나 현상이 일어난 일은 `발생하다`로, 둘을 맞대어 살피는 일은 `비교하다`로 쓰라는 경고입니다. 평가 결과는 `나빠지다`로 뭉뚱그리지 않고 `품질이 저하되다`처럼 무엇이 어떻게 달라졌는지 밝히라고 알립니다. `오류`, `비용` 같은 낱말은 `native-verb-subjects`에, 잡을 활용형은 `native-verbs`에 적혀 있습니다. `native-verbs` 다섯 줄의 값을 모두 비우면 이 경고가 꺼집니다. `native-verb-subjects`만 비우면 `견주다`, `나쁘다`, `나빠지다`만 잡습니다. `advisory-rules`에서 `native-verb`를 빼면 검사기가 이 표현을 오류로 잡습니다. 그러면 hook이 이런 표현이 든 파일 쓰기와 commit을 차단합니다. 답변은 mod가 표시하기 전에 수정하게 하고, mod가 동작하지 않으면 Stop hook이 한 번 다시 쓰게 합니다.
 
 각 키의 뜻은 [검사 규칙](rules.md)에 있습니다. 규칙을 수정한 뒤에는 잡아야 할 문장과 통과해야 할 문장을 `--text`로 함께 확인합니다.
 
@@ -209,7 +213,7 @@ Script는 단계마다 결과를 출력하고 마지막 줄에 `gate 통과`나 
 
 직접 수정한 규칙 문서나 예전 규칙 문서도 새 기본 규칙으로 교체하려면 `--force`를 붙입니다. 원래 규칙은 `.korean-style/rules.backup-*.md`에 backup되므로 필요한 내용을 옮겨 올 수 있습니다.
 
-새 기본 규칙에서는 검사기가 `banned-transliteration`에 적은 한글 음차를 문서에서 오류로 잡습니다. 0.4.1까지의 기본 규칙은 이 표기를 검사하지 않았으므로 기존 문서에는 `커밋`, `서버` 같은 표기가 남아 있을 수 있습니다. 재설치해도 기존 문서는 변경되지 않습니다. Hook은 파일을 편집할 때 이번 편집으로 새로 발생한 오류만 막으므로 예전 표기가 남은 기존 문서도 편집할 수 있습니다. 새로 쓰는 문장만 새 규칙에 맞추면 됩니다. 기존 문서를 한 번에 새 규칙에 맞추려면 `node .korean-style/scripts/check-korean.mjs --all`로 수정할 위치를 확인합니다.
+새 기본 규칙에서는 검사기가 `banned-transliteration`에 적은 한글 음차를 문서에서 오류로 잡습니다. 0.4.1까지의 기본 규칙은 이 표기를 검사하지 않았으므로 기존 문서에는 `커밋`, `서버` 같은 표기가 남아 있을 수 있습니다. 재설치해도 기존 문서는 변경되지 않습니다. Hook은 파일을 편집할 때 이번 편집으로 새로 발생한 오류만 차단하므로 예전 표기가 남은 기존 문서도 편집할 수 있습니다. 새로 쓰는 문장만 새 규칙에 맞추면 됩니다. 기존 문서를 한 번에 새 규칙에 맞추려면 `node .korean-style/scripts/check-korean.mjs --all`로 수정할 위치를 확인합니다.
 
 규칙 문서(`.korean-style/rules.md`)는 repository에 commit하는 파일입니다. Repository를 clone한 팀원이 설치 명령을 한 번 실행하면 같은 규칙이 적용됩니다. 다만, 검사기, hook script, mod는 Git에서 제외되므로 팀원은 각자 설치한 버전을 씁니다. 따라서 새 기본 규칙이 든 규칙 문서를 commit했으면 다른 팀원도 모두 재설치해야 합니다. 재설치하지 않은 팀원의 검사기가 어떻게 동작하는지는 [제약](limits.md#팀원이-설치한-검사기-버전)에 있습니다.
 
@@ -247,20 +251,38 @@ Git repository가 아닌 프로젝트에 설치해도 Claude Code hook은 동작
 
 먼저 `node .korean-style/scripts/doctor.mjs`로 설치 상태를 확인합니다. 실패한 항목이 있으면 종료 코드 1로 끝납니다.
 
-- **Skill, output style, hook 미적용:** Claude Code를 재시작했는지 확인합니다. 그다음 `.claude/settings.local.json`의 `outputStyle`과 `disableAllHooks`를 확인합니다. Worktree에서는 main worktree의 local 설정도 확인합니다. 어느 설정이 우선하는지는 Claude Code 문서의 [설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence)에 나와 있습니다.
-- **Mod 미적용:** 답변의 표현이 수정되지 않고 쓰는 대로 표시되면 `doctor`로 mod의 설치 상태와 Claude Code 버전을 확인합니다. 설정에 `disableAllHooks`가 켜져 있는지도 확인합니다. 처음 연 folder라면 Claude Code를 시작할 때 그 folder를 신뢰한다고 선택했는지 확인합니다. `claude -p`에서는 `--plugin-dir .claude/skills/korean-answer`를 지정해야 mod가 load됩니다.
-- **조직 정책, session option, 사용자 전역 설정의 영향:** `doctor`는 프로젝트 설정 파일과 local 설정 파일만 읽습니다. 실제로 적용된 설정은 Claude Code의 `/status`로 확인합니다.
-- **`outputStyle` 항목 실패:** `--activate` 없이 설치해 프로젝트에서 이미 고른 다른 output style을 그대로 두면 `doctor`가 `outputStyle` 항목을 실패로 표시하고 종료 코드 1로 끝납니다. 이때도 skill과 hook은 동작합니다. 그러나 이 도구의 output style에 든 말투와 기본 원칙은 적용되지 않습니다. 이 도구의 output style을 쓰려면 `--activate`를 붙여 다시 설치하거나 local 설정(`.claude/settings.local.json`)에서 `korean-style`을 고릅니다.
-- **`doctor`의 주의 항목:** 다른 `commit-msg` hook을 사용하거나, `commit-msg` hook이 없거나, commit해야 할 파일이 Git에서 빠져 있거나, 생성 표시나 진행 보고 요약이 켜져 있으면 `doctor`가 주의 항목으로 표시합니다. 원인마다 할 일은 다음과 같습니다.
-  - 다른 `commit-msg` hook이 이미 있으면 그 hook이 한국어 검사기를 호출하는지 직접 확인합니다. 호출하지 않으면 [재설치와 팀 공유](#재설치와-팀-공유) 절에 적은 줄을 기존 hook에 추가합니다.
-  - `commit-msg` hook이 없으면 `doctor`가 `--install-commit-hook`으로 설치할 수 있다고 출력합니다. `node .korean-style/scripts/doctor.mjs --install-commit-hook`을 실행해 hook을 설치합니다.
-  - `.korean-style/rules.md`, `.korean-style/defaults.sha256`, `.claude/settings.json` 가운데 Git에서 제외된 파일이 있으면 그 파일을 제외하는 ignore 규칙을 수정합니다. 그래야 팀과 이 파일을 공유할 수 있습니다.
-  - `.claude/settings.json`의 `attribution`에 `commit`이나 `pr` 값이 없으면 Claude Code가 생성 표시를 붙입니다. 설치 명령을 다시 실행하면 설치 script가 빈 문자열로 채웁니다.
-  - `attribution` 값에 생성 표시가 들어 있으면 Claude Code가 그 값을 commit 메시지나 PR 설명에 붙입니다. 설치 script는 프로젝트가 정해 둔 값을 변경하지 않습니다. 따라서 이때는 그 값을 직접 빈 문자열로 변경합니다.
-  - `env`에 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 없으면 server가 요약한 진행 보고가 화면에 나옵니다. 설치 명령을 다시 실행하면 설치 script가 `0`을 넣습니다.
-  - `env`의 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 요약을 끄는 값이 아니면 server가 요약한 진행 보고가 화면에 나옵니다. 설치 script는 프로젝트가 정해 둔 값을 변경하지 않습니다. 따라서 이때는 그 값을 직접 `0`으로 변경합니다.
-  - 그 외 주의 항목은 `doctor`가 함께 출력하는 설명을 따릅니다.
-- **설치 중단:** 손상된 설정 파일을 수정하고 같은 이름의 기존 파일이나 설치 경로의 symlink를 옮기거나 삭제한 뒤 재설치합니다.
+### Skill, output style, hook 미적용
+
+Claude Code를 재시작했는지 확인합니다. 그다음 `.claude/settings.local.json`의 `outputStyle`과 `disableAllHooks`를 확인합니다. Worktree에서는 main worktree의 local 설정도 확인합니다. 어느 설정이 우선하는지는 Claude Code 문서의 [설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence)에 나와 있습니다.
+
+### Mod 미적용
+
+답변의 표현이 수정되지 않고 쓰는 대로 표시되면 `doctor`로 mod의 설치 상태와 Claude Code 버전을 확인합니다. 설정에 `disableAllHooks`가 켜져 있는지도 확인합니다. 처음 연 folder라면 Claude Code를 시작할 때 그 folder를 신뢰한다고 선택했는지 확인합니다. `claude -p`에서는 `--plugin-dir .claude/skills/korean-answer`를 지정해야 mod가 load됩니다.
+
+### 조직 정책, session option, 사용자 전역 설정의 영향
+
+`doctor`는 프로젝트 설정 파일과 local 설정 파일만 읽으므로 조직 정책, session option, 사용자 전역 설정이 적용됐는지는 확인하지 못합니다. 실제로 적용된 설정은 Claude Code의 `/status`로 확인합니다.
+
+### `outputStyle` 항목 실패
+
+`--activate` 없이 설치해 프로젝트에서 이미 고른 다른 output style을 그대로 두면 `doctor`가 `outputStyle` 항목을 실패로 표시하고 종료 코드 1로 끝납니다. 이때도 skill과 hook은 동작합니다. 그러나 이 도구의 output style에 든 말투와 기본 원칙은 적용되지 않습니다. 이 도구의 output style을 쓰려면 `--activate`를 붙여 다시 설치하거나 local 설정(`.claude/settings.local.json`)에서 `korean-style`을 고릅니다.
+
+### `doctor`의 주의 항목
+
+다른 `commit-msg` hook을 사용하거나, `commit-msg` hook이 없거나, commit해야 할 파일이 Git에서 빠져 있거나, 생성 표시나 진행 보고 요약이 켜져 있으면 `doctor`가 주의 항목으로 표시합니다. 원인마다 할 일은 다음과 같습니다.
+
+- 다른 `commit-msg` hook이 이미 있으면 그 hook이 한국어 검사기를 호출하는지 직접 확인합니다. 호출하지 않으면 [재설치와 팀 공유](#재설치와-팀-공유) 절에 적은 줄을 기존 hook에 추가합니다.
+- `commit-msg` hook이 없으면 `doctor`가 `--install-commit-hook`으로 설치할 수 있다고 출력합니다. `node .korean-style/scripts/doctor.mjs --install-commit-hook`을 실행해 hook을 설치합니다.
+- `.korean-style/rules.md`, `.korean-style/defaults.sha256`, `.claude/settings.json` 가운데 Git에서 제외된 파일이 있으면 그 파일을 제외하는 ignore 규칙을 수정합니다. 그래야 팀과 이 파일을 공유할 수 있습니다.
+- `.claude/settings.json`의 `attribution`에 `commit`이나 `pr` 값이 없으면 Claude Code가 생성 표시를 붙입니다. 설치 명령을 다시 실행하면 설치 script가 빈 문자열로 채웁니다.
+- `attribution` 값에 생성 표시가 들어 있으면 Claude Code가 그 값을 commit 메시지나 PR 설명에 붙입니다. 설치 script는 프로젝트가 정해 둔 값을 변경하지 않습니다. 따라서 이때는 그 값을 직접 빈 문자열로 변경합니다.
+- `env`에 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 없으면 server가 요약한 진행 보고가 화면에 나옵니다. 설치 명령을 다시 실행하면 설치 script가 `0`을 넣습니다.
+- `env`의 `CLAUDE_CODE_THINKING_DISPLAY_UPDATES` 값이 요약을 끄는 값이 아니면 server가 요약한 진행 보고가 화면에 나옵니다. 설치 script는 프로젝트가 정해 둔 값을 변경하지 않습니다. 따라서 이때는 그 값을 직접 `0`으로 변경합니다.
+- 그 외 주의 항목은 `doctor`가 함께 출력하는 설명을 따릅니다.
+
+### 설치 중단
+
+설정 파일이 손상됐거나 설치 경로에 같은 이름의 파일이나 symlink가 있으면 설치 script가 중단됩니다. 손상된 설정 파일은 수정하고, 같은 이름의 파일이나 symlink는 옮기거나 삭제한 뒤 재설치합니다.
 
 ## 다른 코딩 agent
 

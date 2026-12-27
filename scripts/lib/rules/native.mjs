@@ -53,7 +53,7 @@ const hasStop = (word) => /[.,;:!?…]/u.test(TRAIL.exec(word)?.[0] ?? '') || wo
 const tail = (word) => /[가-힣]+$/u.exec(bare(word))?.[0] ?? '';
 
 /* 어절이 다른 주어인지 봅니다. 받침 있는 음절 뒤의 `가`(`큰가`, `언젠가`)와 받침 없는 음절 뒤의 `이`(`가까이`)는 조사가 아니므로 주어로 보지 않습니다. 관형사 `이`처럼 홀로 쓴 `이`, `가`도 주어로 보지 않습니다. */
-function isSubject(word) {
+export function isSubject(word) {
   const body = bare(word);
   if (body === '이' || body === '가') return false;
   const hangul = tail(word);

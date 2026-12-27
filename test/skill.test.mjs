@@ -139,7 +139,7 @@ test('최근 요청은 정한 개수까지 오래된 순서로 모은다', () =>
 });
 
 test('background agent가 끝났다는 알림은 이번 요청의 시작으로 보지 않는다', () => {
-  /* 작성 agent를 background로 호출하면 결과는 `origin.kind`가 `task-notification`인 사용자 메시지로 돌아옵니다. 이 알림을 요청의 시작으로 보면 agent를 호출한 기록이 이전 요청에 남습니다. 그러면 Claude가 결과를 받아 글을 쓸 때 hook이 다시 막습니다. */
+  /* 작성 agent를 background로 호출하면 결과는 `origin.kind`가 `task-notification`인 사용자 메시지로 돌아옵니다. 이 알림을 요청의 시작으로 보면 agent를 호출한 기록이 이전 요청에 남습니다. 그러면 Claude가 결과를 받아 글을 쓸 때 hook이 다시 차단합니다. */
   const notice = { type: 'user', origin: { kind: 'task-notification' }, message: { content: '<task-notification>작업을 마쳤습니다.</task-notification>' } };
   const path = transcript([prompt('README를 고쳐 주십시오'), ...SKILL_CALL, ...WRITER_CALL, notice]);
   assert.ok(!needsWriter(context(path, { text: LONG_KOREAN })));
@@ -234,9 +234,9 @@ test('`CLAUDE_CONFIG_DIR`가 없으면 home directory의 `.claude/`를 사용자
   });
 });
 
-test('같은 요청에서 정해 둔 횟수만큼 막았으면 더 막지 않는다', () => {
-  /* Skill 도구를 쓸 수 없는 환경에서 끝없이 막히는 일을 막습니다. */
-  /* Hook이 실제로 막을 때 쓰는 문구로 transcript를 만듭니다. 막은 횟수를 집계할 때 찾는 문구가 이 문구와 달라지면 이 test가 실패합니다. */
+test('같은 요청에서 정해 둔 횟수만큼 차단했으면 더는 차단하지 않는다', () => {
+  /* Skill 도구를 사용할 수 없는 환경에서 끝없이 차단되는 일을 방지합니다. */
+  /* Hook이 실제로 차단할 때 쓰는 문구로 transcript를 만듭니다. 차단한 횟수를 집계할 때 찾는 문구가 이 문구와 달라지면 이 test가 실패합니다. */
   const denied = Array.from({ length: MAX_SKILL_DENIALS }, () => result(skillRequest('korean-rewrite', '다시 쓰십시오.')));
   assert.ok(needsSkill(context(transcript([prompt('질문입니다'), ...denied.slice(1)]))));
   assert.ok(!needsSkill(context(transcript([prompt('질문입니다'), ...denied]))));
@@ -290,7 +290,7 @@ test('`writing-skill`을 비운 규칙에서는 prompt에 아무것도 덧붙이
   assert.equal(runHook('userprompt.mjs', { prompt: '질문입니다' }, { KOREAN_STYLE_RULES: rules }), null);
 });
 
-test('Skill을 호출하지 않고 한국어 문서를 쓰면 막고 호출한 뒤에는 막지 않는다', () => {
+test('Skill을 호출하지 않고 한국어 문서를 쓰면 차단하고 호출한 뒤에는 차단하지 않는다', () => {
   const input = (path) => ({
     tool_name: 'Write',
     tool_input: { file_path: join(ROOT, 'docs', 'skill-test.md'), content: `${KOREAN}\n` },
@@ -310,7 +310,7 @@ test('영어 문서와 프로젝트 밖의 파일은 skill 없이도 쓸 수 있
   assert.equal(runHook('pretooluse.mjs', outside), null);
 });
 
-test('Skill을 호출하지 않고 한국어 commit 메시지로 commit하면 막는다', () => {
+test('Skill을 호출하지 않고 한국어 commit 메시지로 commit하면 차단한다', () => {
   const command = `git commit -m "docs: 설치 안내 정리" -m "${KOREAN}"`;
   const denied = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command }, transcript_path: transcript([prompt('커밋해 주십시오')]) });
   assert.ok(denied.hookSpecificOutput.permissionDecisionReason.includes('다시 commit하십시오'));
@@ -318,7 +318,7 @@ test('Skill을 호출하지 않고 한국어 commit 메시지로 commit하면 �
   assert.equal(allowed, null);
 });
 
-test('Skill을 호출하지 않고 한국어 PR 설명을 올리면 막는다', () => {
+test('Skill을 호출하지 않고 한국어 PR 설명을 올리면 차단한다', () => {
   const command = `gh pr create --title "설치 안내 정리" --body "${KOREAN}"`;
   const denied = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command }, transcript_path: transcript([prompt('PR을 올려 주십시오')]) });
   assert.ok(denied.hookSpecificOutput.permissionDecisionReason.includes(SKILL_MISSING));
@@ -375,7 +375,7 @@ test('규칙 문서에서 `writer-agent`와 `writer-agent-min-hangul`을 읽고 
 });
 
 test('`needsWriter`는 한글이 200자 이상인 글을 쓰는데 이번 요청에서 `korean-writer` agent를 호출하지 않았을 때만 true를 돌려준다', () => {
-  /* Agent 도구나 예전 이름인 Task 도구로 `subagent_type`이 `korean-writer`인 호출이 있으면 false입니다. 실패한 호출은 글을 맡긴 것으로 보지 않습니다. 한글이 200자보다 적거나, agent 파일이 없거나, subagent가 쓰는 글이거나, 같은 요청에서 이미 두 번 막았을 때도 false입니다. */
+  /* Agent 도구나 예전 이름인 Task 도구로 `subagent_type`이 `korean-writer`인 호출이 있으면 false입니다. 실패한 호출은 글을 맡긴 것으로 보지 않습니다. 한글이 200자보다 적거나, agent 파일이 없거나, subagent가 쓰는 글이거나, 같은 요청에서 이미 두 번 차단했을 때도 false입니다. */
   assert.ok(hangulCount(LONG_KOREAN) >= RULES.writerAgentMinHangul);
   const writing = (path, extra = {}) => context(path, { text: LONG_KOREAN, ...extra });
   const skipped = transcript([prompt('README를 고쳐 주십시오'), ...SKILL_CALL]);
@@ -391,7 +391,7 @@ test('`needsWriter`는 한글이 200자 이상인 글을 쓰는데 이번 요청
   assert.ok(!needsWriter(writing(skipped, { agentId: 'a1b2c3' })), 'subagent가 쓰는 글');
   assert.ok(!needsWriter(writing(skipped, { rules: { ...RULES, writerAgent: '' } })), '`writer-agent`를 비운 규칙');
   assert.ok(!needsWriter(writing(skipped, { minHangul: 0 })), '기준이 0인 글');
-  /* Hook이 실제로 막을 때 쓰는 문구로 transcript를 만듭니다. 막은 횟수를 집계할 때 찾는 문구가 이 문구와 달라지면 이 test가 실패합니다. */
+  /* Hook이 실제로 차단할 때 쓰는 문구로 transcript를 만듭니다. 차단한 횟수를 집계할 때 찾는 문구가 이 문구와 달라지면 이 test가 실패합니다. */
   const denied = Array.from({ length: MAX_WRITER_DENIALS }, () => result(writerRequest('korean-writer', 200, '다시 쓰십시오.')));
   assert.ok(denied.every((entry) => entry.message.content[0].content.includes(WRITER_MISSING)));
   assert.ok(needsWriter(writing(transcript([prompt('README를 고쳐 주십시오'), ...denied.slice(1)]))));
@@ -404,8 +404,8 @@ test('`korean-writer` agent를 호출했으면 `korean-rewrite` skill을 호출�
   assert.ok(!needsSkill(context(transcript([prompt('README를 고쳐 주십시오'), ...WRITER_CALL]))));
 });
 
-test('PreToolUse hook은 agent를 호출하지 않은 요청에서 한글이 200자 이상인 Write를 막는다', () => {
-  /* 막는 이유에는 agent 이름과 메모에 적을 항목이 들어 있습니다. Agent를 호출한 요청에서는 막지 않습니다. */
+test('PreToolUse hook은 agent를 호출하지 않은 요청에서 한글이 200자 이상인 Write를 차단한다', () => {
+  /* 차단 사유에는 agent 이름과 메모에 적을 항목이 들어 있습니다. Agent를 호출한 요청에서는 차단하지 않습니다. */
   const input = (path) => ({
     tool_name: 'Write',
     tool_input: { file_path: join(ROOT, 'docs', 'writer-test.md'), content: `${LONG_KOREAN}\n` },
@@ -447,7 +447,7 @@ test('UserPromptSubmit hook은 agent 파일이 있을 때만 안내에 agent 이
 });
 
 test('PreToolUse hook은 질문, 계획, 소스 파일의 문자열에는 작성 agent를 요구하지 않고 소스 파일의 긴 주석에는 요구한다', () => {
-  /* 작성 agent는 대화에 쓰는 글과 코드를 맡지 않습니다. 따라서 한글이 200자 이상인 계획과 질문도 skill만 호출하면 막지 않습니다. 소스 파일에서는 주석의 한글만 계산에 넣습니다. */
+  /* 작성 agent는 대화에 쓰는 글과 코드를 맡지 않습니다. 따라서 한글이 200자 이상인 계획과 질문도 skill만 호출하면 차단하지 않습니다. 소스 파일에서는 주석의 한글만 계산에 넣습니다. */
   const turn = transcript([prompt('계획을 세워 주십시오'), ...SKILL_CALL]);
   assert.equal(runHook('pretooluse.mjs', { tool_name: 'ExitPlanMode', tool_input: { plan: LONG_KOREAN }, transcript_path: turn }), null);
   const asked = runHook('pretooluse.mjs', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: `${LONG_KOREAN} 어떻게 하시겠습니까?`, header: '확인', options: [{ label: '진행', description: '진행합니다.' }, { label: '중단', description: '중단합니다.' }], multiSelect: false }] }, transcript_path: turn });

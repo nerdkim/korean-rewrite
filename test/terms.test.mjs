@@ -16,7 +16,7 @@ const caught = (text, rules, target = 'doc', options = {}) => checkText(text, RU
 
 /* ---------------------------------------------------------------------------  IT 용어 표기  --------------------------------------------------------------------------- */
 
-test('개발자가 읽는 문서와 commit 메시지에 쓴 IT 용어의 한글 음차는 오류로 막고 영어 원어를 알린다', () => {
+test('개발자가 읽는 문서와 commit 메시지에 쓴 IT 용어의 한글 음차는 오류로 차단하고 영어 원어를 알린다', () => {
   const cases = [
     ['커밋하기 전에 확인합니다.', 'commit'], ['머지한 뒤 확인합니다.', 'merge'], ['리포지토리를 만들었습니다.', 'repository'],
     ['브랜치를 나눴습니다.', 'branch'], ['빌드가 끝났습니다.', 'build'], ['캐시를 비웠습니다.', 'cache'],
@@ -126,7 +126,7 @@ test('도구에 넘기는 글과 답변에서는 IT 용어의 한글 음차를 �
   }
 });
 
-test('`chat-advisory-rules`를 비우면 답변에서도 음차를 오류로 막는다', () => {
+test('`chat-advisory-rules`를 비우면 답변에서도 음차를 오류로 보고한다', () => {
   const strict = { ...RULES, chatAdvisoryRules: [] };
   assert.equal(blockingViolations(checkText('서버를 다시 띄웠습니다.', strict, 'chat')).length, 1);
   /* 키가 없는 예전 규칙도 비운 것과 같습니다. */
@@ -158,7 +158,7 @@ test('`loanword-spelling`과 IT 용어 표가 같은 낱말을 서로 다르게 
   /* 일반 독자가 읽는 글과 코드 블록에서는 IT 용어 표 규칙이 꺼지므로 외래어 표기를 알립니다. */
   assert.deepEqual(checkText('<!-- korean-style: general-reader -->\n워크플로우를 고쳤습니다.', RULES, 'doc').map((v) => v.rule), ['loanword-spelling']);
   assert.deepEqual(checkText('아래를 봅니다.\n```\n워크플로우\n```', RULES, 'doc').map((v) => v.rule), ['loanword-spelling']);
-  /* 답변에서는 음차가 경고이므로 틀린 표기는 계속 오류로 막습니다. */
+  /* 답변에서는 음차가 경고이므로 틀린 표기는 계속 오류로 보고합니다. */
   assert.deepEqual(checkText('워크플로우를 고쳤습니다.', RULES, 'chat').map((v) => `${v.rule}/${v.severity}`).sort(), ['loanword-spelling/error', 'transliteration/warning']);
   /* 일반 뜻도 있는 음차는 경고이므로 틀린 표기를 함께 알립니다. */
   assert.deepEqual(checkText('타깃을 정했습니다.', RULES, 'doc').map((v) => v.rule).sort(), ['ambiguous-transliteration', 'loanword-spelling']);

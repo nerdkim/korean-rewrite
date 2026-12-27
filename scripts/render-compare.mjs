@@ -453,7 +453,7 @@ function paintText(ctx, start, end) {
       .reduce((best, r) => (best === null || r.end - r.start < best.end - best.start ? r : best), null);
     const text = escapeHtml(ctx.src.slice(p, q));
     html += top ? `<span class="hl c${top.num}">${text}</span>` : text;
-    /* 번호만 다음 줄로 넘어가지 않게 번호 앞에 줄바꿈을 막는 문자(U+2060)를 넣습니다. */
+    /* 번호만 다음 줄로 넘어가지 않게 번호 앞에 줄바꿈을 방지하는 문자(U+2060)를 넣습니다. */
     for (const r of ctx.ranges) if (r.end === q) html += `&#8288;${badge(r.num)}`;
   }
   return html;
@@ -724,7 +724,7 @@ function startChrome(chromePath) {
         /* 이미 닫혔으면 넘어갑니다. */
       }
     }
-    /* Chrome은 종료하는 동안에도 profile directory에 파일을 씁니다. 그래서 profile directory는 Chrome process가 종료된 뒤에 지웁니다. Chrome이 5초 안에 종료되지 않으면 process를 강제로 종료합니다. */
+    /* Chrome은 종료하는 동안에도 profile directory에 파일을 씁니다. 그래서 profile directory는 Chrome process가 종료된 뒤에 지웁니다. Chrome이 5초 내에 종료되지 않으면 process를 강제로 종료합니다. */
     const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
     await gone;
     clearTimeout(timer);

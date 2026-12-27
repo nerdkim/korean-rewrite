@@ -13,13 +13,13 @@ const LIST_KEYS = {
   'review-rules': 'reviewRules',
   /* 도구에 넘기는 글과 답변에서만 경고로 낮출 규칙입니다. 파일, commit 메시지, PR과 issue에 올리는 글에서는 오류로 둡니다. */
   'chat-advisory-rules': 'chatAdvisoryRules',
-  /* 글을 막지 않고 걸린 낱말을 정해진 낱말로 변경할 규칙입니다. Hook과 답변 확인 mod는 바로 변경합니다. 명령줄에서 실행한 검사기는 위반으로 보고하고 `--fix`를 줄 때만 변경합니다. */
+  /* 글을 차단하지 않고 걸린 낱말을 정해진 낱말로 변경할 규칙입니다. Hook과 답변 확인 mod는 바로 변경합니다. 명령줄에서 실행한 검사기는 위반으로 보고하고 `--fix`를 줄 때만 변경합니다. */
   'auto-replace-rules': 'autoReplaceRules',
   /* 답변, 질문과 파일 설명, commit 메시지, PR과 issue에 올리는 글에만 추가로 적용할 규칙입니다. */
   'message-replace-rules': 'messageReplaceRules',
-  /* 이번 요청에 이 낱말이 있으면 답변의 음차와 `work-expressions`에 적은 낱말을 변경하지 않고 말투도 검사하지 않습니다. */
+  /* 이번 요청에 이 낱말이 있으면 답변의 음차, 실무 표현, 콜론을 치환하지 않고 말투와 콜론도 검사하지 않습니다. */
   'wording-requests': 'wordingRequests',
-  /* 이번 요청에 이 낱말이 있으면 답변의 음차와 `work-expressions`에 적은 낱말을 변경하지 않고 IT 용어 표와 `business-terms`도 적용하지 않습니다. */
+  /* 이번 요청에 이 낱말이 있으면 답변의 음차, 실무 표현, 콜론을 치환하지 않고 IT 용어 표, `business-terms`, `colon` 규칙도 적용하지 않습니다. */
   'general-reader-requests': 'generalReaderRequests',
   /* 최근 요청에 이 낱말이 있으면 사용자가 말투를 정한 것으로 보고 답변의 말투를 검사하지 않습니다. */
   'register-requests': 'registerRequests',
@@ -78,6 +78,8 @@ const LIST_KEYS = {
   'result-adverbs': 'resultAdverbs',
   /* 첫머리에 소문자로 써도 되는 영어 이름입니다. 이 키가 없는 규칙에서는 첫머리의 영어 소문자를 검사하지 않습니다. */
   'lowercase-start-exempt': 'lowercaseStartExempt',
+  /* 값만 적을 때 콜론을 붙여도 되는 이름표입니다. 이 키가 없는 규칙에서는 콜론을 검사하지 않습니다. */
+  'colon-exempt': 'colonExempt',
   /* 제목 끝에 오면 잡을 꼴입니다. `-하기`, `-ㄴ 것`처럼 문법서가 어미를 적는 방식으로 적습니다. 이 키가 없거나 값이 비어 있으면 제목 형식을 검사하지 않습니다. */
   'heading-form-endings': 'headingFormEndings',
   /* 제목 끝에 있어도 잡지 않을 낱말입니다. `띄어쓰기`처럼 원래 명사인 낱말을 적습니다. 앞에 `_`를 붙인 낱말은 제목이 그 낱말 하나뿐일 때만 잡지 않습니다. */
@@ -122,6 +124,8 @@ const MAP_KEYS = {
   'native-verbs': 'nativeVerbs',
   /* 실무 표현으로 바꿀 낱말입니다. 동사는 `고치다=수정하다`처럼 기본형으로 적고, `그 밖에`처럼 활용하지 않는 말은 글자 그대로 적습니다. */
   'work-expressions': 'workExpressions',
+  /* 함께 쓴 말에 따라 다르게 치환할 실무 표현입니다. `토큰|키>을 바꾸다=교체하다`는 목적어를, `#일>안으로=내로`는 바로 앞말을, `만료가<임박=만료일이`는 바로 뒷말을 확인합니다. 대신 쓸 말을 비우면 치환하지 않습니다. */
+  'work-expression-contexts': 'workExpressionContexts',
   /* 보고서와 검토 의견에 맞지 않는 일상어와 대신 쓸 정식 용어입니다. */
   'business-terms': 'businessTerms',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
@@ -283,6 +287,7 @@ const FALLBACK = {
   resultAdverbs: [],
   /* 키가 없는 예전 규칙이나 읽지 못한 규칙에서는 첫머리의 영어 소문자를 검사하지 않습니다. */
   lowercaseStartExempt: null,
+  colonExempt: null,
   /* 키가 없는 예전 규칙이나 읽지 못한 규칙에서는 제목 형식을 검사하지 않습니다. */
   headingFormEndings: [],
   headingFormExempt: [],
@@ -306,6 +311,7 @@ const FALLBACK = {
   formalWords: new Map(),
   nativeVerbs: new Map(),
   workExpressions: new Map(),
+  workExpressionContexts: new Map(),
   businessTerms: new Map(),
   currencySymbols: new Map(),
   chatToolFields: new Map(),
@@ -408,6 +414,7 @@ function freshRules() {
     resultAdverbs: [],
     /* 키가 없으면 null로 남겨 두고 첫머리의 영어 소문자를 검사하지 않습니다. 값을 비우면 예외 없이 검사합니다. */
     lowercaseStartExempt: null,
+    colonExempt: null,
     headingFormEndings: [],
     headingFormExempt: [],
     nativeVerbSubjects: [],
@@ -430,6 +437,7 @@ function freshRules() {
     formalWords: new Map(),
     nativeVerbs: new Map(),
     workExpressions: new Map(),
+    workExpressionContexts: new Map(),
     businessTerms: new Map(),
     currencySymbols: new Map(),
     chatToolFields: new Map(),
@@ -563,15 +571,17 @@ export function checksTermSpelling(rules) {
   return rules.bannedTransliteration.size + rules.ambiguousTransliteration.size + rules.bannedTranslation.size > 0;
 }
 
-/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식 규칙도 적용하지 않습니다. */
+/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식, 콜론 규칙도 적용하지 않습니다. */
 export function fenceRules(rules) {
   return {
     ...rules,
     autoReplaceRules: [],
     messageReplaceRules: [],
     workExpressions: new Map(),
+    workExpressionContexts: new Map(),
     businessTerms: new Map(),
     lowercaseStartExempt: null,
+    colonExempt: null,
     currencySymbols: new Map(),
     headingFormEndings: [],
     bannedChar: rules.bannedChar.filter((name) => name !== 'emoji'),

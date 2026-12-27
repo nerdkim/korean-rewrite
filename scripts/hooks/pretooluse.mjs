@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* 도구를 실행하기 직전에 문체 위반을 막는 hook입니다. */
+/* 도구를 실행하기 직전에 문체 규칙을 어긴 글을 차단하는 hook입니다. */
 import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { isEntryPoint, projectRoot, rulesDocPath, toolRoot } from '../lib/paths.mjs';
@@ -213,7 +213,7 @@ export function reviewNotes(before, after, rules, target, path) {
   const { head, beforeEnd, afterEnd } = changedRange(beforeLines, afterLines);
   /* 주석 밖의 코드와 코드 블록은 이미 가렸으므로 남은 글은 문서(`doc`) 규칙으로 검사합니다. */
   const pick = (lines, end) =>
-    checkText(paragraphsAround(lines, head, end), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules) })
+    checkText(paragraphsAround(lines, head, end), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment' })
       .filter((v) => v.severity === 'warning' && wanted.has(v.rule));
   const added = pick(afterLines, afterEnd);
   return added.length === 0 ? [] : unmatched(added, pick(beforeLines, beforeEnd));
@@ -237,9 +237,9 @@ function linesNotIn(lines, from, to, others) {
 /*
  * 이번 편집으로 새로 발생한 오류를 돌려줍니다. 편집 전 파일(`before`)이 null이면 새 파일로 보고 편집한 뒤 파일 전체의 오류를 모두 돌려줍니다.
  * 기존 파일에서는 두 가지 오류를 새로 발생한 오류로 봅니다.
- * 첫째는 바뀐 줄에서 새로 나온 오류입니다. 편집 전과 후의 산문에서 바뀐 줄만 남겨 각각 검사하고 편집 뒤에만 나온 오류를 고릅니다. 내용이 같은 줄은 자리를 옮겼어도 바뀐 줄로 보지 않습니다. 바뀌지 않은 줄에 같은 오류가 있어도 바뀐 줄의 오류는 막습니다.
+ * 첫째는 바뀐 줄에서 새로 나온 오류입니다. 편집 전과 후의 산문에서 바뀐 줄만 남겨 각각 검사하고 편집 뒤에만 나온 오류를 고릅니다. 내용이 같은 줄은 자리를 옮겼어도 바뀐 줄로 보지 않습니다. 바뀌지 않은 줄에 같은 오류가 있어도 바뀐 줄의 오류는 차단합니다.
  * 둘째는 편집 전 파일에서 한 건도 나오지 않던 규칙의 오류입니다. 일반 독자용 표시 줄을 지워 발생한 오류와 코드 블록 안에 쓴 오류는 바뀐 줄의 산문만 검사해서는 찾지 못하므로 파일 전체를 비교해 찾습니다.
- * 편집 전부터 있던 오류는 막지 않으므로 예전 표기가 남은 파일도 고칠 수 있습니다. 다만 편집 전 줄에 있던 오류와 같은 오류가 그 줄을 고친 자리에 하나 더 발생하면 막지 못합니다. IT 용어 표처럼 같은 표현은 처음 나온 곳 하나만 보고하는 규칙이 많기 때문입니다.
+ * 편집 전부터 있던 오류는 차단하지 않으므로 예전 표기가 남은 파일도 고칠 수 있습니다. 다만, 편집 전 줄에 있던 오류와 같은 오류가 그 줄을 고친 자리에 하나 더 발생하면 차단하지 못합니다. IT 용어 표처럼 같은 표현은 처음 나온 곳 하나만 보고하는 규칙이 많기 때문입니다.
  */
 export function newErrors(before, after, rules, target, path) {
   const errorsOf = (text) => blockingViolations(checkText(text, rules, target, { path }));
@@ -251,7 +251,7 @@ export function newErrors(before, after, rules, target, path) {
   const { head, beforeEnd, afterEnd } = changedRange(beforeLines, afterLines);
   /* 주석 밖의 코드와 코드 블록은 이미 가렸으므로 남은 글은 문서(`doc`) 규칙으로 검사합니다. */
   const errorsIn = (lines, end, others) =>
-    blockingViolations(checkText(linesNotIn(lines, head, end, others), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules) }));
+    blockingViolations(checkText(linesNotIn(lines, head, end, others), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment' }));
   const added = errorsIn(afterLines, afterEnd, beforeLines.slice(head, beforeEnd));
   const onChangedLines = added.length === 0 ? [] : unmatched(added, errorsIn(beforeLines, beforeEnd, afterLines.slice(head, afterEnd)));
 
@@ -273,7 +273,7 @@ const shellQuote = (s) => (/^[\w./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\
 export function formatReviewNotes(notes, where, checker = 'check-korean.mjs') {
   const shown = notes.slice(0, MAX_REVIEW_NOTES);
   const head =
-    `이번에 ${where}에 쓴 문단에서 한국어 검사 경고 ${notes.length}건이 나왔습니다. 파일 쓰기는 막지 않았습니다. ` +
+    `이번에 ${where}에 쓴 문단에서 한국어 검사 경고 ${notes.length}건이 나왔습니다. 파일 쓰기는 차단하지 않았습니다. ` +
     '어색한 표현이면 수정하고 문맥에 맞으면 그대로 두십시오. 수정했는지 그대로 두었는지는 답변에 적지 마십시오.';
   const body = shown.map((v) => `  [${v.rule}] ${v.line}줄: ${v.detail}`);
   const rest = notes.length > shown.length
@@ -357,7 +357,7 @@ export function commandSegments(command) {
 /*
  * Option 하나의 값입니다. Claude Code는 여러 줄 메시지를 `"$(cat <<'EOF' ... EOF\n)"`로 넘깁니다. 이 형태에서는 heredoc 본문을 값으로 읽습니다.
  * 그 밖에는 ANSI-C 따옴표(`$'...'`), 큰따옴표, 작은따옴표로 감싼 값과 따옴표 없이 쓴 낱말 하나를 읽습니다.
- * 들여쓰기와 줄 끝 공백은 `[\t ]`로만 잡습니다. `\s`처럼 줄바꿈까지 잡으면 닫히지 않은 heredoc에서 backtracking이 크게 늘어납니다.
+ * 들여쓰기와 줄 끝 공백은 `[\t ]`로만 잡습니다. `\s`처럼 줄바꿈까지 잡으면 닫히지 않은 heredoc에서 backtracking이 크게 증가합니다.
  */
 const OPTION_VALUE = String.raw`(?:"\$\(cat[ \t]+<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1[^\n]*\n([\s\S]*?)\n[\t ]*\2[\t ]*(?:\n[\t ]*)?\)"|\$'((?:[^'\\]|\\[\s\S])*)'|"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|(\S+))`;
 
@@ -471,7 +471,7 @@ function deny(reason) {
   process.exit(0);
 }
 
-/* 도구 호출을 막지 않고 Claude에게 내용을 전하거나 도구 입력을 바꿉니다. `permissionDecision`을 넣지 않으므로 사용자 승인 절차는 그대로입니다. */
+/* 도구 호출을 차단하지 않고 Claude에게 내용을 전하거나 도구 입력을 바꿉니다. `permissionDecision`을 넣지 않으므로 사용자 승인 절차는 그대로입니다. */
 function pass({ context = '', updatedInput } = {}) {
   if (context === '' && updatedInput === undefined) process.exit(0);
   writeOut(
@@ -589,7 +589,7 @@ function run() {
   requireSkill(written, '다시 쓰십시오.', target === 'comment' ? koreanCommentsOf(written, ownRel) : written);
 
   /*
-   * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 발생한 오류만 막습니다.
+   * 기존 파일을 고치거나 덮어쓰면 편집 전 파일과 비교해 이번 편집으로 새로 발생한 오류만 차단합니다.
    * 새 파일을 만드는 Write처럼 편집 전 파일이 없거나 읽지 못하면 쓰는 글 전체를 검사합니다. NotebookEdit 도구로 쓰는 셀도 셀 전체를 검사합니다.
    */
   const before = toolName === 'NotebookEdit' ? null : currentText(filePath);

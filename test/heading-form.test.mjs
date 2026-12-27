@@ -125,7 +125,7 @@ function assertCaughtAsError(cases) {
   }
 }
 
-test('이 repository의 문서에서 고치기로 한 제목 가운데 이 규칙의 꼴로 끝나는 제목은 파일과 commit 메시지에서 오류로 막고 찾은 제목과 꼴을 알린다', () => {
+test('이 repository의 문서에서 고치기로 한 제목 가운데 이 규칙의 꼴로 끝나는 제목은 파일과 commit 메시지에서 오류로 차단하고 찾은 제목과 꼴을 알린다', () => {
   assert.equal(REPO_HEADINGS.length, 33, '이 규칙이 잡는 고칠 제목은 35곳에 있지만 각각 두 파일에 있는 `## 쓰는 법`과 `## 내용 고르기`는 한 번씩만 적었습니다');
   assertCaughtAsError(REPO_HEADINGS);
 });
@@ -454,7 +454,7 @@ test('답변과 도구에 넘기는 글에서는 경고로만 알린다', () => 
 
 /* ---------------------------------------------------------------------------  파일 편집  --------------------------------------------------------------------------- */
 
-test('PreToolUse hook은 원래 있던 제목 때문에 다른 줄을 고치는 편집을 막지 않고 새로 쓴 제목만 막는다', () => {
+test('PreToolUse hook은 원래 있던 제목 때문에 다른 줄을 고치는 편집을 차단하지 않고 새로 쓴 제목만 차단한다', () => {
   const before = '# 안내\n\n## 쓰는 법\n\n명령을 실행합니다.\n';
   assert.deepEqual(newErrors(before, before.replace('명령을 실행합니다.', '명령을 한 번 실행합니다.'), RULES, 'doc', 'docs/guide.md'), []);
   assert.deepEqual(newErrors(before, before.replace('## 쓰는 법', '## 사용 방법'), RULES, 'doc', 'docs/guide.md'), []);

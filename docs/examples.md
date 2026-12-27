@@ -768,16 +768,18 @@ npm run eval -- --summary .eval/2026-12-23-final
 
 ### 평가 option
 
-- `--models`: 답변을 받을 model을 쉼표로 구분해 지정합니다. 생략하면 Sonnet 5.6과 Opus 5.6에서 모두 답변을 받습니다.
-- `--profiles`: 답변을 받을 프로젝트를 쉼표로 구분해 지정합니다. `baseline`은 이 도구가 없는 프로젝트이고, `installed`는 이 도구를 설치한 프로젝트입니다.
-- `--previous`: 비교할 이전 버전의 경로를 지정합니다. `--with-hooks`와 함께 사용해야 합니다.
-- `--repeat`: 같은 요청을 보낼 횟수를 1부터 10까지 지정합니다. 기본값은 1입니다.
-- `--with-hooks`: 검토 hook을 제외한 모든 hook과 skill, 답변을 표시하기 전에 확인하는 mod를 실제로 실행합니다. 실행한 session의 transcript는 평가를 마치면 삭제합니다. 이 option을 생략하면 output style만 적용하고 Claude는 도구를 사용할 수 없습니다.
-- `--individual`: 요청마다 새 session을 엽니다. 생략하면 모든 요청을 한 번에 보냅니다.
-- `--effort`: Model의 effort를 지정합니다. 생략하면 `low`로 실행합니다.
-- `--cases`: 평가 입력 파일을 지정합니다. 생략하면 `cases.json`을 사용합니다.
-- `--jobs`: 동시에 실행할 작업 수를 1부터 16까지 지정합니다. 기본값은 4입니다.
-- `--out`: 결과를 저장할 directory를 지정합니다. 이미 결과가 있는 경로를 지정하면 실행하지 않습니다. 결과는 `.eval/`에 두고 commit하지 않습니다.
+| Option | 설명 |
+| --- | --- |
+| `--models` | 답변을 받을 model을 쉼표로 구분해 지정합니다. 생략하면 Sonnet 5.6과 Opus 5.6에서 모두 답변을 받습니다. |
+| `--profiles` | 답변을 받을 프로젝트를 쉼표로 구분해 지정합니다. `baseline`은 이 도구가 없는 프로젝트이고, `installed`는 이 도구를 설치한 프로젝트입니다. |
+| `--previous` | 비교할 이전 버전의 경로를 지정합니다. `--with-hooks`와 함께 사용해야 합니다. |
+| `--repeat` | 같은 요청을 보낼 횟수를 1부터 10까지 지정합니다. 기본값은 1입니다. |
+| `--with-hooks` | 검토 hook을 제외한 모든 hook과 skill, 답변을 표시하기 전에 확인하는 mod를 실제로 실행합니다. 실행한 session의 transcript는 평가를 마치면 삭제합니다. 이 option을 생략하면 output style만 적용하고 Claude는 도구를 사용할 수 없습니다. |
+| `--individual` | 요청마다 새 session을 엽니다. 생략하면 모든 요청을 한 번에 보냅니다. |
+| `--effort` | Model의 effort를 지정합니다. 생략하면 `low`로 실행합니다. |
+| `--cases` | 평가 입력 파일을 지정합니다. 생략하면 `cases.json`을 사용합니다. |
+| `--jobs` | 동시에 실행할 작업 수를 1부터 16까지 지정합니다. 기본값은 4입니다. |
+| `--out` | 결과를 저장할 directory를 지정합니다. 이미 결과가 있는 경로를 지정하면 실행하지 않습니다. 결과는 `.eval/`에 두고 commit하지 않습니다. |
 
 ### 비교 이미지
 

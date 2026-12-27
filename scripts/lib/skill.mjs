@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/* Skill을 호출하지 않아 hook이 막을 때 넣는 문구입니다. 같은 요청에서 막은 횟수를 집계할 때도 씁니다. */
+/* Skill을 호출하지 않아 hook이 차단할 때 넣는 문구입니다. 같은 요청에서 차단한 횟수를 집계할 때도 씁니다. */
 export const SKILL_MISSING = 'skill을 호출하지 않았습니다';
 
-/* Hook이 같은 요청에서 이만큼 막았는데도 Claude가 skill을 호출하지 않으면 hook은 Skill 도구를 쓸 수 없는 환경으로 보고 더 막지 않습니다. */
+/* Hook이 같은 요청에서 이만큼 차단했는데도 Claude가 skill을 호출하지 않으면 hook은 Skill 도구를 사용할 수 없는 환경으로 보고 더는 차단하지 않습니다. */
 export const MAX_SKILL_DENIALS = 2;
 
 /* 글에 든 한글 음절 수입니다. */
@@ -130,7 +130,7 @@ export function loadedSkill(transcriptPath, name) {
     Array.isArray(entry.attachment.skills) && entry.attachment.skills.some((skill) => skill?.name === name));
 }
 
-/* 이번 요청에서 skill을 호출하지 않아 막힌 횟수입니다. */
+/* 이번 요청에서 skill을 호출하지 않아 차단된 횟수입니다. */
 export function skillDenials(entries) {
   let count = 0;
   for (const entry of entries) {
@@ -149,7 +149,7 @@ export function skillDenials(entries) {
 /*
  * 한국어를 쓰기 전에 skill을 호출해야 하는지 판단합니다.
  * Skill이 꺼져 있거나 설치되지 않았거나, 한글이 기준보다 적거나, transcript를 읽지 못하면 요구하지 않습니다.
- * Claude가 이 session에서 이미 skill을 호출했거나, 이번 요청에서 작성 agent에게 글을 맡겼거나, hook이 이번 요청에서 정해 둔 횟수만큼 막았을 때도 요구하지 않습니다.
+ * Claude가 이 session에서 이미 skill을 호출했거나, 이번 요청에서 작성 agent에게 글을 맡겼거나, hook이 이번 요청에서 정해 둔 횟수만큼 차단했을 때도 요구하지 않습니다.
  */
 export function needsSkill({ text, rules, projectRoot, transcriptPath, agentId }) {
   const name = rules.writingSkill;
@@ -168,10 +168,10 @@ export function skillRequest(name, retry) {
   return `이 session에서 아직 ${name} ${SKILL_MISSING}. 한국어를 쓰기 전에 Skill 도구로 ${name} skill을 호출하고 그 절차를 따라 ${retry}`;
 }
 
-/* 작성 agent에게 글을 맡기지 않아 hook이 막을 때 넣는 문구입니다. 같은 요청에서 막은 횟수를 집계할 때도 씁니다. */
+/* 작성 agent에게 글을 맡기지 않아 hook이 차단할 때 넣는 문구입니다. 같은 요청에서 차단한 횟수를 집계할 때도 씁니다. */
 export const WRITER_MISSING = 'agent에게 글을 맡기지 않았습니다';
 
-/* Hook이 같은 요청에서 이만큼 막았는데도 Claude가 작성 agent에게 글을 맡기지 않으면 hook은 Agent 도구를 쓸 수 없는 환경으로 보고 더 막지 않습니다. */
+/* Hook이 같은 요청에서 이만큼 차단했는데도 Claude가 작성 agent에게 글을 맡기지 않으면 hook은 Agent 도구를 사용할 수 없는 환경으로 보고 더는 차단하지 않습니다. */
 export const MAX_WRITER_DENIALS = 2;
 
 /* 프로젝트나 사용자 설정 directory에 이 agent가 설치되어 있는지 봅니다. */
@@ -200,7 +200,7 @@ export function usedAgent(entries, name) {
   return calls.some((id) => id === undefined || !failed.has(id));
 }
 
-/* 이번 요청에서 작성 agent에게 글을 맡기지 않아 막힌 횟수입니다. */
+/* 이번 요청에서 작성 agent에게 글을 맡기지 않아 차단된 횟수입니다. */
 export function writerDenials(entries) {
   let count = 0;
   for (const entry of entries) {
@@ -221,7 +221,7 @@ export function writerDenials(entries) {
  * 기준 길이는 `minHangul`로 받고 주지 않으면 `writer-agent-min-hangul` 값을 씁니다. 기준이 0이면 요구하지 않습니다.
  * Agent가 꺼져 있거나 설치되지 않았거나, 한글이 기준보다 적거나, transcript를 읽지 못하면 요구하지 않습니다.
  * Subagent가 쓰는 글에도 요구하지 않습니다.
- * Claude가 이번 요청에 이미 그 agent에게 글을 맡겼거나 hook이 같은 요청에서 정해 둔 횟수만큼 막았을 때도 요구하지 않습니다.
+ * Claude가 이번 요청에 이미 그 agent에게 글을 맡겼거나 hook이 같은 요청에서 정해 둔 횟수만큼 차단했을 때도 요구하지 않습니다.
  */
 export function needsWriter({ text, rules, projectRoot, transcriptPath, agentId, minHangul = rules.writerAgentMinHangul }) {
   const name = rules.writerAgent;

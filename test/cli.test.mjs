@@ -70,7 +70,7 @@ test('--rules는 일반 뜻도 있는 음차, 번역어, 번역투, 어려운 �
   assert.match(r.stdout, /어려운 한자어 \d+, 구어 \d+, 수정할 낱말 1, 사건 낱말 16, 고유어 동사와 형용사 5/);
 });
 
-test('회귀: --text 다음에 문장이 없으면 통과라고 보고하지 않는다', () => {
+test('--text 다음에 문장이 없으면 통과라고 보고하지 않는다', () => {
   const r = run(['--text']);
   assert.equal(r.status, 2, '사용법 오류이므로 종료 코드가 2여야 합니다');
   assert.match(r.stderr, /문장이 필요합니다/);
@@ -118,19 +118,19 @@ test('--stdin으로 여러 줄을 받으면 둘째 줄의 위반도 잡는다', 
 
 /* 규칙 문서를 못 읽으면 --text, --file, --stdin, --all, --self-check 가운데 어느 것도 통과로 끝나면 안 됩니다. */
 
-test('회귀: 규칙 문서를 못 읽으면 --text가 통과로 끝나지 않는다', () => {
+test('규칙 문서를 못 읽으면 --text가 통과로 끝나지 않는다', () => {
   const r = run(['--text', REGISTER_VIOLATION], { rules: missingRulesPath() });
   assert.notEqual(r.status, 0, '일부 규칙으로만 검사하고 통과라고 보고하면 거짓입니다');
   assert.match(r.stdout, /통과로 보지 않습니다/);
 });
 
-test('회귀: 규칙 문서를 못 읽으면 --file이 통과로 끝나지 않는다', () => {
+test('규칙 문서를 못 읽으면 --file이 통과로 끝나지 않는다', () => {
   const r = run(['--file', 'README.md'], { rules: missingRulesPath() });
   assert.notEqual(r.status, 0);
   assert.match(r.stdout, /통과로 보지 않습니다/);
 });
 
-test('회귀: 규칙 문서를 못 읽으면 --stdin이 통과로 끝나지 않는다', () => {
+test('규칙 문서를 못 읽으면 --stdin이 통과로 끝나지 않는다', () => {
   const r = run(['--stdin'], { stdin: CLEAN, rules: missingRulesPath() });
   assert.notEqual(r.status, 0);
 });
@@ -165,7 +165,7 @@ test('규칙 문서를 못 읽으면 --self-check가 통과로 끝나지 않는�
   assert.notEqual(r.status, 0);
 });
 
-test('회귀: 규칙 문서를 못 읽으면 위반이 없어도 출력에 통과라고 쓰지 않는다', () => {
+test('규칙 문서를 못 읽으면 위반이 없어도 출력에 통과라고 쓰지 않는다', () => {
   /* 실제로 있었던 결함을 재현합니다. 종료 코드는 1이었는데 출력에는 통과라고 나왔습니다. */
   const text = run(['--text', CLEAN], { rules: missingRulesPath() });
   assert.match(text.stdout, /^위반 없음 \(chat\)$/m);
@@ -175,7 +175,7 @@ test('회귀: 규칙 문서를 못 읽으면 위반이 없어도 출력에 통�
   assert.doesNotMatch(self.stdout, /자체 검사 통과/);
 });
 
-test('회귀: 프로젝트 밖에 있는 규칙 문서를 읽으면 그 경로를 그대로 보여 준다', () => {
+test('프로젝트 밖에 있는 규칙 문서를 읽으면 그 경로를 그대로 보여 준다', () => {
   /* 실제로 있었던 결함을 재현합니다. 경로 대신 null을 출력했습니다. */
   const path = join(mkdtempSync(join(tmpdir(), 'korean-style-cli-')), 'rules.md');
   writeFileSync(path, readFileSync(join(ROOT, 'docs', 'rules.md'), 'utf-8'));

@@ -25,19 +25,19 @@ const natural = [
   '하지만, 오랜 수행을 통해 마음을 다스렸습니다.',
   '이 방법은 요청이 성공하는 것을 보장하지 않습니다.',
 ];
-for (const text of natural) test(`문맥을 봐야 판단할 수 있는 표현에는 경고만 하고 막지 않는다: ${text}`, () => {
+for (const text of natural) test(`문맥을 봐야 판단할 수 있는 표현에는 경고만 하고 차단하지 않는다(${text})`, () => {
   const findings = checkText(text, rules);
   assert.ok(findings.some(v => v.severity === 'warning'), '경고는 남깁니다');
   assert.equal(blockingViolations(findings).length, 0);
 });
 
-test('실제 표기 오류와 이중피동은 계속 막는다', () => {
+test('실제 표기 오류와 이중피동은 계속 오류로 보고한다', () => {
   assert.ok(blockingViolations(checkText('작업이 완료됬습니다.', rules)).some(v => v.rule === 'known-typo'));
   assert.equal(blockingViolations(checkText('작업이 완료됐습니다.', rules)).length, 0);
   assert.ok(blockingViolations(checkText('결과가 보여집니다.', rules)).some(v => v.rule === 'double-passive'));
 });
 
-test('영어를 낱말 단위로 옮겨 만든 말은 답변, 문서, commit 메시지에서 막고 풀어 쓴 말과 굳은 말, 코드나 따옴표로 감싼 말은 답변에서 막지 않는다', () => {
+test('영어를 낱말 단위로 옮겨 만든 말은 답변, 문서, commit 메시지에서 오류로 보고하고 풀어 쓴 말과 굳은 말, 코드나 따옴표로 감싼 말은 답변에서 보고하지 않는다', () => {
   /* 이 도구를 설치한 프로젝트에서 Claude가 skill을 호출한 뒤 `untracked`를 `미추적`으로 옮겨 썼습니다. 사용자는 Claude가 `비멱등`이라고 쓴 답변을 보았다고 알려 왔습니다. */
   for (const target of ['chat', 'doc', 'commit']) {
     for (const text of ['비멱등 요청은 다시 보내면 안 됩니다.', 'POST는 비멱등이라 재시도하지 않습니다.', 'main checkout의 미추적 file 2개를 지웠습니다.']) {
@@ -57,7 +57,7 @@ test('영어를 낱말 단위로 옮겨 만든 말은 답변, 문서, commit 메
   }
 });
 
-test('`묶음 commit`은 답변, 문서, commit 메시지에서 막고 `묶음` 바로 뒤에 `commit`이 오지 않는 문장과 따옴표나 코드로 감싼 말은 막지 않는다', () => {
+test('`묶음 commit`은 답변, 문서, commit 메시지에서 오류로 보고하고 `묶음` 바로 뒤에 `commit`이 오지 않는 문장과 따옴표나 코드로 감싼 말은 보고하지 않는다', () => {
   /* 첫 문장은 사용자가 이상하다고 알려 온 진행 보고에 든 문장의 뒷부분입니다. */
   for (const target of ['chat', 'doc', 'commit']) {
     for (const text of ['CPU 수와 묶음 commit이 있는지 확인합니다.', '수정 사항을 묶음 commit으로 올렸습니다.']) {
@@ -102,7 +102,7 @@ test('항목을 새로 넣는 일을 `더하다`로 쓴 문장은 경고로 알�
   }
 });
 
-test('영어를 낱말 단위로 옮긴 `반랙`, `응답 모양`, `바깥 접속`은 막고 `코드 밖에서`, `어떤 모양으로`, run을 옮긴 `돌다`, test를 옮긴 `시험`은 경고로 알린다', () => {
+test('영어를 낱말 단위로 옮긴 `반랙`, `응답 모양`, `바깥 접속`은 차단하고 `코드 밖에서`, `어떤 모양으로`, run을 옮긴 `돌다`, test를 옮긴 `시험`은 경고로 알린다', () => {
   /* 사용자는 Claude가 `반랙`과 `코드 밖에서 만든`을 쓴 답변을 보았다고 알려 왔습니다. 아래 문장은 같은 말을 넣어 새로 만든 문장입니다. `응답 모양`은 이 도구를 설치한 프로젝트에서 받은 답변에 여러 번 나왔습니다. */
   for (const target of ['chat', 'doc']) {
     for (const text of ['반랙 하나에 서버 네 대를 넣었습니다.', '공개 sample key로 응답 모양을 확인했습니다.', '바깥 접속을 켜고 다시 확인했습니다.']) {
@@ -191,7 +191,7 @@ test('`승인을 묻다`는 경고로 알리고 승인 여부를 묻거나 승�
 });
 
 test('제목이나 항목 이름이 `왜` 하나뿐인 줄은 경고로 알리고 다른 말이 붙은 제목과 문장 속 `왜`는 알리지 않는다', () => {
-  /* 사용자는 Claude가 영어 `Why`를 `왜`로 옮긴 제목을 자주 쓴다고 알려 왔습니다. 팀이 정한 PR template에 이런 제목이 들어 있을 수도 있어서 검사기는 오류로 막지 않고 경고로만 알립니다. */
+  /* 사용자는 Claude가 영어 `Why`를 `왜`로 옮긴 제목을 자주 쓴다고 알려 왔습니다. 팀이 정한 PR template에 이런 제목이 들어 있을 수도 있어서 검사기는 오류로 차단하지 않고 경고로만 알립니다. 항목 이름 뒤에 붙인 콜론은 `colon` 규칙이 따로 알립니다. */
   const flagged = [
     '## 왜\n\nCache가 비어 요청이 실패했습니다.',
     '### 왜?\n\nCache가 비었습니다.',
@@ -205,7 +205,7 @@ test('제목이나 항목 이름이 `왜` 하나뿐인 줄은 경고로 알리�
     for (const text of flagged) {
       const found = checkText(text, rules, target);
       assert.ok(found.some(v => v.rule === 'translationese' && v.severity === 'warning'), `${target}: ${text}`);
-      assert.equal(blockingViolations(found).length, 0, `${target}: ${text}`);
+      assert.deepEqual(blockingViolations(found).filter(v => v.rule !== 'colon'), [], `${target}: ${text}`);
     }
   }
   for (const text of [
@@ -259,7 +259,7 @@ test('동사가 `object-verb-exempt`에 적은 구절 안에서 시작하면 잡
   assert.ok(caught(`${verbs}\nobject-verb-exempt:`, '이 함수를 handler라고 부릅니다.'), '값을 비운 규칙에는 예외가 없습니다');
 });
 
-test('`calques`에 적은 말 앞에 한글이 붙어 있거나 규칙에 값이 없으면 막지 않는다', () => {
+test('`calques`에 적은 말 앞에 한글이 붙어 있거나 규칙에 값이 없으면 차단하지 않는다', () => {
   const own = parseRuleBlock('calques: 비목표=하지 않을 일');
   assert.ok(checkText('4절 비목표를 다시 읽었습니다.', own).some(v => v.rule === 'calque'));
   assert.ok(!checkText('준비목표를 다시 정했습니다.', own).some(v => v.rule === 'calque'), '비목표 앞에 한글이 붙은 준비목표는 다른 낱말입니다');
@@ -272,7 +272,7 @@ test('영어 기술 용어가 많아도 용어 수를 줄이라고 요구하지 
   assert.ok(!checkText(text, rules).some(v => v.rule === 'bound-english'));
 });
 
-test('산문의 가운뎃점과 줄표는 막고 백틱으로 감싼 문자와 대신 쓴 표현은 허용한다', () => {
+test('산문의 가운뎃점과 줄표는 차단하고 백틱으로 감싼 문자와 대신 쓴 표현은 허용한다', () => {
   for (const target of ['chat', 'doc']) {
     for (const char of ['\u00b7', '\u2014']) {
       assert.ok(blockingViolations(checkText(`API${char}DB를 확인합니다.`, rules, target))
@@ -300,7 +300,7 @@ test('깨진 글자는 코드 블록에서도 오류로 잡고 그 글자를 다
 });
 
 test('Hook이 Claude에게 알릴 규칙은 모두 경고 규칙이고 규칙 이름 표에 있다', () => {
-  /* 오류 규칙을 넣으면 쓰기가 막혀 알릴 기회가 없습니다. 이름을 잘못 적으면 그 규칙의 알림이 아무 표시 없이 꺼집니다. */
+  /* 오류 규칙을 넣으면 쓰기가 차단되어 알릴 기회가 없습니다. 이름을 잘못 적으면 그 규칙의 알림이 아무 표시 없이 꺼집니다. */
   const reported = new Set([...readFileSync(rulesPath, 'utf8').matchAll(/^\| `([a-z-]+)` \|/gm)].map(m => m[1]));
   assert.ok(rules.reviewRules.length > 0);
   for (const name of rules.reviewRules) {
@@ -402,7 +402,7 @@ test('합니다체와 해요체를 섞은 답변은 해요체 어미를 찾은 �
 });
 
 test('같은 요청을 다시 보낸 결과가 있으면 처음 보낸 요청과 다시 보낸 요청의 비용을 나눠 표에 싣는다', () => {
-  /* 같은 요청을 다시 보내면 cache에 저장한 입력을 읽으므로 비용이 줄어야 합니다. 평가 도중 Claude Code의 system prompt가 바뀌면 cache를 쓰지 못해 비용이 줄지 않습니다. */
+  /* 같은 요청을 다시 보내면 cache에 저장한 입력을 읽으므로 비용이 감소해야 합니다. 평가 도중 Claude Code의 system prompt가 바뀌면 cache를 쓰지 못해 비용이 감소하지 않습니다. */
   const rows = [
     { profile: 'baseline', run: 1, skills: [], costUsd: 0.04, seconds: 10, answers: [{ id: 'a', text: '확인했습니다.' }] },
     { profile: 'baseline', run: 2, skills: [], costUsd: 0.01, seconds: 9, answers: [{ id: 'a', text: '확인했습니다.' }] },
@@ -497,7 +497,7 @@ test('Skill과 output style은 글의 종류와 분야에 맞는 용어를 쓰�
   assert.match(skill, /법적 의미가 다른 용어는 서로 바꾸지 않습니다/);
   assert.match(style, /`배상할 돈`이 아니라 `손해배상금`/);
   assert.match(readFileSync(new URL('../agents/korean-writer.md', import.meta.url), 'utf8'), /글의 종류와 분야에 맞는 정식 용어를 씁니다/);
-  assert.match(readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8'), /\*\*글의 상황에 맞지 않는 단어:\*\*/);
+  assert.match(readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8'), /\*\*글의 상황에 맞지 않는 단어\.\*\*/);
 });
 
 test('Skill과 output style은 완료 보고를 한 문장으로 쓰라고 지시하고 skill은 당연한 내용과 이름표로 시작하는 문단을 쓰지 말라고 지시한다', () => {

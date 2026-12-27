@@ -328,7 +328,7 @@ test('subagent가 끝나면 그 subagent가 쓴 파일만 검토하고 마지막
   assert.doesNotMatch(call.input, /\[답변\]/);
 });
 
-test('답변에 검사기가 막는 오류가 있으면 Stop hook이 다시 쓰게 하므로 답변은 검토에서 뺀다', () => {
+test('검사기가 답변에서 오류를 찾으면 Stop hook이 다시 쓰게 하므로 답변은 검토에서 뺀다', () => {
   const { dir, proj } = project();
   const answer = '설정을 바꿨습니다 · 다시 시작해 주십시오. 그 다음에는 로그를 확인해 주십시오. 문제가 없으면 배포합니다.';
   const r = runHook({ dir, proj, entries: [assistant([{ type: 'text', text: answer }], 'a1')], input: { last_assistant_message: answer }, verdict: FLAGGED });

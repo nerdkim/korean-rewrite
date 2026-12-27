@@ -1,6 +1,8 @@
 /* 규칙 문서에서 자동으로 바꾸기로 정한 낱말을 글에서 찾아 바꿉니다. `auto-replace-rules`에 적은 규칙은 검사기도 같은 함수로 찾습니다. 그래서 따옴표 안이나 주소처럼 바꾸지 않는 곳은 검사기도 이 규칙의 오류로 보고하지 않습니다. */
 import { koreanCommentsOf } from './comments.mjs';
 import { findVerbs } from './conjugate.mjs';
+import { findColons, labelsIn } from './rules/colon.mjs';
+import { isSubject } from './rules/native.mjs';
 import { findTableWords, isSentenceStart } from './rules/terms.mjs';
 import { blankQuoteRegions, escapeRe, fencedBlocks, maskAddresses, proseOf, stripQuoted, unwrapProse } from './text.mjs';
 
@@ -11,6 +13,7 @@ export const REPLACE_TABLES = {
   'known-typo': 'knownTypos',
   transliteration: 'bannedTransliteration',
   'work-expression': 'workExpressions',
+  colon: 'colonExempt',
 };
 
 /* 표에 적은 글자를 그대로 찾는 규칙입니다. */
@@ -55,22 +58,116 @@ function hasExemptObject(text, index, words) {
   return [near, object, next].some((word) => word !== undefined && words.some((exempt) => word === exempt || (exempt.length > 1 && word.endsWith(exempt))));
 }
 
+/*
+ * `work-expression-contexts`의 항목입니다. `>` 뒤와 `<` 앞에 적은 말이 치환할 표현입니다.
+ * `앞말>표현`은 앞말이 표현 바로 앞에 있을 때, `표현<뒷말`은 뒷말이 표현 바로 뒤에 있을 때 적용합니다. `표현<뒷말`의 표현에는 동사를 적을 수 없습니다.
+ * `앞말>을 동사`는 앞말이 목적어일 때, `앞말>이 동사`는 앞말이 주어일 때 적용합니다. 조사는 `를`과 `가`로 적어도 됩니다.
+ * `>`와 `<` 없이 적은 표현은 조건이 맞는 항목이 없을 때만 적용합니다.
+ */
+const contexts = new WeakMap();
+function contextsOf(rules) {
+  const table = rules.workExpressionContexts;
+  if (table === undefined) return [];
+  if (!contexts.has(table)) {
+    const items = [...table].flatMap(([key, to]) => {
+      const at = key.search(/[<>]/u);
+      if (at === -1) return partsOf(key).map((from) => ({ from, to, always: true }));
+      const after = key[at] === '<';
+      const sides = [key.slice(0, at).trim(), key.slice(at + 1).trim()];
+      const [, particle, expressions] = /^(?:([을를이가])\s+)?(.*)$/u.exec(sides[after ? 0 : 1]);
+      const role = { 를: '을', 가: '이' }[particle] ?? particle;
+      const names = partsOf(sides[after ? 1 : 0]).map((name) => name.toLowerCase());
+      if (names.length === 0) return [];
+      /* `#`은 숫자를 뜻합니다. `#일`은 `3일`과 `30 일`을 모두 찾습니다. */
+      const words = names.map((name) => escapeRe(name).replaceAll('#', '\\d[\\d,.]*\\s?')).join('|');
+      const near = new RegExp(after ? `^\\s+(?:${words})` : `(?<![가-힣])(?:${words})\\s+$`, 'iu');
+      return partsOf(expressions).map((from) => ({ from, to, names, role, after, near }));
+    });
+    contexts.set(table, [...items.filter(({ always }) => !always), ...items.filter(({ always }) => always)]);
+  }
+  return contexts.get(table);
+}
+
+/* 어절이 이 글자로 끝나면 다른 동사로 봅니다. `에서`로 끝난 어절은 조사가 붙은 말이므로 동사로 보지 않습니다. */
+const PREDICATE = /[가-힣](?:다|는|던|고|며|면|(?<!에)서|지만|므로|려고|다가|거나|도록|한|된|할|될|하여|되어|해|돼)$/u;
+
+/* 목적어나 주어를 찾을 때 동사 앞에서 확인할 어절 수입니다. */
+const MAX_WORDS_BEFORE = 6;
+
+/* 한 글자로 적은 `키`를 `쿠키`에서 찾지 않도록 앞에 한글이 붙었는지 봅니다. */
+const endsWithName = (text, name) => text.endsWith(name) && (name.length > 1 || !/[가-힣]/u.test(text.at(-2) ?? ''));
+
+/*
+ * `names`에 적은 말이 동사의 목적어(`을`)나 주어(`이`)인지 봅니다. 동사에서 가까운 어절부터 봅니다.
+ * 다른 목적어나 동사, 쉼표가 먼저 나오면 그 앞의 말은 이 동사와 함께 쓴 말이 아니므로 멈춥니다. 주어를 찾을 때는 다른 주어가 나와도 멈춥니다.
+ * `은`, `는`, `도`, `만`이 붙은 말도 목적어나 주어로 봅니다. 다만, 목적어를 찾을 때 그 말과 동사 사이에 `사용자가`, `영어로`, `파일에` 같은 말이 있으면 목적어로 보지 않습니다. 목적어가 아닐 수 있기 때문입니다.
+ */
+function hasArgument(before, names, role) {
+  const words = before.split(/[.!?;:\n][*_)"'”’]*(?=\s|$)/u).at(-1).toLowerCase().trim().split(/\s+/u);
+  let topic = true;
+  for (let i = words.length - 1; i >= Math.max(0, words.length - MAX_WORDS_BEFORE); i -= 1) {
+    const word = words[i];
+    const [, noun, particle] = /^(.+?)(을|를|이|가|은|는|도|만)$/u.exec(word) ?? [];
+    const marked = role === '을' ? /[을를]/u : /[이가]/u;
+    if (noun !== undefined && (marked.test(particle) || (topic && /[은는도만]/u.test(particle)))
+      && names.some((name) => endsWithName([...words.slice(0, i), noun].join(' '), name))) return true;
+    if (/[을를,]$/u.test(word) || PREDICATE.test(word) || (role === '이' && isSubject(word))) return false;
+    if (role === '을' && (isSubject(word) || /(?:로|에)$/u.test(word))) topic = false;
+  }
+  return false;
+}
+
+/* 실무 표현으로 바꿀 자리를 찾습니다. `work-expression-contexts`에 조건이 맞는 항목이 있으면 그 항목을 적용하고, 없으면 `work-expressions`에 적은 말로 바꿉니다. */
+function workExpressionHits(text, masked, rules) {
+  const exempt = rules.workExpressionExempt ?? [];
+  const table = rules.workExpressions ?? new Map();
+  const isVerb = (from) => from.endsWith('다');
+  const literal = (from, to, fits = () => true) =>
+    [...masked.matchAll(new RegExp(`(?<![가-힣])${escapeRe(from)}`, 'gu'))].filter(({ index }) => fits(index)).map(({ index }) => ({ from, to, index, label: [from, to] }));
+
+  /* `다`로 끝나지 않는 항목은 활용하지 않는 말이므로 글자 그대로 찾습니다. 한 자리에 여러 항목이 맞으면 가장 긴 항목을 고릅니다. */
+  const own = new Map();
+  for (const { from, to, always, after, near } of contextsOf(rules).filter(({ from }) => !isVerb(from)).sort((a, b) => b.from.length - a.from.length)) {
+    const fits = (index) => always || near.test(after ? masked.slice(index + from.length, index + from.length + 40) : masked.slice(Math.max(0, index - 40), index));
+    for (const hit of literal(from, to, fits)) if (!own.has(hit.index)) own.set(hit.index, hit);
+  }
+  const phrases = [...[...own.values()].filter(({ to }) => to.length > 0), ...[...table].filter(([from]) => !isVerb(from)).flatMap(([from, to]) => literal(from, to)).filter(({ index }) => !own.has(index))]
+    .sort((a, b) => a.index - b.index);
+
+  /* 동사의 앞말은 활용하지 않는 말을 먼저 치환한 글에서 찾습니다. `3일 안으로 다가오면`에서는 `안으로`를 `내로`로 치환하므로 `내로`를 `다가오다`의 앞말로 봅니다. */
+  const before = (index) => {
+    const start = Math.max(0, index - 80);
+    return phrases.filter((hit) => hit.index >= start && hit.index + hit.from.length <= index)
+      .reduceRight((out, hit) => out.slice(0, hit.index - start) + hit.to + out.slice(hit.index - start + hit.from.length), masked.slice(start, index));
+  };
+  const decided = new Map();
+  for (const { from, to, always, names, role, after, near } of contextsOf(rules)) {
+    if (!isVerb(from) || after) continue;
+    for (const hit of findVerbs(masked, new Map([[from, to.length > 0 ? to : '하다']]), exempt)) {
+      if (decided.has(hit.index)) continue;
+      /* `work-expression-exempt`에 적은 낱말은 조건이 없는 항목에서만 봅니다. 조건을 적은 항목은 그 낱말과 함께 쓴 동사를 어떻게 바꿀지 따로 정한 것이기 때문입니다. */
+      if (always ? hasExemptObject(masked, hit.index, exempt) : !(role === undefined ? near.test(before(hit.index)) : hasArgument(before(hit.index), names, role))) continue;
+      decided.set(hit.index, to.length > 0 ? { from: hit.from, to: hit.to, index: hit.index, label: [from, to] } : null);
+    }
+  }
+  /* `^`를 붙인 항목은 사람 이름인 `지우는`처럼 문장 첫머리에 있을 때만 바꾸지 않을 말입니다. */
+  const atStart = exempt.filter((word) => word.startsWith('^')).map((word) => word.slice(1));
+  const verbs = findVerbs(masked, table, exempt)
+    .filter(({ index }) => !decided.has(index) && !hasExemptObject(masked, index, exempt) && !(atStart.some((word) => masked.startsWith(word, index)) && isSentenceStart(text, index)))
+    .map(({ key, from, to, index }) => ({ from, to, index, label: [key, table.get(key)] }));
+  return [...phrases, ...[...decided.values()].filter((hit) => hit !== null), ...verbs];
+}
+
 /* 규칙 하나가 바꿀 자리를 모두 찾습니다. `label`은 무엇을 바꿨는지 알릴 때 쓰는 표의 항목입니다. */
 function hitsOf(rule, text, masked, rules, target, options) {
+  if (rule === 'work-expression') return workExpressionHits(text, masked, rules);
+  if (rule === 'colon') {
+    /* 줄 끝의 콜론만 바꿉니다. 문장 뒤의 콜론은 마침표로 바꾸고 이름표 뒤의 콜론은 지웁니다. */
+    return findColons(masked, rules, { raw: text, target, labels: labelsIn(options.request, rules) }).filter(({ atEnd }) => atEnd)
+      .map(({ index, sentence }) => ({ from: text[index], to: sentence ? '.' : '', index, label: [':', sentence ? '.' : ''] }));
+  }
   const table = rules[REPLACE_TABLES[rule]] ?? new Map();
   if (table.size === 0) return [];
-  if (rule === 'work-expression') {
-    const exempt = rules.workExpressionExempt ?? [];
-    /* `^`를 붙인 항목은 사람 이름인 `지우는`처럼 문장 첫머리에 있을 때만 바꾸지 않을 말입니다. */
-    const atStart = exempt.filter((word) => word.startsWith('^')).map((word) => word.slice(1));
-    /* `다`로 끝나지 않는 항목은 활용하지 않는 말이므로 글자 그대로 찾습니다. */
-    const phrases = [...table].filter(([from]) => !from.endsWith('다')).flatMap(([from, to]) =>
-      [...masked.matchAll(new RegExp(`(?<![가-힣])${escapeRe(from)}`, 'gu'))].map(({ index }) => ({ from, to, index, label: [from, to] })));
-    const verbs = findVerbs(masked, table, exempt)
-      .filter(({ index }) => !hasExemptObject(masked, index, exempt) && !(atStart.some((word) => masked.startsWith(word, index)) && isSentenceStart(text, index)))
-      .map(({ key, from, to, index }) => ({ from, to, index, label: [key, table.get(key)] }));
-    return [...phrases, ...verbs];
-  }
   if (rule === 'transliteration') {
     const hits = findTableWords(masked, [{ map: table, rule }], rules.termExempt ?? []).filter(({ right }) => right.length > 0);
     if (hits.length === 0 || (target === 'chat' && !isDevText(`${options.context ?? ''}${text}`, hits, rules))) return [];
@@ -190,7 +287,8 @@ export function applyReplacements(text, rules, target = 'chat', options = {}) {
     const fitted = hits.some((hit) => hit.index === end) ? '' : fitParticle(rest, from, to);
     out += text.slice(at, index) + to + fitted;
     at = fitted === '' ? end : end + rest.length;
-    changes.set(label[0], { from: label[0], to: label[1], count: (changes.get(label[0])?.count ?? 0) + 1 });
+    const key = label.join('=');
+    changes.set(key, { from: label[0], to: label[1], count: (changes.get(key)?.count ?? 0) + 1 });
   }
   return { text: out + text.slice(at), changes: [...changes.values()] };
 }
@@ -209,13 +307,19 @@ export function wordsIn(request, rules) {
 /* 요청에 이 낱말이 하나라도 있는지 봅니다. */
 export const mentions = (request, words) => typeof request === 'string' && (words ?? []).some((word) => request.normalize('NFC').includes(word));
 
-/* 사용자가 글을 다듬어 달라고 하거나 일반 독자가 읽을 글을 부탁한 요청인지 봅니다. 다듬은 글에는 사용자가 쓴 표기가 들어 있고, 일반 독자가 읽을 글에는 IT 용어를 영어로 쓰지 않습니다. 그래서 이런 요청의 답변에서는 음차와 실무 표현을 바꾸지 않습니다. */
+/* 사용자가 글을 다듬어 달라고 하거나 일반 독자가 읽을 글을 부탁한 요청인지 봅니다. 다듬은 글에는 사용자가 쓴 표기가 들어 있고, 일반 독자가 읽을 글에는 IT 용어를 영어로 쓰지 않습니다. 그래서 이런 요청의 답변에서는 음차, 실무 표현, 콜론을 바꾸지 않습니다. */
 export const asksForWording = (request, rules) => mentions(request, rules.wordingRequests) || mentions(request, rules.generalReaderRequests);
 
-/* Claude에게 무엇을 바꿨는지 알리는 문장을 만듭니다. 같은 낱말은 횟수를 합쳐 한 번만 알립니다. */
+/* 무엇을 무엇으로 바꿨는지 적습니다. 콜론처럼 대신 쓸 말 없이 삭제한 글자는 삭제했다고 적습니다. */
+export const changeLabel = ({ from, to }) => (to.length > 0 ? `${JSON.stringify(from)} → ${JSON.stringify(to)}` : `${JSON.stringify(from)} 삭제`);
+
+/* Claude에게 무엇을 바꿨는지 알리는 문장을 만듭니다. 같은 낱말을 같은 말로 바꾼 곳은 횟수를 합쳐 한 번만 알립니다. */
 export function describeChanges(changes, where) {
   const merged = new Map();
-  for (const { from, to, count } of changes) merged.set(from, { from, to, count: (merged.get(from)?.count ?? 0) + count });
-  const list = [...merged.values()].map(({ from, to, count }) => `${JSON.stringify(from)} → ${JSON.stringify(to)} ${count}곳`).join(', ');
+  for (const { from, to, count } of changes) {
+    const key = `${from}=${to}`;
+    merged.set(key, { from, to, count: (merged.get(key)?.count ?? 0) + count });
+  }
+  const list = [...merged.values()].map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ');
   return `Hook이 ${where}의 낱말을 규칙 문서에 정한 대로 변경했습니다(${list}). 도구는 변경한 글로 실행됩니다.`;
 }
