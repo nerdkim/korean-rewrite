@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { answerFor } from '../scripts/answer.mjs';
@@ -26,7 +26,7 @@ function scratch() {
   return dir;
 }
 
-const LONG = '사무실의 회의실 예약 방식을 온라인으로 전환했습니다. 전화로 예약하면 담당자가 자리를 비웠을 때 예약이 누락됐습니다. 직원은 사내 홈페이지에서 회의실과 시간을 선택합니다. '.repeat(4).trim();
+const LONG = '사무실의 회의실 예약 방식을 온라인으로 전환하였습니다. 전화로 예약하면 담당자가 자리를 비웠을 때 예약이 누락되었습니다. 직원은 사내 홈페이지에서 회의실과 시간을 선택합니다. '.repeat(4).trim();
 
 test('검사기가 문제를 찾지 못한 답변은 길어도 Claude에게 수정하게 하지 않는다', () => {
   for (const text of ['네, 가능합니다. 관리자 화면에서 권한을 변경하면 바로 적용됩니다.', LONG]) assert.deepEqual(prepare(text), { text, prompt: null });
@@ -35,7 +35,7 @@ test('검사기가 문제를 찾지 못한 답변은 길어도 Claude에게 수�
 test('상황에 맞지 않는 단어, 이름표 문단, 계산식, 오류가 있는 답변은 Claude에게 수정하게 한다', () => {
   for (const [text, found] of [
     ['이 보험은 사고 피해자에게 배상할 돈을 보장합니다.', /손해배상금/],
-    ['원인: 창고 문이 열려 있었습니다. 온도가 올라가 식품이 상했습니다.', /이름표 "원인"/],
+    ['원인: 창고 문이 열려 있었습니다. 온도가 올라가 식품이 상하였습니다.', /이름표 "원인"/],
     ['창고 임대료는 12평 x 30일 x $4 = $1,440입니다.', /계산식/],
     ['회의실 예약을 변경했어요.', /말투/],
   ]) {
@@ -51,7 +51,7 @@ test('정한 길이보다 긴 글, 진행 보고, 사용자가 붙여 넣은 글
   const text = `${LONG} 이 보험은 사고 피해자에게 배상할 돈을 보장합니다.`;
   assert.ok(prepare(text, { request: '보험의 보장 범위를 설명해줘.' }).prompt !== null);
   assert.equal(prepare(`${text}\n`.repeat(8)).prompt, null);
-  assert.deepEqual(prepare(`${text} 스크린숏을 첨부했습니다.`, { final: false }), { text: `${text} 스크린샷을 첨부했습니다.`, prompt: null });
+  assert.deepEqual(prepare(`${text} 스크린숏을 첨부했습니다.`, { final: false }), { text: `${text} 스크린샷을 첨부하였습니다.`, prompt: null });
   assert.equal(prepare(text, { request: `다음 글을 다듬어줘.\n${'지난달에는 신청 인원이 많지 않아 교육을 한 번만 진행하였습니다. '.repeat(8)}` }).prompt, null);
 });
 
@@ -64,12 +64,12 @@ test('음차를 영어로 치환할지 판단할 때 같은 답변의 앞부분�
 test('`answer-gate` 값이 `off`이면 답변을 그대로 두고 `replace`이면 낱말만 치환한다', () => {
   const text = '스크린숏을 첨부했습니다. 이 보험은 피해자에게 배상할 돈을 보장합니다.';
   assert.deepEqual(prepare(text, {}, { ...RULES, answerGate: 'off' }), { text, prompt: null });
-  assert.deepEqual(prepare(text, {}, { ...RULES, answerGate: 'replace' }), { text: text.replace('스크린숏', '스크린샷'), prompt: null });
+  assert.deepEqual(prepare(text, {}, { ...RULES, answerGate: 'replace' }), { text: text.replace('스크린숏을 첨부했습니다', '스크린샷을 첨부하였습니다'), prompt: null });
 });
 
 test('수정한 답변이 초안의 사실과 다르거나 비어 있거나 초안보다 크게 길어졌거나 한국어가 아니면 초안을 표시한다', () => {
   const draft = '원인: 창고 문이 열려 있었습니다. 온도가 올라가 식품 40상자가 상했습니다. 보험사에는 아직 신고하지 못했습니다.';
-  const good = '창고 문이 열려 온도가 올라가면서 식품 40상자가 상했습니다. 다만, 보험사에는 아직 신고하지 못했습니다.';
+  const good = '창고 문이 열려 온도가 올라가면서 식품 40상자가 상하였습니다. 다만, 보험사에는 아직 신고하지 못하였습니다.';
   assert.deepEqual(accept(draft, good), { text: good, accepted: true, reason: null });
   for (const [answer, reason] of [
     ['same', /수정할 내용이 없습니다/],
@@ -141,7 +141,7 @@ test('묻지 않은 제안은 답변의 마지막 문단에서만 찾는다', ()
 
 test('초안에 영어로 쓴 IT 용어를 한글로 변경한 답변은 표시하지 않는다', () => {
   const draft = '원인: index가 누락됐습니다. Staging에 추가했고 오늘 밤에 deploy합니다.';
-  const good = 'Index가 누락되어 staging에 추가했으며 오늘 밤에 deploy합니다.';
+  const good = 'Index가 누락되어 staging에 추가하였으며 오늘 밤에 deploy합니다.';
   assert.deepEqual(accept(draft, good), { text: good, accepted: true, reason: null });
   const back = accept(draft, 'Index가 누락되어 staging에 추가했으며 오늘 밤에 배포합니다.');
   assert.equal(back.text, draft);
@@ -212,7 +212,8 @@ async function show(chunks, { rules = RULES_DOC, reply, agentId, request = '검�
   const env = { ...process.env, CLAUDE_PROJECT_DIR: project, KOREAN_STYLE_RULES: rules };
   const $ = {
     plugin: { root: join(ROOT, 'plugin', 'korean-answer') },
-    fs: { exists: async (path) => installed && existsSync(path) },
+    /* 이 repository의 상위 directory에 이 도구를 설치한 컴퓨터에서는 mod가 그곳에 설치된 script를 먼저 찾습니다. 이 repository의 script를 확인하도록 repository와 임시 프로젝트가 아닌 곳의 파일은 없는 것으로 봅니다. */
+    fs: { exists: async (path) => installed && [ROOT, project].some((dir) => resolve(path).startsWith(dir + sep)) && existsSync(path) },
     process: {
       hookEnv: async () => env,
       run: async ([command, script], { stdin }) => {
@@ -244,24 +245,24 @@ test('Mod는 문단이 끝날 때마다 그 문단을 확인해 표시하고 문
   const pieces = ['검토 결과 공유 드', '립니다. 스크린숏을 첨부했습니다.\n\n이 보험은 사고 피해자에게 ', '배상할 돈을 보장합니다.', '\n\n보험료는 차주 중 확인하겠습니다.'];
   const better = '이 보험은 사고 피해자에게 지급할 손해배상금을 보장합니다.';
   const { shown, forks } = await show([...pieces.map(text), done], { reply: `<answer>${better}</answer>` });
-  assert.deepEqual(shown, [text('검토 결과 공유 드립니다. 스크린샷을 첨부했습니다.\n\n'), text(`${better}\n\n`), text('보험료는 차주 중 확인하겠습니다.'), done]);
+  assert.deepEqual(shown, [text('검토 결과 공유 드립니다. 스크린샷을 첨부하였습니다.\n\n'), text(`${better}\n\n`), text('보험료는 차주 중 확인하겠습니다.'), done]);
   assert.equal(forks.length, 1);
   assert.match(forks[0], /배상할 돈을 보장합니다/);
-  assert.doesNotMatch(forks[0], /스크린샷을 첨부했습니다/, '문제가 없는 문단은 보내지 않습니다');
+  assert.doesNotMatch(forks[0], /스크린샷을 첨부하였습니다/, '문제가 없는 문단은 보내지 않습니다');
   const failed = await show([...pieces.map(text), done]);
-  assert.equal(failed.shown.filter((chunk) => chunk.kind === 'text').map((chunk) => chunk.text).join(''), pieces.join('').replace('스크린숏', '스크린샷'), '수정하지 못하면 초안을 표시합니다');
+  assert.equal(failed.shown.filter((chunk) => chunk.kind === 'text').map((chunk) => chunk.text).join(''), pieces.join('').replace('스크린숏을 첨부했습니다', '스크린샷을 첨부하였습니다'), '수정하지 못하면 초안을 표시합니다');
 });
 
 test('Mod는 코드 블록을 나누지 않고 글 뒤에 온 조각의 순서를 유지한다', async () => {
   const engine = { kind: 'engine', ref: 1 };
   const code = '설정은 다음과 같습니다.\n\n```yaml\n# 스크린숏\n\nretry: 3\n```\n\n';
   const { shown } = await show([text(code.slice(0, 30)), text(code.slice(30)), engine, { ...text('스크린숏도 첨부했습니다.'), index: 1 }, engine, done]);
-  assert.deepEqual(shown, [text('설정은 다음과 같습니다.\n\n'), text(code.slice(code.indexOf('```'))), engine, { ...text('스크린샷도 첨부했습니다.'), index: 1 }, engine, done]);
+  assert.deepEqual(shown, [text('설정은 다음과 같습니다.\n\n'), text(code.slice(code.indexOf('```'))), engine, { ...text('스크린샷도 첨부하였습니다.'), index: 1 }, engine, done]);
 });
 
 test('Mod는 습관처럼 붙인 인사만 든 문단을 표시하지 않는다', async () => {
   const { shown } = await show([text('예약을 변경했습니다.\n\n'), text('도움이 되었기를 바랍니다.'), done], { reply: '<answer></answer>' });
-  assert.deepEqual(shown, [text('예약을 변경했습니다.\n\n'), done]);
+  assert.deepEqual(shown, [text('예약을 변경하였습니다.\n\n'), done]);
 });
 
 test('Mod는 도구를 호출하기 전의 진행 보고에서 낱말만 치환하고 조각의 순서를 유지한다', async () => {
@@ -294,5 +295,5 @@ test('확인을 끈 프로젝트의 답변, script가 없는 환경의 답변, s
   for (const options of [{ rules: off }, { installed: false }, { agentId: 'a1' }]) {
     assert.deepEqual((await show(chunks, options)).shown, chunks, JSON.stringify(options));
   }
-  assert.deepEqual((await show(chunks)).shown, [text('스크린샷을 첨부했습니다.'), done]);
+  assert.deepEqual((await show(chunks)).shown, [text('스크린샷을 첨부하였습니다.'), done]);
 });

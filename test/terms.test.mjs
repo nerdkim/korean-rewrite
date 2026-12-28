@@ -195,7 +195,7 @@ test('동작 명사에 붙은 `~을 통해`와 행위자를 붙인 `~에 의해`
   assert.equal(action[0].severity, 'warning');
   const agent = caught('설정 값은 server에 의해 결정됩니다.', ['translationese']);
   assert.equal(agent.length, 1);
-  assert.match(agent[0].detail, /번역투일 수 있습니다: "에 의해"\. .*능동문으로 수정합니다\. 근거를 뜻하는 말이면 그대로 둡니다\./);
+  assert.match(agent[0].detail, /번역투일 수 있습니다: "에 의해"\. .*능동문으로 수정합니다\. 근거를 뜻하는 말이면 수정하지 않습니다\./);
   /* 근거를 뜻하는 구절 밖에서 다시 나오면 잡습니다. */
   assert.equal(caught('법에 의해 보호받는 값을 server에 의해 지웁니다.', ['translationese']).length, 1);
 });

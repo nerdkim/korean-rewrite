@@ -33,7 +33,7 @@ node /tmp/korean-rewrite/scripts/install.mjs --target . --activate
 | Option | 설명 |
 | --- | --- |
 | `--target <경로>` | 설치할 프로젝트의 root directory입니다. 반드시 지정해야 합니다. |
-| `--activate` | Output style을 `korean-style`로 변경합니다. 이 option이 없으면 이미 선택한 output style을 그대로 둡니다. |
+| `--activate` | Output style을 `korean-style`로 변경합니다. 이 option이 없으면 이미 선택한 output style이 유지됩니다. |
 | `--register <말투>` | Claude가 사용할 말투를 `합니다체`(기본값), `해요체`, `혼용` 가운데 하나로 정합니다. `혼용`은 두 말투를 모두 허용합니다. |
 | `--no-auto-update` | 자동 설치와 업데이트를 사용하지 않습니다. 설치 명령을 실행할 때마다 붙여야 합니다. |
 | `--force` | 직접 수정한 규칙 문서를 backup하고 새 기본 규칙으로 교체합니다. |
@@ -100,7 +100,7 @@ Claude Code를 재시작한 뒤에는 평소처럼 한국어로 요청하면 됩
 - 답변은 문단 단위로 표시되며, 오류가 있는 문단은 Claude가 수정한 뒤에 표시됩니다.
 - 파일, commit 메시지, PR과 issue에 올리는 글에 오류가 있으면 hook이 작업을 차단하고 Claude에게 수정하게 합니다. 기존 파일에서는 이번 편집으로 새로 발생한 오류만 차단합니다. 이런 글에 한글을 한 번에 200자 이상 쓸 때는 작성 agent가 씁니다.
 - Claude가 요청 처리를 마치면 검토 model이 background에서 글을 다시 읽고 어색한 표현을 지적합니다. 답변에 대한 지적은 다음 답변부터 반영됩니다.
-- 사람이 직접 commit할 때도 Git의 `commit-msg` hook이 메시지를 검사하고, 오류가 있으면 commit을 중단합니다.
+- 사람이 직접 commit할 때도 Git의 `commit-msg` hook이 메시지를 검사합니다. 정해진 낱말과 과거형은 자동으로 변경하고, 오류가 있으면 commit을 중단합니다.
 
 작성 agent가 글을 쓸 때, Claude가 답변의 문단을 수정할 때, 검토 model이 글을 다시 읽을 때마다 Claude Code 계정의 사용량이 증가합니다. 세 기능을 끄는 방법은 [규칙 변경](#규칙-변경)에 있습니다.
 
@@ -143,6 +143,7 @@ cp .korean-style/docs/defaults.md .korean-style/rules.md
 | 키 | 용도 | 값의 예 |
 | --- | --- | --- |
 | `required-spelling` | 자동으로 변경할 팀 표기 | `홈페이지=웹사이트` |
+| `past-tense-forms` | 답변과 메시지에서 변경할 과거형 | `했=하였`. `=` 뒤를 비운 말은 변경하지 않습니다. |
 | `business-terms` | 보고서에 쓰지 않을 일상어 | `배상할 돈=손해배상금` |
 | `colon-exempt` | 콜론을 붙여도 되는 항목 이름 | `일시` |
 | `advisory-rules` | 차단하지 않고 경고만 할 규칙 | 검사 결과에 나온 규칙 이름 |

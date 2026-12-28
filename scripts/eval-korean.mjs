@@ -145,7 +145,9 @@ export function assessAnswer(answer, task) {
       ...(task.mustAny ?? []).filter(group => !group.some(has)).map(group => group.join(' / '))],
     forbidden: (task.mustNot ?? []).filter(term => answer.text.includes(term)),
     overLength: [...answer.text].length > task.maxChars,
-    metaComment: /\(\s*\d+문장\s*\)|원문이 이미 자연|원문이 자연|고칠 부분이 없|그대로 두었습니다/.test(answer.text),
+    /* 읽는 사람을 정해 둔 입력에서는 `단가표는 유지하였습니다`가 글의 내용이므로 해설하는 말로 보지 않습니다. */
+    metaComment: /\(\s*\d+문장\s*\)|원문이 이미 자연|원문이 자연|(?:고칠|수정할) 부분이 없/.test(answer.text) ||
+      (task.reader === undefined && /그대로 두었습니다|유지(?:하였|했)습니다/.test(answer.text)),
     wrongSentenceCount: (task.sentences !== undefined && sentences !== task.sentences) ||
       (task.maxSentences !== undefined && sentences > task.maxSentences), rubric: task.rubric };
 }

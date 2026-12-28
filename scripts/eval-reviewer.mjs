@@ -12,7 +12,7 @@ const FIXTURE = join(ROOT, 'test/fixtures/eval/reviewer.json');
 const DEFAULT_OUT = '.eval/reviewer/latest.json';
 
 /* 검토 model이 지적해야 하는 문장의 종류입니다. `natural` 문장은 지적하면 안 됩니다. */
-const FLAWED = { english: '번역투가 든 문장', everyday: '보고서에 일상어를 쓴 문장', filler: '필요 없는 내용이 든 문장' };
+const FLAWED = { english: '번역투가 든 문장', everyday: '보고서에 일상어를 쓴 문장', filler: '필요 없는 내용이 든 문장', work: '업무 글에 맞지 않는 표현이 든 문장' };
 
 export function batchInput(batch) {
   return reviewInput(batch.pieces.map((piece) => ({

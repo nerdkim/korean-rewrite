@@ -126,6 +126,8 @@ const MAP_KEYS = {
   'work-expressions': 'workExpressions',
   /* 함께 쓴 말에 따라 다르게 치환할 실무 표현입니다. `토큰|키>을 바꾸다=교체하다`는 목적어를, `#일>안으로=내로`는 바로 앞말을, `만료가<임박=만료일이`는 바로 뒷말을 확인합니다. 대신 쓸 말을 비우면 치환하지 않습니다. */
   'work-expression-contexts': 'workExpressionContexts',
+  /* 합니다체 문장에서 줄이지 않은 꼴로 바꿀 과거형입니다. `했=하였`처럼 적습니다. `감사했=`처럼 대신 쓸 말을 비우면 치환하지 않습니다. */
+  'past-tense-forms': 'pastTenseForms',
   /* 보고서와 검토 의견에 맞지 않는 일상어와 대신 쓸 정식 용어입니다. */
   'business-terms': 'businessTerms',
   /* 숫자 뒤에 붙여 쓰면 알릴 통화 단위와 숫자 앞에 대신 붙일 통화 기호입니다. */
@@ -312,6 +314,7 @@ const FALLBACK = {
   nativeVerbs: new Map(),
   workExpressions: new Map(),
   workExpressionContexts: new Map(),
+  pastTenseForms: new Map(),
   businessTerms: new Map(),
   currencySymbols: new Map(),
   chatToolFields: new Map(),
@@ -438,6 +441,7 @@ function freshRules() {
     nativeVerbs: new Map(),
     workExpressions: new Map(),
     workExpressionContexts: new Map(),
+    pastTenseForms: new Map(),
     businessTerms: new Map(),
     currencySymbols: new Map(),
     chatToolFields: new Map(),
@@ -580,6 +584,7 @@ export function fenceRules(rules) {
     messageReplaceRules: [],
     workExpressions: new Map(),
     workExpressionContexts: new Map(),
+    pastTenseForms: new Map(),
     businessTerms: new Map(),
     lowercaseStartExempt: null,
     colonExempt: null,

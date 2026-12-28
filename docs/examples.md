@@ -854,7 +854,7 @@ npm run compare -- --request test/fixtures/eval/business-holdout.json --left .ev
 | --- | --- |
 | 업무 글과 개발 질문의 답변 | `business.json` 42개, `business-holdout.json` 10개 |
 | 짧은 요청의 답변 | `cases.json` 8개, `holdout.json` 4개 |
-| 예전에 어색한 답변이 나온 요청 | `regression.json` 4개 |
+| 예전에 어색한 답변이 나온 요청 | `regression.json` 8개 |
 | 질문, 글 작성, 번역, 교정 | `showcase.json` 12개 |
 | 블로그 글의 제목과 메모에 없는 내용 | `readme.json` 1개, `blog.json` 1개 |
 | 문서의 제목 형식과 문장 연결 | `structure.json` 3개 |
@@ -863,7 +863,7 @@ npm run compare -- --request test/fixtures/eval/business-holdout.json --left .ev
 | 번역투와 업무 글에 맞지 않는 낱말 | `calque.json` 14개, `native-verb.json` 19개, `wording.json` 5개 |
 | 가운뎃점과 줄표 | `punctuation.json` 2개 |
 | 오타가 있는 답변만 다시 쓰게 하는 hook | `hooks.json` 2개 |
-| 어색한 문장만 지적하는 검토 model | `reviewer.json` 예문 묶음 5개 |
+| 어색한 문장만 지적하는 검토 model | `reviewer.json` 예문 묶음 6개 |
 
 `reviewer.json`은 `npm run eval -- --reviewer --run`으로 평가하고 `npm run eval -- --reviewer --summary`로 집계합니다. 이 `--run`도 유료 API를 사용합니다.
 

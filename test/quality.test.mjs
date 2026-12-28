@@ -190,6 +190,18 @@ test('`승인을 묻다`는 경고로 알리고 승인 여부를 묻거나 승�
   }
 });
 
+test('허가나 승인을 요청하면서 여부만 답해 달라고 쓴 문장은 경고로 보고하고, 직접 요청하는 문장과 승인 여부를 알려 주겠다는 문장은 보고하지 않는다', () => {
+  /* 사용자는 항목 두 개를 쉼표로 이은 뒤 `허가 여부를 답해 주십시오`로 끝낸 답변을 보여 주며 문장이 이상하다고 알려 왔습니다. 무엇을 허가해야 하는지 밝혀 직접 요청하는 문장이 맞습니다. */
+  for (const text of ['계정 발급, 방화벽 규칙의 허가 여부를 답해 주십시오.', '관리자 권한의 허가 여부를 알려 주십시오.', '예산 증액의 승인 여부를 답변해 주시기 바랍니다.']) {
+    const found = checkText(text, rules, 'chat');
+    assert.ok(found.some(v => v.rule === 'translationese' && v.severity === 'warning' && v.detail.includes('직접 요청합니다')), text);
+    assert.equal(blockingViolations(found).length, 0, text);
+  }
+  for (const text of ['계정 발급 및 방화벽 규칙 변경을 허가해 주십시오.', '승인 여부를 알려 드리겠습니다.', '승인 여부를 회신해 주시기 바랍니다.', '승인 여부를 알려 주는 기능을 추가했습니다.', '진행 여부를 결정해 주십시오.']) {
+    assert.ok(!checkText(text, rules, 'chat').some(v => v.rule === 'translationese'), text);
+  }
+});
+
 test('제목이나 항목 이름이 `왜` 하나뿐인 줄은 경고로 알리고 다른 말이 붙은 제목과 문장 속 `왜`는 알리지 않는다', () => {
   /* 사용자는 Claude가 영어 `Why`를 `왜`로 옮긴 제목을 자주 쓴다고 알려 왔습니다. 팀이 정한 PR template에 이런 제목이 들어 있을 수도 있어서 검사기는 오류로 차단하지 않고 경고로만 알립니다. 항목 이름 뒤에 붙인 콜론은 `colon` 규칙이 따로 알립니다. */
   const flagged = [
@@ -333,7 +345,8 @@ test('실제 model로 평가할 때 답변이 빠지거나 중복되거나 제�
   assert.deepEqual(score.missing, ['API']);
   assert.equal(score.overLength, true);
   assert.equal(score.wrongSentenceCount, true);
-  assert.equal(assessAnswer({ text: '확인했습니다.\n(1문장)' }, { must: [], maxChars: 100 }).metaComment, true);
+  for (const text of ['확인했습니다.\n(1문장)', '금액은 그대로 두었습니다.', '금액은 유지하였습니다.', '금액은 유지했습니다.']) assert.equal(assessAnswer({ text }, { must: [], maxChars: 100 }).metaComment, true, text);
+  assert.equal(assessAnswer({ text: '단가표는 유지하였습니다.' }, { reader: '구매팀장', must: [], maxChars: 100 }).metaComment, false, '보고할 내용은 해설하는 말로 보지 않습니다');
   const modal = { must: [], mustAny: [['수 있', '가능성']], maxChars: 100 };
   assert.equal(assessAnswer({ text: '오류가 줄어듭니다.' }, modal).missing.length, 1);
   assert.equal(assessAnswer({ text: '오류가 줄어들 수 있습니다.' }, modal).missing.length, 0);
@@ -480,11 +493,44 @@ test('Skill은 상대가 확인하려는 질문을 먼저 정하고 결론, 사�
   /* 이전 skill의 규칙은 대부분 표현을 수정하는 것이었습니다. 당시 Claude는 조사한 내용을 모두 적고 문장만 다듬은 글을 썼습니다. */
   const skill = skillFile('SKILL.md');
   assert.match(skill, /1\. \*\*상대가 확인하려는 질문을 정합니다\.\*\*/);
-  assert.match(skill, /상대의 심정을 짐작하지 않고 실제로 한 말에서 찾습니다/);
+  assert.match(skill, /상대의 심정은 짐작하지 않습니다/);
   assert.match(skill, /사실마다 이 내용이 없으면 상대의 판단이나 행동이 달라지는지 확인하고, 달라지지 않으면 삭제합니다/);
   assert.match(skill, /\*\*결론, 사유, 예외, 다음 조치 순서로 씁니다\.\*\*/);
   assert.match(skill, /문장을 짧게 나눈 뒤에도 이유는 `~기 때문입니다`로, 결과는 `그래서`로, 결론은 `따라서`로, 예외는 `다만,`으로 이어 관계를 밝힙니다/);
   assert.ok(skill.indexOf('## 작성 순서') < skill.indexOf('## 실무 표현'), '내용을 정한 뒤에 표현을 고릅니다');
+});
+
+test('Skill, output style, 작성 agent, 검토 agent는 다 쓴 글을 한 문장씩 읽으며 상대가 이어서 물을 질문에 답했는지 확인하게 한다', () => {
+  /* 사용자는 독자가 글을 읽으며 무엇을 궁금해하는지 찾는 방법을 적용했는지 물었습니다. 이전 skill은 글을 쓰기 전에 질문을 정하게만 하고, 글을 읽는 동안 새로 생기는 질문은 확인하게 하지 않았습니다. */
+  const skill = skillFile('SKILL.md');
+  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  assert.match(skill, /5\. \*\*한 문장씩 읽으며 상대가 이어서 물을 질문에 답합니다\.\*\*/);
+  assert.match(skill, /상대의 판단이나 행동이 달라지지 않는 질문에는 답하지 않습니다/);
+  /* 이유가 누락됐으면 추가하라고만 지시하자 Claude가 메모에 없는 인과관계를 만들었습니다. */
+  assert.match(skill, /자료에 없는 인과관계는 만들지 않습니다/);
+  assert.match(read('agents/korean-writer.md'), /메모에 없는 인과관계를 만들지 않습니다/);
+  assert.match(skill, /6\. \*\*두 번 읽어야 이해되는 문장을 수정합니다\.\*\*/);
+  assert.match(skill, /상대가 아는 말로 문장을 시작하고 새로 알릴 내용은 뒤에 씁니다/);
+  assert.match(skill, /상대가 앞선 글을 읽고 다시 물으면 그 질문에 먼저 답합니다/);
+  assert.match(read('output-styles/korean-style.md'), /한 문장씩 읽으며 상대가 이어서 물을 질문에 답했는지 확인합니다/);
+  assert.match(read('agents/korean-writer.md'), /문장마다 독자가 이어서 물을 질문을 찾습니다/);
+  assert.match(read('.claude/agents/korean-reviewer.md'), /\*\*답하지 않은 질문\.\*\*/);
+});
+
+test('Skill과 참고 파일은 허가나 승인을 직접 요청하고 꾸미는 범위가 둘로 읽히는 문장을 나누라고 지시한다', () => {
+  const wording = skillFile('references/wording.md');
+  assert.match(skillFile('SKILL.md'), /`방화벽 예외 등록 및 VPN 계정 발급을 허가해 주십시오\.`처럼 직접 요청합니다/);
+  assert.match(skillFile('SKILL.md'), /허가할 일과 결정할 일은 한곳에 모아 쓰고, 셋 이상이면 번호 목록에 하나씩 씁니다/);
+  assert.match(wording, /^- 허가나 승인을 요청하면서 여부만 묻는 문장\./m);
+  assert.match(wording, /^- 꾸미는 범위가 둘로 읽히는 문장\./m);
+});
+
+test('Skill은 `alert`를 `알림`으로 쓰지 말고, 상대의 회신에는 `모니터링하다`를 쓰지 말라고 지시한다', () => {
+  /* `지켜보다` 대신 `모니터링하다`를 쓰라고 지시한 skill로 답변을 받자 Claude는 `alert`를 `알림`으로 옮기고 `회신 여부를 모니터링하겠습니다`라고 썼습니다. */
+  for (const file of ['SKILL.md', 'references/wording.md']) {
+    assert.match(skillFile(file), /`alert`나 `경보`로 씁니다/, file);
+    assert.match(skillFile(file), /`회신을 지켜보다`[^\n]*`모니터링하다`가 아니라 `확인하다`로 씁니다/, file);
+  }
 });
 
 test('Skill과 output style은 글의 종류와 분야에 맞는 용어를 쓰라고 지시하고 전문 용어를 일상어로 풀라고 하지 않는다', () => {
@@ -534,12 +580,12 @@ test('Skill 참고 파일에는 사용자가 알려 온 번역투를 고치라�
   assert.match(wording, /항목 이름에 할 일을 몰아넣고 콜론 뒤에 누가 하는지만 쓴 목록/);
 });
 
-test('Skill 참고 파일에는 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓰지 말라는 지시와 그대로 둘 `갈래`의 예가 들어 있다', () => {
+test('Skill 참고 파일에는 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓰지 말라는 지시와 수정하지 않을 `갈래`의 예가 들어 있다', () => {
   /* 사용자는 진행 보고에 `갈래 지시문`과 `묶음 commit`을 쓴 답변을 보여 주며 이상하다고 알려 왔습니다. */
   const wording = skillFile('references/wording.md');
   assert.match(wording, /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
   assert.match(wording, /`갈래 지시문을 씁니다` → `Subagent에게 줄 prompt를 씁니다`/);
-  assert.match(wording, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 그대로 둡니다/);
+  assert.match(wording, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 수정하지 않습니다/);
   assert.match(skillFile('references/examples.md'), /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
   assert.match(skillFile('SKILL.md'), /상대가 모르는 내부 이름과 새로 지은 용어/);
 });
@@ -566,25 +612,25 @@ test('Skill과 참고 파일에는 개발 문서에서 흔히 쓰는 동사를 �
   assert.match(skillFile('SKILL.md'), /프로젝트 지침, 기존 문서, 앞선 답변에 아래 표현이 있어도 표현을 맞추려고 따라 쓰지 않습니다/);
 });
 
-test('Skill 참고 파일에는 사건이나 현상이 일어난 일을 `발생하다`로, 차이를 살피는 일을 `비교하다`로 쓰라는 지시와 그대로 둘 표현이 들어 있다', () => {
+test('Skill 참고 파일에는 사건이나 현상이 일어난 일을 `발생하다`로, 차이를 살피는 일을 `비교하다`로 쓰라는 지시와 수정하지 않을 표현이 들어 있다', () => {
   /* 사용자는 이 도구를 설치한 다른 프로젝트에서 Claude가 `비용이 나는 원인은`처럼 썼다고 알려 왔습니다. */
   const wording = skillFile('references/wording.md');
   assert.match(wording, /`이후`, `이전`, `발생`, `비교`를 대화에서 쓰는 말로 변경하지 않습니다/);
   assert.match(wording, /사건이나 현상이 일어난 것은 `발생하다`로 씁니다/);
   assert.match(wording, /`비용이 나는 원인은` → `비용이 발생하는 원인은`/);
-  assert.match(wording, /지출을 뜻하는 `비용이 들다`도 그대로 둡니다/);
+  assert.match(wording, /지출을 뜻하는 `비용이 들다`도 수정하지 않습니다/);
   assert.match(wording, /`견주다` 대신 `비교하다`로 씁니다/);
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*오류가 납니다[^`]*`/, '고친 예가 `오류가 납니다`를 보여 주지 않습니다');
 });
 
-test('Skill 참고 파일에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리지 말라는 지시와 그대로 둘 표현이 들어 있다', () => {
+test('Skill 참고 파일에는 평가 결과를 `나쁘다`, `나빠지다`로 뭉뚱그리지 말라는 지시와 수정하지 않을 표현이 들어 있다', () => {
   /* 사용자는 평가 결과를 알리는 글을 보여 주며 `나쁘다`를 남발한다고 알려 왔습니다. 그 글에는 `나빠진 사례`가 네 번 나왔습니다. */
   const rule = '- 평가, 측정, 비교 결과는 `나쁘다`, `나빠지다`로 뭉뚱그리지 않고 무엇이 어떻게 달라졌는지 씁니다.';
   const wording = skillFile('references/wording.md');
   assert.ok(wording.includes(rule));
   assert.ok(skillFile('references/examples.md').includes(rule), 'examples.md의 규칙 이름은 wording.md와 같아야 합니다');
   assert.match(wording, /품질과 성능은 `저하되다`, 상황과 상태는 `악화되다`, 점수와 통과율은 `낮아지다`로 씁니다/);
-  assert.match(wording, /`나쁘다`\(`건강에 나쁩니다`, `날씨가 나쁩니다`\)는 그대로 둡니다/);
+  assert.match(wording, /`나쁘다`\(`건강에 나쁩니다`, `날씨가 나쁩니다`\)는 수정하지 않습니다/);
   assert.match(skillFile('references/genres.md'), /그 기준을 한 번만 밝힙니다/);
   assert.doesNotMatch(skillWithReferences(), /→ `[^`]*(?:나쁘|나쁜|나쁩|나빠|나빴)[^`]*`/, '고친 예가 `나쁘다`나 `나빠지다`를 보여 주지 않습니다');
 });
@@ -593,7 +639,7 @@ test('Skill에는 함수나 도구를 실행하게 하는 일을 `호출하다`�
   assert.match(skillFile('SKILL.md'), /`skill을 부르고` → `skill을 호출하고`/);
   const wording = skillFile('references/wording.md');
   assert.match(wording, /함수, API, 도구, skill, agent, model을 실행하게 하는 일은 `호출하다`로 씁니다/);
-  assert.match(wording, /`이 파일을 규칙 문서라고 부릅니다`처럼 이름을 붙이는 `부르다`, [^\n]*그대로 둡니다/);
+  assert.match(wording, /`이 파일을 규칙 문서라고 부릅니다`처럼 이름을 붙이는 `부르다`, [^\n]*수정하지 않습니다/);
   assert.match(skillFile('references/examples.md'), /^- 영어 `call`, `invoke`를 옮긴 `부르다`\. /m);
   /* 지시문에 `skill을 부르고`라고 적으면 Claude도 같은 표현을 따라 쓰기 쉽습니다. 고쳐야 할 표현의 예는 백틱 안에 있으므로 검사기가 보지 않습니다. */
   const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');

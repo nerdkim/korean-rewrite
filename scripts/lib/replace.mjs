@@ -1,10 +1,10 @@
 /* 규칙 문서에서 자동으로 바꾸기로 정한 낱말을 글에서 찾아 바꿉니다. `auto-replace-rules`에 적은 규칙은 검사기도 같은 함수로 찾습니다. 그래서 따옴표 안이나 주소처럼 바꾸지 않는 곳은 검사기도 이 규칙의 오류로 보고하지 않습니다. */
 import { koreanCommentsOf } from './comments.mjs';
-import { findVerbs } from './conjugate.mjs';
+import { findVerbs, targetWord } from './conjugate.mjs';
 import { findColons, labelsIn } from './rules/colon.mjs';
 import { isSubject } from './rules/native.mjs';
 import { findTableWords, isSentenceStart } from './rules/terms.mjs';
-import { blankQuoteRegions, escapeRe, fencedBlocks, maskAddresses, proseOf, stripQuoted, unwrapProse } from './text.mjs';
+import { blankQuoteRegions, escapeRe, fencedBlocks, maskAddresses, proseOf, stripFences, stripQuoted, unwrapProse } from './text.mjs';
 
 /* `auto-replace-rules`와 `message-replace-rules`에 적을 수 있는 규칙 이름과 그 규칙이 쓰는 표의 이름입니다. */
 export const REPLACE_TABLES = {
@@ -13,8 +13,12 @@ export const REPLACE_TABLES = {
   'known-typo': 'knownTypos',
   transliteration: 'bannedTransliteration',
   'work-expression': 'workExpressions',
+  'past-tense': 'pastTenseForms',
   colon: 'colonExempt',
 };
+
+/* 사용자가 부탁한 글이 든 답변에서도 Claude의 작업 보고에는 적용할 규칙입니다. */
+export const REPORT_RULES = ['work-expression', 'past-tense'];
 
 /* 표에 적은 글자를 그대로 찾는 규칙입니다. */
 const LITERAL_RULES = ['loanword-spelling', 'required-spelling', 'known-typo'];
@@ -62,8 +66,24 @@ function hasExemptObject(text, index, words) {
  * `work-expression-contexts`의 항목입니다. `>` 뒤와 `<` 앞에 적은 말이 치환할 표현입니다.
  * `앞말>표현`은 앞말이 표현 바로 앞에 있을 때, `표현<뒷말`은 뒷말이 표현 바로 뒤에 있을 때 적용합니다. `표현<뒷말`의 표현에는 동사를 적을 수 없습니다.
  * `앞말>을 동사`는 앞말이 목적어일 때, `앞말>이 동사`는 앞말이 주어일 때 적용합니다. 조사는 `를`과 `가`로 적어도 됩니다.
+ * 앞말을 `-인지`처럼 적으면 그 글자로 끝나는 어절에 모두 적용합니다. 주어를 찾을 때는 조사 없이 그 글자로 끝난 어절도 주어로 봅니다. 그래서 `무엇인지 흐려서`와 `누구인지가 흐려서`를 한 항목으로 찾습니다.
+ * 앞말을 `^`로 적으면 표현이 문장, 제목, 목록 항목, 표 칸의 첫머리나 쉼표, 콜론, 괄호 뒤에 있을 때 적용합니다.
+ * `*>을 동사`는 조사 `을`이나 `를`이 붙은 목적어가 있으면 모두 적용합니다. 앞에 적은 항목에 없는 목적어와 함께 쓴 동사를 치환하지 않게 할 때 적습니다.
+ * `@latin`은 영어 낱말을 뜻합니다. `@latin 결과`처럼 뒤에 다른 말을 붙일 수 있습니다. 동사의 앞말로 적으면 코드와 인용한 말도 영어 낱말로 봅니다.
+ * `깨진 *`은 `깨진 link`처럼 `깨진`이 꾸미는 말을 뜻합니다.
+ * `#`은 숫자를 뜻합니다. `#일`은 `3일`과 `30 일`을 모두 찾습니다.
  * `>`와 `<` 없이 적은 표현은 조건이 맞는 항목이 없을 때만 적용합니다.
  */
+const LATIN = '@latin';
+const ANY = '*';
+const DESCRIBED = ' *';
+const nameSource = (name) => {
+  if (name.endsWith(DESCRIBED)) return `${nameSource(name.slice(0, -DESCRIBED.length))}(?:\\s\\S+){1,3}`;
+  if (name.startsWith('-')) return `[가-힣A-Za-z0-9]*${escapeRe(name.slice(1))}`;
+  if (name.startsWith(LATIN)) return `[A-Za-z0-9\\uFFFC][^\\s가-힣]*${escapeRe(name.slice(LATIN.length))}`;
+  return escapeRe(name).replaceAll('#', '\\d[\\d,.]*\\s?');
+};
+
 const contexts = new WeakMap();
 function contextsOf(rules) {
   const table = rules.workExpressionContexts;
@@ -78,9 +98,10 @@ function contextsOf(rules) {
       const role = { 를: '을', 가: '이' }[particle] ?? particle;
       const names = partsOf(sides[after ? 1 : 0]).map((name) => name.toLowerCase());
       if (names.length === 0) return [];
-      /* `#`은 숫자를 뜻합니다. `#일`은 `3일`과 `30 일`을 모두 찾습니다. */
-      const words = names.map((name) => escapeRe(name).replaceAll('#', '\\d[\\d,.]*\\s?')).join('|');
-      const near = new RegExp(after ? `^\\s+(?:${words})` : `(?<![가-힣])(?:${words})\\s+$`, 'iu');
+      /* 바로 앞이나 뒤에서 찾을 말이 없으면 어느 글자와도 맞지 않는 패턴을 씁니다. */
+      const words = names.filter((name) => name !== '^' && name !== ANY).map(nameSource).join('|') || '(?!)';
+      const first = names.includes('^') ? '|(?:^|[.!?,:;(|\\n]|\\d\\))[\\s*_>#-]*$' : '';
+      const near = new RegExp(after ? `^\\s+(?:${words})` : `(?<![가-힣])(?:${words})\\s+$${first}`, 'iu');
       return partsOf(expressions).map((from) => ({ from, to, names, role, after, near }));
     });
     contexts.set(table, [...items.filter(({ always }) => !always), ...items.filter(({ always }) => always)]);
@@ -94,8 +115,22 @@ const PREDICATE = /[가-힣](?:다|는|던|고|며|면|(?<!에)서|지만|므로
 /* 목적어나 주어를 찾을 때 동사 앞에서 확인할 어절 수입니다. */
 const MAX_WORDS_BEFORE = 6;
 
-/* 한 글자로 적은 `키`를 `쿠키`에서 찾지 않도록 앞에 한글이 붙었는지 봅니다. */
-const endsWithName = (text, name) => text.endsWith(name) && (name.length > 1 || !/[가-힣]/u.test(text.at(-2) ?? ''));
+/*
+ * 글이 이 앞말로 끝나는지 봅니다. 한 글자로 적은 `키`를 `쿠키`에서 찾지 않도록 앞에 한글이 붙었는지도 봅니다. `-는지`처럼 적은 앞말은 어절의 끝부분만 봅니다. `(#46)`처럼 영어 낱말 뒤에 붙은 괄호는 영어 낱말로 봅니다.
+ * `실패한 *`은 `실패한` 뒤에 세 어절까지 붙은 말을 찾습니다. 다만, `실패한 작업의 기록`처럼 그 사이에 조사가 붙은 어절이 있으면 `실패한`이 `기록`을 꾸미지 않으므로 찾지 않습니다.
+ */
+function endsWithName(text, name) {
+  if (name.endsWith(DESCRIBED)) {
+    const words = text.split(/\s+/u);
+    return [1, 2, 3].some((size) => endsWithName(words.slice(0, -size).join(' '), name.slice(0, -DESCRIBED.length)) && words.slice(-size, -1).every((word) => !/[의을를이가은는에로고며와과]$/u.test(word)));
+  }
+  if (name.startsWith('-')) return text.endsWith(name.slice(1));
+  if (name.startsWith(LATIN)) {
+    const rest = name.slice(LATIN.length);
+    return text.endsWith(rest) && /[a-z0-9)\uFFFC]$/u.test(text.slice(0, text.length - rest.length));
+  }
+  return text.endsWith(name) && (name.length > 1 || !/[가-힣]/u.test(text.at(-2) ?? ''));
+}
 
 /*
  * `names`에 적은 말이 동사의 목적어(`을`)나 주어(`이`)인지 봅니다. 동사에서 가까운 어절부터 봅니다.
@@ -109,6 +144,8 @@ function hasArgument(before, names, role) {
     const word = words[i];
     const [, noun, particle] = /^(.+?)(을|를|이|가|은|는|도|만)$/u.exec(word) ?? [];
     const marked = role === '을' ? /[을를]/u : /[이가]/u;
+    if (noun !== undefined && marked.test(particle) && names.includes(ANY)) return true;
+    if (role === '이' && names.some((name) => name.startsWith('-') && word.endsWith(name.slice(1)))) return true;
     if (noun !== undefined && (marked.test(particle) || (topic && /[은는도만]/u.test(particle)))
       && names.some((name) => endsWithName([...words.slice(0, i), noun].join(' '), name))) return true;
     if (/[을를,]$/u.test(word) || PREDICATE.test(word) || (role === '이' && isSubject(word))) return false;
@@ -117,28 +154,93 @@ function hasArgument(before, names, role) {
   return false;
 }
 
+/* 한글 글자의 받침 번호입니다. `ㅂ`은 17, `ㅆ`은 20입니다. */
+const finalOf = (ch) => (ch.charCodeAt(0) - 0xac00) % 28;
+
+/* `이번에는`, `지금도`, `그래도`, `다만`처럼 `은`, `는`, `도`, `만`으로 끝나지만 문장에서 다루는 대상이 아닌 부사어입니다. */
+const ADVERBIAL = /(?:에|에서|에게|로|까지|부터|보다)[은는도만]$|^(?:이번|지금|현재|당장|우선|일단|아직|오늘|당분간|다음|그래|다)[은는도만]$/u;
+
+/* `고치는`, `같은`, `있을`처럼 뒤에 오는 말을 꾸미는 동사와 형용사입니다. 받침이 있는 글자에 `는`이 붙은 말은 모두 동사이므로 여기에 적지 않습니다. */
+const MODIFIER = /(?:하|되|시키|쓰|나오|들어가|들어오|돌아가|불러오|가져오|가리키|일으키|다루|바꾸|고치|지우|옮기|남기|넘기|맞추|멈추|생기|걸리|보이|쌓이|만드|모르|따르|부르|누르|고르|나타나|나타내|끝나|보내|알리|빠지|겹치|바뀌|막히|열리|닫히|쓰이|어지|아지|여지|해지|려지|라지|깨지)는$|^(?:가|오|나|주|두|보|지|사)는$|(?:받|않)은$|^(?:같|작|많|적|남|높|낮|맞|좋|읽|얻|놓|맡|붙|짧|깊|넓|좁|늦|닫|막|넣|찾)은$|(?:있|없|않)을$|^(?:막|받|찾|넣|읽|적|남|놓|맡|묻|맞|얻|잡|같)을$/u;
+
+/* `오류 3건은`과 `오류 5건 가운데 두 건은`에서 `오류`를 찾을 때 삭제하는 말입니다. */
+const COUNTED = /(?:들|(?:^|\s)(?:\d[\d,.]*|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|여러|몇)\s?(?:건|개|곳|가지|줄|종|군데)|\s(?:가운데|중|중에서))$/u;
+
+/* `나머지는`처럼 앞에서 말한 대상을 가리키는 말입니다. `3건은`에서는 `COUNTED`로 `3건`을 삭제하면 빈 글만 남으므로 빈 글도 찾습니다. */
+const REFERENCE = /(?:^|\s)(?:나머지|일부|이것|그것|둘|하나)?$/u;
+
+/* 어절이 문장에서 다루는 대상(`topic`)인지, 목적어(`object`)인지, 절의 끝(`end`)인지 봅니다. `관리자 화면 오류:`처럼 콜론을 붙인 이름표도 문장에서 다루는 대상으로 봅니다. */
+function roleOf(word) {
+  const bare = word.replace(/[,*_)"'”’]+$/u, '');
+  if (ADVERBIAL.test(bare)) return '';
+  if (MODIFIER.test(bare) || (/[가-힣]는$/u.test(bare) && finalOf(bare.at(-2)) > 0) || /지만$/u.test(bare)) return 'end';
+  if (/.(?:[은는도만]|:)$/u.test(bare)) return 'topic';
+  if (/.[을를]$/u.test(bare)) return 'object';
+  return PREDICATE.test(bare) || word.endsWith(',') ? 'end' : '';
+}
+
+/*
+ * 변경하지 않을 목적어(`names`)를 앞 절이나 앞 문장에 적었는지 봅니다. `오류는 작업 범위가 아니어서 그대로 두었습니다`와 `오류가 남아 있습니다. 일단 그대로 두었습니다`를 찾습니다.
+ * 동사와 같은 절에 다른 목적어가 있으면 앞 절은 보지 않습니다. `오류는 수정했고 가격은 정하지 않으셔서`처럼 `-고`나 `-며`로 이은 뒤 절에서 다른 대상을 다루면 뒤 절만 봅니다. 다만, `나머지는`이나 `재현되지 않는 2건은`처럼 앞에서 말한 대상을 가리키는 말만 있으면 앞 절도 봅니다.
+ */
+function leavesNamed(before, names) {
+  const [sentence, previous = []] = before.toLowerCase().split(/(?<=[.!?][*_)"'”’]*)\s+|\n\s*/u).reverse().map((text) => text.trim().split(/\s+/u));
+  /* 조사를 떼어 낸 말과 여기서 건수까지 삭제한 말입니다. */
+  const headsOf = (words, i) => {
+    const head = [...words.slice(0, i), words[i].replace(/[,*_)"'”’]+$/u, '').replace(/(?:[은는을를이가도만의로와과]|:)$/u, '')].join(' ');
+    let bare = head;
+    while (COUNTED.test(bare)) bare = bare.replace(COUNTED, '');
+    return [head, bare];
+  };
+  const named = (words, start, roles) => words.some((word, i) => i >= start && (roles === undefined || roles.includes(roleOf(word))) && headsOf(words, i).some((head) => names.some((name) => endsWithName(head, name))));
+  /* `2건`을 삭제했을 때 `재현되지 않는`, `관리자 화면의`, `다른`, `수정하고`, `이번에는`처럼 명사가 아닌 말로 끝나면 앞에서 말한 대상을 가리킨다고 봅니다. */
+  const refers = (words, i) => {
+    const [head, bare] = headsOf(words, i);
+    const last = bare.split(' ').at(-1);
+    return REFERENCE.test(bare) || (bare !== head && (roleOf(last) !== '' || ADVERBIAL.test(last) || /의$|^다른$/u.test(last)));
+  };
+  const others = (start, roles) => sentence.some((word, i) => i >= start && roles.includes(roleOf(word)) && !refers(sentence, i));
+  const own = sentence.findLastIndex((word) => roleOf(word) === 'end') + 1;
+  if (named(sentence, own, ['topic', 'object'])) return true;
+  if (others(own, ['topic', 'object'])) return false;
+  const scope = sentence.findLastIndex((word, i) => /[고며],?$/u.test(word) && others(i + 1, ['topic'])) + 1;
+  if (named(sentence, scope, ['topic', 'object'])) return true;
+  return !others(scope, ['topic']) && (named(sentence, 0) || named(previous, 0));
+}
+
 /* 실무 표현으로 바꿀 자리를 찾습니다. `work-expression-contexts`에 조건이 맞는 항목이 있으면 그 항목을 적용하고, 없으면 `work-expressions`에 적은 말로 바꿉니다. */
 function workExpressionHits(text, masked, rules) {
   const exempt = rules.workExpressionExempt ?? [];
   const table = rules.workExpressions ?? new Map();
   const isVerb = (from) => from.endsWith('다');
+  /* `work-expression-exempt`에 적은 더 긴 구절에 든 말은 치환하지 않습니다. 그래서 `지켜보는 가운데`의 `지켜보는`은 `모니터링 중인`으로 치환하지 않습니다. */
+  const inExempt = (from, index) => exempt.some((phrase) => {
+    const at = phrase.length > from.length ? phrase.indexOf(from) : -1;
+    return at !== -1 && masked.startsWith(phrase, index - at);
+  });
   const literal = (from, to, fits = () => true) =>
-    [...masked.matchAll(new RegExp(`(?<![가-힣])${escapeRe(from)}`, 'gu'))].filter(({ index }) => fits(index)).map(({ index }) => ({ from, to, index, label: [from, to] }));
+    [...masked.matchAll(new RegExp(`(?<![가-힣])${escapeRe(from)}`, 'gu'))].filter(({ index }) => fits(index) && !inExempt(from, index)).map(({ index }) => ({ from, to, index, label: [from, to] }));
 
   /* `다`로 끝나지 않는 항목은 활용하지 않는 말이므로 글자 그대로 찾습니다. 한 자리에 여러 항목이 맞으면 가장 긴 항목을 고릅니다. */
   const own = new Map();
-  for (const { from, to, always, after, near } of contextsOf(rules).filter(({ from }) => !isVerb(from)).sort((a, b) => b.from.length - a.from.length)) {
-    const fits = (index) => always || near.test(after ? masked.slice(index + from.length, index + from.length + 40) : masked.slice(Math.max(0, index - 40), index));
+  for (const { from, to, always, names, role, after, near } of contextsOf(rules).filter(({ from }) => !isVerb(from)).sort((a, b) => b.from.length - a.from.length)) {
+    const fits = (index) => {
+      if (always) return true;
+      if (after) return near.test(masked.slice(index + from.length, index + from.length + 40));
+      return role === undefined ? near.test(masked.slice(Math.max(0, index - 40), index)) : hasArgument(masked.slice(Math.max(0, index - 80), index), names, role);
+    };
     for (const hit of literal(from, to, fits)) if (!own.has(hit.index)) own.set(hit.index, hit);
   }
   const phrases = [...[...own.values()].filter(({ to }) => to.length > 0), ...[...table].filter(([from]) => !isVerb(from)).flatMap(([from, to]) => literal(from, to)).filter(({ index }) => !own.has(index))]
     .sort((a, b) => a.index - b.index);
 
   /* 동사의 앞말은 활용하지 않는 말을 먼저 치환한 글에서 찾습니다. `3일 안으로 다가오면`에서는 `안으로`를 `내로`로 치환하므로 `내로`를 `다가오다`의 앞말로 봅니다. */
-  const before = (index) => {
-    const start = Math.max(0, index - 80);
+  const before = (index, size = 80) => {
+    const start = Math.max(0, index - size);
+    /* 코드와 따옴표로 감싼 말은 `masked`에서 공백이 됩니다. 그 앞의 말을 동사 바로 앞의 말로 보지 않도록 공백 대신 다른 글자를 넣습니다. */
+    const shown = masked.slice(start, index).replace(/ /gu, (space, at) => (/\s/u.test(text[start + at]) ? space : '\uFFFC'));
     return phrases.filter((hit) => hit.index >= start && hit.index + hit.from.length <= index)
-      .reduceRight((out, hit) => out.slice(0, hit.index - start) + hit.to + out.slice(hit.index - start + hit.from.length), masked.slice(start, index));
+      .reduceRight((out, hit) => out.slice(0, hit.index - start) + hit.to + out.slice(hit.index - start + hit.from.length), shown);
   };
   const decided = new Map();
   for (const { from, to, always, names, role, after, near } of contextsOf(rules)) {
@@ -146,21 +248,85 @@ function workExpressionHits(text, masked, rules) {
     for (const hit of findVerbs(masked, new Map([[from, to.length > 0 ? to : '하다']]), exempt)) {
       if (decided.has(hit.index)) continue;
       /* `work-expression-exempt`에 적은 낱말은 조건이 없는 항목에서만 봅니다. 조건을 적은 항목은 그 낱말과 함께 쓴 동사를 어떻게 바꿀지 따로 정한 것이기 때문입니다. */
-      if (always ? hasExemptObject(masked, hit.index, exempt) : !(role === undefined ? near.test(before(hit.index)) : hasArgument(before(hit.index), names, role))) continue;
-      decided.set(hit.index, to.length > 0 ? { from: hit.from, to: hit.to, index: hit.index, label: [from, to] } : null);
+      const fits = always ? !hasExemptObject(masked, hit.index, exempt)
+        : role === undefined ? near.test(before(hit.index))
+          : hasArgument(before(hit.index), names, role) || (to.length === 0 && role === '을' && !names.includes(ANY) && leavesNamed(before(hit.index, 200), names));
+      if (!fits) continue;
+      decided.set(hit.index, to.length > 0 ? { from: hit.from, to: hit.to, index: hit.index, label: [from, targetWord(to)] } : null);
     }
   }
   /* `^`를 붙인 항목은 사람 이름인 `지우는`처럼 문장 첫머리에 있을 때만 바꾸지 않을 말입니다. */
   const atStart = exempt.filter((word) => word.startsWith('^')).map((word) => word.slice(1));
   const verbs = findVerbs(masked, table, exempt)
     .filter(({ index }) => !decided.has(index) && !hasExemptObject(masked, index, exempt) && !(atStart.some((word) => masked.startsWith(word, index)) && isSentenceStart(text, index)))
-    .map(({ key, from, to, index }) => ({ from, to, index, label: [key, table.get(key)] }));
+    .map(({ key, from, to, index }) => ({ from, to, index, label: [key, targetWord(table.get(key))] }));
   return [...phrases, ...[...decided.values()].filter((hit) => hit !== null), ...verbs];
 }
 
+/* 백틱이나 따옴표로 인용한 말 뒤에 조사가 붙은 곳입니다. 어느 표현을 어떻게 수정했는지 설명하는 문장에 나옵니다. */
+const QUOTED_WORD = /[`'"’”」』](?:이?라는|이?라고|으로|로|을|를|은|는|이|가|과|와|의|에서|도|만)(?![가-힣])/u;
+
+/* `고쳤습니다`나 `고치겠습니다`처럼 `ㅆ` 받침 뒤에 `습니다`가 붙은 어절인지 봅니다. */
+const tellsDeed = (word) => word.length > 3 && word.endsWith('습니다') && finalOf(word.at(-4)) === 20;
+
+/*
+ * 글을 다듬어 달라거나 일반 독자가 읽을 글을 써 달라는 요청의 답변에는 부탁받은 글과 Claude의 작업 보고가 섞여 있습니다. 부탁받은 글의 동사는 치환하지 않으므로 작업 보고에 쓴 동사인지 가립니다.
+ * 같은 문장에서 동사 앞에 인용한 표현이 있고 그 바로 뒤에 조사가 붙어 있으면 작업 보고로 봅니다. 글을 다듬어 달라는 요청에서는 `고쳤습니다`처럼 한 일이나 할 일을 알리며 끝낸 문장도 작업 보고로 봅니다. 다만, 일반 독자가 읽을 글을 부탁한 요청이면 인용한 표현이 있는 문장만 작업 보고로 봅니다.
+ * 코드 블록과 인용문에 든 말, 사용자가 요청에 쓴 말은 부탁받은 글로 봅니다.
+ * `quotedOnly`가 true이면 인용한 표현이 있는 문장만 작업 보고로 봅니다. 과거형은 부탁받은 글에도 자주 나오므로 이 값을 true로 넘깁니다.
+ */
+function inReport({ index, from }, { text, masked, prose, request, rules, quotedOnly }) {
+  const end = index + from.length;
+  if (prose.slice(index, end).trim().length === 0 || /^\s*>/u.test(text.slice(text.lastIndexOf('\n', index) + 1, index))) return false;
+  const rest = /^[가-힣]*/u.exec(text.slice(end))[0];
+  const word = (/[가-힣]+$/u.exec(text.slice(Math.max(0, end - 40), end))?.[0] ?? '') + rest;
+  if ((request.match(/[가-힣]+/gu) ?? []).includes(word)) return false;
+  const start = index - masked.slice(0, index).split(/[.!?](?=\s)|\n/u).at(-1).length;
+  if (QUOTED_WORD.test(text.slice(start, index))) return true;
+  return !quotedOnly && tellsDeed(word) && /^\s*(?:[.!]|$)/u.test(text.slice(end + rest.length)) && !mentions(request, rules.generalReaderRequests);
+}
+
+/* 문장이 끝나는 자리입니다. 줄을 바꿔 이어 쓴 문장은 나누지 않고 빈 줄, 목록 항목, 표 칸에서는 나눕니다. */
+const SENTENCE_END = /[.!?](?=[\s)\]*_"'”’]|$)|\||\n(?=[ \t]*(?:\n|[-*+•#>]|\d+[.)][ \t]))/u;
+
+/* 문장이 합니다체인지 볼 때 과거형 뒤에서 확인할 글자 수입니다. */
+const SENTENCE_CHARS = 300;
+
+/* `합니다`, `합니까`, `하십시오`처럼 합니다체 어미가 든 글인지 봅니다. `아니다`와 `그러니까`는 `니다`와 `니까` 앞에 `ㅂ` 받침이 없으므로 합니다체 어미로 보지 않습니다. */
+const isFormal = (text) => [...text.matchAll(/([가-힣])(?:니다만?|니까)(?![가-힣])|시오(?![가-힣])/gu)].some(([, before]) => before === undefined || finalOf(before) === 17);
+
+/* 과거형 뒤에 이어지면 변경하지 않을 글자입니다. `했어`, `했죠`, `했는데요` 같은 해요체와 해체, `했었습니다`처럼 과거를 두 번 쓴 꼴입니다. */
+const NOT_FORMAL_PAST = /^(?:었|어$|죠$)|요$/u;
+
+/* `past-tense-forms`에 적은 과거형을 합니다체 문장에서 찾습니다. 대신 쓸 말을 비운 항목은 변경하지 않습니다. 한 자리에 여러 항목이 맞으면 가장 긴 항목을 고릅니다. */
+function pastTenseHits(masked, table) {
+  if (table.size === 0) return [];
+  const forms = [...table.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  return [...masked.matchAll(new RegExp(forms, 'gu'))].flatMap(({ 0: from, index }) => {
+    const to = table.get(from);
+    const after = masked.slice(index + from.length, index + from.length + SENTENCE_CHARS);
+    if (to.length === 0 || NOT_FORMAL_PAST.test(/^[가-힣]*/u.exec(after)[0]) || !isFormal(after.split(SENTENCE_END, 1)[0])) return [];
+    return [{ from, to, index, label: [from, to] }];
+  });
+}
+
+/* 대신 쓸 영어 낱말이 문장 첫머리에 오면 첫 글자를 대문자로 씁니다. */
+const shownAt = (text, index, word, rules) => (/^[a-z]/u.test(word) && Array.isArray(rules.lowercaseStartExempt) && isSentenceStart(text, index, { strict: true }) ? word[0].toUpperCase() + word.slice(1) : word);
+
+/* `past-tense` 규칙을 사용하지 않는 프로젝트에서는 치환한 말의 과거형도 `수정했`처럼 줄여 Claude가 직접 쓴 과거형과 맞춥니다. */
+const contracted = (word) => word.replace(/하였$/u, '했').replace(/되었$/u, '됐');
+
 /* 규칙 하나가 바꿀 자리를 모두 찾습니다. `label`은 무엇을 바꿨는지 알릴 때 쓰는 표의 항목입니다. */
 function hitsOf(rule, text, masked, rules, target, options) {
-  if (rule === 'work-expression') return workExpressionHits(text, masked, rules);
+  if (REPORT_RULES.includes(rule)) {
+    const past = rule === 'past-tense';
+    const full = (options.tables ?? rules.autoReplaceRules ?? []).includes('past-tense');
+    const hits = past ? pastTenseHits(masked, rules.pastTenseForms ?? new Map())
+      : workExpressionHits(text, masked, rules).map((hit) => ({ ...hit, to: shownAt(text, hit.index, full ? hit.to : contracted(hit.to), rules) }));
+    if (options.reportsOnly !== true || hits.length === 0) return hits;
+    const context = { text, masked, prose: stripFences(text), request: (options.request ?? '').normalize('NFC'), rules, quotedOnly: past };
+    return hits.filter((hit) => inReport(hit, context));
+  }
   if (rule === 'colon') {
     /* 줄 끝의 콜론만 바꿉니다. 문장 뒤의 콜론은 마침표로 바꾸고 이름표 뒤의 콜론은 지웁니다. */
     return findColons(masked, rules, { raw: text, target, labels: labelsIn(options.request, rules) }).filter(({ atEnd }) => atEnd)
@@ -171,10 +337,9 @@ function hitsOf(rule, text, masked, rules, target, options) {
   if (rule === 'transliteration') {
     const hits = findTableWords(masked, [{ map: table, rule }], rules.termExempt ?? []).filter(({ right }) => right.length > 0);
     if (hits.length === 0 || (target === 'chat' && !isDevText(`${options.context ?? ''}${text}`, hits, rules))) return [];
-    const capital = Array.isArray(rules.lowercaseStartExempt);
     return hits.map(({ form, right, index }) => {
       const word = firstChoice(right);
-      const shown = capital && isSentenceStart(text, index, { strict: true }) ? word[0].toUpperCase() + word.slice(1) : word;
+      const shown = shownAt(text, index, word, rules);
       return { from: form, to: /[A-Za-z]/.test(text[index - 1] ?? '') ? ` ${shown}` : shown, index, label: [form, word] };
     });
   }
@@ -243,7 +408,7 @@ export function fitParticle(rest, from, to) {
   return rest;
 }
 
-/* 바꿀 자리를 앞에서부터 찾아 돌려주며, 한 자리에 여러 항목이 맞으면 가장 긴 항목을 고릅니다. `options.tables`를 지정하면 그 규칙의 표만 사용하고, 지정하지 않으면 `auto-replace-rules`에 적은 규칙의 표를 사용합니다. `options.keep`에는 `wordsIn`이 요청에서 모은 낱말을 넘기며, 이 낱말은 찾지 않습니다. `options.before`는 편집하기 전의 글이고 이 글에 이미 있던 줄은 그대로 둡니다. `options.skip`이 true를 돌려주는 낱말도 찾지 않습니다. `options.context`는 같은 답변의 앞부분이며 개발 글인지 판단할 때만 봅니다. */
+/* 바꿀 자리를 앞에서부터 찾아 돌려주며, 한 자리에 여러 항목이 맞으면 가장 긴 항목을 고릅니다. `options.tables`를 지정하면 그 규칙의 표만 사용하고, 지정하지 않으면 `auto-replace-rules`에 적은 규칙의 표를 사용합니다. `options.keep`에는 `wordsIn`이 요청에서 모은 낱말을 넘기며, 이 낱말은 찾지 않습니다. `options.before`는 편집하기 전의 글이고 이 글에 이미 있던 줄은 변경하지 않습니다. `options.skip`이 true를 돌려주는 낱말도 찾지 않습니다. `options.context`는 같은 답변의 앞부분이며 개발 글인지 판단할 때만 봅니다. `options.reportsOnly`가 true이면 실무 표현과 과거형을 Claude의 작업 보고에서만 찾습니다. */
 export function findReplacements(text, rules, target = 'chat', options = {}) {
   if (typeof text !== 'string' || text.length === 0 || text !== text.normalize('NFC')) return [];
   /* 같은 자리에 길이가 같은 항목이 둘이면 영어 원어로 바꾸는 항목을 고릅니다. */
@@ -307,7 +472,7 @@ export function wordsIn(request, rules) {
 /* 요청에 이 낱말이 하나라도 있는지 봅니다. */
 export const mentions = (request, words) => typeof request === 'string' && (words ?? []).some((word) => request.normalize('NFC').includes(word));
 
-/* 사용자가 글을 다듬어 달라고 하거나 일반 독자가 읽을 글을 부탁한 요청인지 봅니다. 다듬은 글에는 사용자가 쓴 표기가 들어 있고, 일반 독자가 읽을 글에는 IT 용어를 영어로 쓰지 않습니다. 그래서 이런 요청의 답변에서는 음차, 실무 표현, 콜론을 바꾸지 않습니다. */
+/* 사용자가 글을 다듬어 달라고 하거나 일반 독자가 읽을 글을 부탁한 요청인지 봅니다. 다듬은 글에는 사용자가 쓴 표기가 들어 있고, 일반 독자가 읽을 글에는 IT 용어를 영어로 쓰지 않습니다. 그래서 이런 요청의 답변에서는 음차와 콜론을 바꾸지 않고, 실무 표현과 과거형은 Claude의 작업 보고에서만 치환합니다. */
 export const asksForWording = (request, rules) => mentions(request, rules.wordingRequests) || mentions(request, rules.generalReaderRequests);
 
 /* 무엇을 무엇으로 바꿨는지 적습니다. 콜론처럼 대신 쓸 말 없이 삭제한 글자는 삭제했다고 적습니다. */

@@ -578,7 +578,7 @@ test('PR 설명에 규칙 위반이나 생성 표시가 있으면 거부한다',
 test('규칙을 지킨 PR 설명은 통과시킨다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: 'gh pr create --title "결제 재시도 추가" --body "결제 client에 재시도를 추가했습니다."' },
+    tool_input: { command: 'gh pr create --title "결제 재시도 추가" --body "결제 client에 재시도를 추가하였습니다."' },
   });
   assert.equal(out, null);
 });

@@ -49,9 +49,9 @@ function replacement(shown, right) {
 const TABLE_DETAIL = {
   transliteration: (shown, right) => `IT 용어를 한글 음차로 썼습니다: ${replacement(shown, right)} 개발자가 읽는 글에서는 IT 용어를 영어 원어로 씁니다.`,
   'ambiguous-transliteration': (shown, right) =>
-    `IT 용어의 한글 음차일 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 그대로 둡니다.`,
+    `IT 용어의 한글 음차일 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 수정하지 않습니다.`,
   'loose-translation': (shown, right) =>
-    `IT 용어를 번역어로 썼을 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 그대로 둡니다.`,
+    `IT 용어를 번역어로 썼을 수 있습니다: ${replacement(shown, right)} IT 용어로 썼으면 영어 원어로 쓰고 일반 뜻으로 썼으면 수정하지 않습니다.`,
   'hanja-word': (shown, right) => `한자 관형사나 어려운 한자어를 썼습니다: ${replacement(shown, right)}`,
   colloquial: (shown, right) => `구어 표현을 썼습니다: ${replacement(shown, right)} 격식 있는 문어체로 씁니다.`,
   'formal-word': (shown, right) => `격식 있는 문어체에서 다른 말로 수정할 낱말을 썼습니다: ${replacement(shown, right)}`,

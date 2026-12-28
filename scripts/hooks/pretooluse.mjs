@@ -274,7 +274,7 @@ export function formatReviewNotes(notes, where, checker = 'check-korean.mjs') {
   const shown = notes.slice(0, MAX_REVIEW_NOTES);
   const head =
     `이번에 ${where}에 쓴 문단에서 한국어 검사 경고 ${notes.length}건이 나왔습니다. 파일 쓰기는 차단하지 않았습니다. ` +
-    '어색한 표현이면 수정하고 문맥에 맞으면 그대로 두십시오. 수정했는지 그대로 두었는지는 답변에 적지 마십시오.';
+    '어색한 표현만 수정하고 문맥에 맞는 표현은 수정하지 마십시오. 수정했는지는 답변에 적지 마십시오.';
   const body = shown.map((v) => `  [${v.rule}] ${v.line}줄: ${v.detail}`);
   const rest = notes.length > shown.length
     ? [`  나머지 ${notes.length - shown.length}건은 \`node ${shellQuote(checker)} --file ${shellQuote(where)}\` 명령으로 확인하십시오.`]

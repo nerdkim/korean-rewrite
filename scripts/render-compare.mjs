@@ -824,7 +824,7 @@ function checkProse(items) {
   if (rules.source === null) throw new CliError(`${rules.reason} 그래서 이미지에 들어갈 문장을 검사하지 못했습니다.`);
   const found = proseViolations(items, rules);
   const errors = blockingViolations(found).length;
-  const lines = found.map((v) => `  [${v.rule}] ${v.where}: ${v.detail}${v.severity === 'warning' ? ' (경고: 문맥에 맞으면 그대로 두어도 됩니다)' : ''}`);
+  const lines = found.map((v) => `  [${v.rule}] ${v.where}: ${v.detail}${v.severity === 'warning' ? ' (경고: 문맥에 맞으면 수정하지 않아도 됩니다)' : ''}`);
   if (errors > 0) {
     throw new CliError([`이미지에 들어갈 문장에서 검사기가 오류 ${errors}건, 경고 ${found.length - errors}건을 찾았습니다.`, ...lines].join('\n'));
   }
