@@ -88,7 +88,7 @@ v0.9.0 이하를 설치하고 CI나 제품 코드에서 검사기를 직접 실�
 자동 업데이트는 GitHub에서 내려받은 코드를 실행합니다. 검토한 버전만 사용해야 하면 버전을 지정하고 `--no-auto-update`를 붙여 설치합니다.
 
 ```sh
-npx -y github:nerdkim/korean-rewrite#v0.10.0 --target . --activate --no-auto-update
+npx -y github:nerdkim/korean-rewrite#v0.11.0 --target . --activate --no-auto-update
 ```
 
 이 option을 붙이면 이 도구가 등록한 `SessionStart` hook도 삭제되므로 다른 컴퓨터에 자동으로 설치되지 않습니다. 따라서 clone한 사람마다 같은 명령을 실행하고, 업데이트할 때는 버전을 변경해 다시 실행해야 합니다.
