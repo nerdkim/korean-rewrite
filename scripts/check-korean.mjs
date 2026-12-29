@@ -76,7 +76,7 @@ export const SELF_CHECK_CASES = [
     'doc',
   ],
   ['나열의 쉼표는 통과', '수집 대상은 감사 log, 설정 이력, 보안 알림, 접근 기록 넷입니다.', false, 'doc'],
-  /* 같은 어미가 되풀이되면 나열입니다. */
+  /* 같은 어미가 반복되면 나열입니다. */
   ['같은 어미로 절을 나란히 이으면 통과', '상태를 되돌리고, 표시를 찍고, 기록을 남기고, 다음 요청을 기다립니다.', false, 'doc'],
   /* 가장 긴 항목이 네 어절인 나열입니다. */
   [
@@ -321,6 +321,14 @@ export const SELF_CHECK_CASES = [
   ['무엇이 달라졌는지 밝힌 `저하되다`는 통과', '품질이 저하된 사례는 없었습니다.', false, 'doc'],
   ['해롭다는 뜻의 `나쁘다`는 통과', '담배는 건강에 나쁩니다.', false, 'doc'],
 
+  /* --- 비유 표현, 상투적인 표현, 반복 표현 ---  세 규칙은 모두 경고입니다. */
+  ['비유 표현', '이 보험이 소상공인의 버팀목이 되었습니다.', true, 'doc'],
+  ['글자 그대로의 뜻으로 쓴 `맞물리다`는 통과', '톱니바퀴가 맞물려 돌아가지 않습니다.', false, 'doc'],
+  ['상투적인 문장 틀', '핵심은 재고를 줄이는 것입니다.', true, 'doc'],
+  ['명사를 꾸미는 `핵심`은 통과', '핵심 고객은 3곳입니다.', false, 'doc'],
+  ['한 문단에서 두 번 쓴 `결국`', '결국 일정을 연기했습니다. 결국 비용도 증가했습니다.', true, 'doc'],
+  ['문단마다 한 번씩 쓴 `결국`은 통과', '결국 일정을 연기했습니다.\n\n결국 비용도 증가했습니다.', false, 'doc'],
+
   /* --- 접속 부사 --- */
   ['이유 문장 바로 뒤의 그래서', 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.', true, 'doc'],
   ['이유를 앞 문장 안으로 옮기고 따라서로 이으면 통과', '서울에는 Haiku model이 없으므로 Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 따라서 서비스는 model ID를 변경하지 않아도 됩니다.', false, 'doc'],
@@ -350,7 +358,7 @@ export const SELF_CHECK_CASES = [
   ],
   /* 같은 낱말을 다섯 번 써도 낱말 하나로 계산합니다. */
   [
-    '같은 낱말을 되풀이한 문장은 통과',
+    '같은 낱말을 반복한 문장은 통과',
     'Plan을 다시 읽고 plan을 고치고 plan을 올리고 plan을 지운 뒤에 plan을 새로 만들었습니다.',
     false,
     'doc',
@@ -508,7 +516,7 @@ function main() {
     writeOut(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
     writeOut(`금지 문자: ${r.bannedChar.join(', ')}\n`);
     writeOut(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}\n`,
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}, 보고서 용어 ${r.businessTerms.size}, 비유 표현 ${r.figurativeWords.size}, 상투적인 표현 ${r.cliches.size}, 반복 표현 ${r.maxRepeatsPerUnit.size}\n`,
     );
     process.exit(0);
   }

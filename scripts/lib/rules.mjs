@@ -68,7 +68,7 @@ const LIST_KEYS = {
   'banned-attribution': 'bannedAttribution',
   /* 일반 독자가 읽는 글로 볼 경로 pattern입니다. 이 경로의 파일에는 IT 용어 표 규칙을 적용하지 않습니다. */
   'general-reader-globs': 'generalReaderGlobs',
-  /* IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. `푸시 알림`처럼 적습니다. */
+  /* IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `business-terms`, `figurative-words`, `cliches`, `max-repeats-per-unit`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. `푸시 알림`처럼 적습니다. */
   'term-exempt': 'termExempt',
   /* `translationese-patterns`에 적은 구절이 들어 있어도 번역투로 보지 않을 구절입니다. 근거를 뜻하는 `법에 의해` 같은 구절을 적습니다. */
   'translationese-exempt': 'translationeseExempt',
@@ -118,9 +118,15 @@ const MAP_KEYS = {
   'hanja-words': 'hanjaWords',
   /* 격식 있는 문어체에 쓰지 않는 구어 표현과 대신 쓸 말입니다. */
   'colloquial-words': 'colloquialWords',
-  /* 격식 있는 문어체에서 다른 말로 고칠 낱말과 대신 쓸 말입니다. `날수` 대신 `일수`를 쓰는 것이 그 예입니다. */
+  /* 격식 있는 문어체에서 다른 말로 수정할 낱말과 대신 쓸 말입니다. `날수` 대신 `일수`를 쓰는 것이 그 예입니다. */
   'formal-words': 'formalWords',
-  /* 격식 있는 문어체에서 다른 말로 고칠 고유어 동사와 형용사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
+  /* 업무 글에 맞지 않는 비유 표현과 대신 쓸 말입니다. `버팀목이 되다=도움이 되다`처럼 동사를 기본형으로 적으면 활용형까지 찾습니다. */
+  'figurative-words': 'figurativeWords',
+  /* 새 정보 없이 습관처럼 쓰는 표현과 문장 틀입니다. 대신 쓸 말이나 안내를 `=` 뒤에 적습니다. `핵심은 ~ -입니다`처럼 앞말과 뒷말을 함께 적을 수 있습니다. */
+  cliches: 'cliches',
+  /* 문단, 목록 항목, 표의 행 하나에 쓸 수 있는 횟수를 정한 표현입니다. `결국=1`처럼 적습니다. */
+  'max-repeats-per-unit': 'maxRepeatsPerUnit',
+  /* 격식 있는 문어체에서 다른 말로 수정할 고유어 동사와 형용사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
   'native-verbs': 'nativeVerbs',
   /* 실무 표현으로 바꿀 낱말입니다. 동사는 `고치다=수정하다`처럼 기본형으로 적고, `그 밖에`처럼 활용하지 않는 말은 글자 그대로 적습니다. */
   'work-expressions': 'workExpressions',
@@ -311,6 +317,9 @@ const FALLBACK = {
   hanjaWords: new Map(),
   colloquialWords: new Map(),
   formalWords: new Map(),
+  figurativeWords: new Map(),
+  cliches: new Map(),
+  maxRepeatsPerUnit: new Map(),
   nativeVerbs: new Map(),
   workExpressions: new Map(),
   workExpressionContexts: new Map(),
@@ -438,6 +447,9 @@ function freshRules() {
     hanjaWords: new Map(),
     colloquialWords: new Map(),
     formalWords: new Map(),
+    figurativeWords: new Map(),
+    cliches: new Map(),
+    maxRepeatsPerUnit: new Map(),
     nativeVerbs: new Map(),
     workExpressions: new Map(),
     workExpressionContexts: new Map(),
@@ -576,7 +588,7 @@ export function checksTermSpelling(rules) {
   return rules.bannedTransliteration.size + rules.ambiguousTransliteration.size + rules.bannedTranslation.size > 0;
 }
 
-/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 고칠 낱말, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식, 콜론 규칙도 적용하지 않습니다. */
+/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 수정할 낱말, 비유 표현, 상투적인 표현, 반복 표현, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식, 콜론 규칙도 적용하지 않습니다. */
 export function fenceRules(rules) {
   return {
     ...rules,
@@ -601,6 +613,9 @@ export function fenceRules(rules) {
     hanjaWords: new Map(),
     colloquialWords: new Map(),
     formalWords: new Map(),
+    figurativeWords: new Map(),
+    cliches: new Map(),
+    maxRepeatsPerUnit: new Map(),
     nativeVerbs: new Map(),
     reasonEndings: [],
     resultAdverbs: [],

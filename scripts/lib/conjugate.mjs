@@ -14,8 +14,8 @@ const syllable = (ch) => {
 const compose = ({ initial, vowel, final }) => String.fromCharCode(FIRST + initial * 588 + vowel * 28 + final);
 const withLast = (stem, change) => stem.slice(0, -1) + compose({ ...syllable(stem.at(-1)), ...change });
 
-/* 어미 `-아`나 `-어`가 붙어 줄어든 모음입니다. `보다`는 `봐`가 되고 `가다`, `보내다`처럼 모음이 그대로인 동사도 있습니다. */
-const CONTRACTED = { 8: 9, 13: 14, 18: 4, 20: 6, 0: 0, 1: 1, 4: 4, 5: 5, 6: 6 };
+/* 어미 `-아`나 `-어`가 붙어 줄어든 모음입니다. `보다`는 `봐`가, `되다`는 `돼`가 되고 `가다`, `보내다`처럼 모음이 그대로인 동사도 있습니다. */
+const CONTRACTED = { 8: 9, 11: 10, 13: 14, 18: 4, 20: 6, 0: 0, 1: 1, 4: 4, 5: 5, 6: 6 };
 
 /* 활용형 뒤에 이어질 수 있는 글자입니다. */
 const AFTER = {
@@ -152,6 +152,44 @@ function formsOf(stem, last, noun, target) {
   return forms;
 }
 
+/* 정규 표현식 pattern에서 맨 앞의 `^`와 맨 뒤의 `$`를 뺍니다. 다른 정규 표현식 안에 넣을 때 씁니다. */
+const inner = ({ source }) => source.replace(/^\^/u, '').replace(/\$$/u, '');
+
+/* `벼려진`의 `진`, `녹여낸`의 `낸`, `쌓아온`의 `온`처럼 `-아`나 `-어` 뒤에 붙여 쓴 보조 동사입니다. 치환할 때는 이런 말을 변경하지 않지만 찾기만 할 때는 같은 동사로 봅니다. */
+const JOINED = '(?:지|진|질|집|져|졌|내|낸|낼|냅|냈|나가|나간|나갈|나갑|나갔|오|온|올|옵|왔|가|간|갈|갑|갔)[가-힣]*';
+const restOf = (rest) => (rest === AFTER.eo ? `(?:${JOINED}|${inner(rest)})` : inner(rest));
+
+/*
+ * 기본형으로 적은 동사의 모든 활용형에 공통으로 들어 있는 앞부분을 돌려줍니다. 글에 이 앞부분이 없으면 정규 표현식으로 찾지 않아도 됩니다.
+ * 활용하면 어간의 끝 글자가 달라질 수 있으므로 그 글자를 뺍니다. `서두르다`가 `서둘러`로 활용하는 것처럼 `르`로 끝나는 어간은 그 앞 글자도 달라지므로 두 글자를 뺍니다. `버팀목이 되다`처럼 동사 앞에 다른 말을 붙였으면 그 말의 첫 어절을 돌려줍니다.
+ * 공통으로 들어 있는 글자가 없으면 빈 문자열을, `다`로 끝나지 않는 말이면 null을 돌려줍니다.
+ */
+export function verbHead(base) {
+  const words = base.trim().split(/\s+/u);
+  const verb = words.at(-1);
+  const stem = verb.endsWith('다') ? verb.slice(0, -1) : '';
+  if (syllable(stem.at(-1)) === null) return null;
+  return words.length > 1 ? words[0] : stem.slice(0, stem.endsWith('르') ? -2 : -1);
+}
+
+/*
+ * 기본형으로 적은 동사의 활용형을 찾는 정규 표현식 pattern을 돌려줍니다. `버팀목이 되다`처럼 동사 앞에 다른 말을 붙여 적을 수도 있습니다.
+ * 활용형 뒤에 이어진 어미는 확인만 하고 찾은 글자에 넣지 않습니다. `다`로 끝나지 않는 말이면 null을 돌려줍니다.
+ * 받침이 `ㅂ`, `ㅅ`, `ㄷ`인 불규칙 동사와 `으`가 빠지는 동사 가운데 `따르다`, `치르다`, `잠그다` 등은 `도와`, `따라`처럼 어간이 달라지는 활용형을 찾지 못합니다. `갈다`처럼 어간이 한 글자이고 `ㄹ` 받침이 있는 동사를 앞말 없이 적으면 `가는`, `갑니다`처럼 다른 낱말과 형태가 같은 활용형은 찾지 않습니다.
+ */
+export function verbSource(base) {
+  if (verbHead(base) === null) return null;
+  const words = base.trim().split(/\s+/u);
+  const verb = words.at(-1);
+  const stem = verb.slice(0, -1);
+  const last = syllable(stem.at(-1));
+  const lead = words.slice(0, -1).map((word) => `${escapeRe(word)}[ \\t]+`).join('');
+  /* `품이 들다`처럼 앞에 붙인 말이 있으면 다른 낱말과 헷갈리지 않으므로 모든 활용형을 찾습니다. `formsOf`는 어간이 한 글자이고 `ㄹ` 받침이 있으면 일부 활용형만 만듭니다. 그래서 어간 앞에 `가`를 붙여 활용형을 만든 뒤 그 글자를 뺍니다. */
+  const all = lead.length > 0 ? formsOf(`가${stem}`, last, '', TARGETS.하다).map(([form, ...rest]) => [form.slice(1), ...rest]) : formsOf(stem, last, '', TARGETS.하다);
+  const forms = longestFirst(all.filter(([, , , next]) => next === undefined || next === NEXT_IS_NOT));
+  return `${lead}(?:${forms.map(([form, , rest, next]) => `${form}(?=${restOf(rest)}(?![가-힣])${next === undefined ? '' : inner(next)})`).join('|')}|${verb}(?![가-힣]))`;
+}
+
 const cache = new Map();
 const formsFor = (from, to) => {
   const key = `${from}=${to}`;
@@ -166,26 +204,52 @@ const formsFor = (from, to) => {
 /* 동사 앞에 붙여 적은 말을 찾을 때 볼 글자 수입니다. */
 const LEAD_CHARS = 40;
 
+/* 목록 `list`를 `letterOf`로 구한 첫 글자에 따라 묶은 `Map`을 돌려줍니다. 묶음 안의 순서는 원래 목록의 순서와 같습니다. */
+function byFirstLetter(list, letterOf) {
+  const groups = new Map();
+  for (const item of list) {
+    const letter = letterOf(item);
+    if (groups.has(letter)) groups.get(letter).push(item);
+    else groups.set(letter, [item]);
+  }
+  return groups;
+}
+
+/* `grouped`는 표에 적은 동사의 활용형을 첫 글자로 묶은 결과를 저장합니다. 규칙 문서를 읽은 뒤에는 표가 달라지지 않으므로 `formGroups`는 같은 표를 한 번만 묶습니다. */
+const grouped = new WeakMap();
+function formGroups(table) {
+  if (!grouped.has(table)) grouped.set(table, byFirstLetter(longestFirst([...table].flatMap(([from, to]) => formsFor(from, to))), ([form]) => form[0]));
+  return grouped.get(table);
+}
+
+/* `latest`에는 마지막으로 검사한 글을 저장합니다. 그 글의 한글 어절을 첫 글자로 묶은 결과도 함께 저장합니다. 같은 글에서 여러 표의 동사를 차례로 찾으므로 `wordGroups`는 저장한 결과를 다시 사용합니다. */
+let latest = { text: null, groups: new Map() };
+function wordGroups(text) {
+  if (latest.text !== text) latest = { text, groups: byFirstLetter(text.matchAll(/(?<![가-힣])[가-힣]+/gu), ({ 0: word }) => word[0]) };
+  return latest.groups;
+}
+
 /* 표에 적은 동사가 나온 자리입니다. `exempt`에 적은 구절 안에서 시작한 동사는 뺍니다. `그대로 두다`처럼 두 어절 이상인 항목은 첫 어절이 시작하는 곳을 찾은 자리로 봅니다. */
 export function findVerbs(text, table, exempt = []) {
-  const forms = longestFirst([...(table ?? [])].flatMap(([from, to]) => formsFor(from, to)));
-  if (forms.length === 0) return [];
+  const words = wordGroups(text);
+  const hits = [];
+  for (const [letter, forms] of formGroups(table ?? new Map())) {
+    for (const { 0: word, index } of words.get(letter) ?? []) {
+      let start = index;
+      const found = forms.find(([form, , rest, , next, lead]) => {
+        if (!word.startsWith(form) || !rest.test(word.slice(form.length)) || (next !== undefined && !next.test(text.slice(index + word.length)))) return false;
+        const before = lead === null ? '' : lead.exec(text.slice(Math.max(0, index - LEAD_CHARS), index))?.[0];
+        start = index - (before?.length ?? 0);
+        return before !== undefined;
+      });
+      if (found !== undefined) hits.push({ key: found[3], from: text.slice(start, index) + found[0], to: found[1], index: start, word, at: index });
+    }
+  }
+  if (hits.length === 0) return hits;
   const spans = exempt.filter((phrase) => phrase.length > 0).flatMap((phrase) => {
     const found = [];
     for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + 1)) found.push([at, at + phrase.length]);
     return found;
   });
-  const hits = [];
-  for (const { 0: word, index } of text.matchAll(/(?<![가-힣])[가-힣]+/gu)) {
-    let start = index;
-    const found = forms.find(([form, , rest, , next, lead]) => {
-      if (!word.startsWith(form) || !rest.test(word.slice(form.length)) || (next !== undefined && !next.test(text.slice(index + word.length)))) return false;
-      const before = lead === null ? '' : lead.exec(text.slice(Math.max(0, index - LEAD_CHARS), index))?.[0];
-      start = index - (before?.length ?? 0);
-      return before !== undefined;
-    });
-    if (found === undefined || spans.some(([from, to]) => from <= index && start < to)) continue;
-    hits.push({ key: found[3], from: text.slice(start, index) + found[0], to: found[1], index: start, word });
-  }
-  return hits;
+  return hits.filter(({ index, at }) => !spans.some(([from, to]) => from <= at && index < to)).sort((a, b) => a.at - b.at);
 }

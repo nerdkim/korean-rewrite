@@ -12,6 +12,12 @@ export function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/* `build`의 결과를 돌려주는 함수를 만듭니다. 돌려받은 함수는 처음 호출했을 때만 `build`를 실행하고 그 뒤에는 저장한 결과를 돌려줍니다. Hook은 실행할 때마다 규칙 문서를 새로 읽고 정규 표현식도 다시 만듭니다. 그래서 글을 검사하는 데 필요 없는 정규 표현식까지 만들면 hook이 느려집니다. */
+export function lazy(build) {
+  let made;
+  return () => (made ??= { value: build() }).value;
+}
+
 /* 문자 위치를 1부터 시작하는 줄 번호로 바꿉니다. */
 export function lineOf(text, index) {
   return text.slice(0, index).split('\n').length;

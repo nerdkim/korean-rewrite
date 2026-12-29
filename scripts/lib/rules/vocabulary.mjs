@@ -1,7 +1,7 @@
 /* 낱말 선택을 봅니다. */
 import { escapeRe, lineOf, stripQuoted } from '../text.mjs';
 import { findReplacements } from '../replace.mjs';
-import { findTableWords, quoteChoices, reportFirstPerEntry, tableCatchesWord } from './terms.mjs';
+import { findTableWords, phraseIn, quoteChoices, reportFirstPerEntry, tableCatchesWord } from './terms.mjs';
 
 /* 한국어로 용어를 정의하거나 풀이하는 표현입니다. */
 const KOREAN_DEFINING = /(이란|란\s|뜻|가리킵니다|가리키는|말합니다|의미합니다|이라고 부르|라고 부르|풀어 쓰면|즉)/u;
@@ -56,8 +56,16 @@ const TABLE_DETAIL = {
   colloquial: (shown, right) => `구어 표현을 썼습니다: ${replacement(shown, right)} 격식 있는 문어체로 씁니다.`,
   'formal-word': (shown, right) => `격식 있는 문어체에서 다른 말로 수정할 낱말을 썼습니다: ${replacement(shown, right)}`,
   'business-term': (shown, right) =>
-    `보고서와 검토 의견에 맞지 않는 일상어를 썼습니다: ${replacement(shown, right)} 그 분야의 계약서와 법령에 나오는 용어로 씁니다.`,
+    `보고서와 검토 의견에 맞지 않는 일상어를 썼습니다: ${replacement(shown, right)} 보고서, 계약서, 법령에 나오는 표현으로 씁니다.`,
+  /* 대신 쓸 말이 문장이면 그 문장이 무엇을 써야 하는지 알려 주므로 같은 안내를 덧붙이지 않습니다. */
+  figurative: (shown, right) =>
+    `비유 표현을 썼습니다: ${replacement(shown, right)}${right.endsWith('.') ? '' : ' 실제로 일어난 일이나 대상의 이름으로 씁니다.'} 글자 그대로의 뜻으로 썼거나 문학적인 글이면 수정하지 않습니다.`,
+  cliche: (shown, right) =>
+    `상투적인 표현을 썼습니다: ${replacement(shown, right)} 이 표현을 빼도 뜻이 같으면 삭제합니다. 사실을 전하는 데 필요한 말이면 수정하지 않습니다.`,
 };
+
+/* 표에 적은 꼴 대신 글에 쓴 어절을 그대로 보여 줄 규칙입니다. 이 규칙의 표에는 어간이나 어미만 적은 항목이 있어 표에 적은 꼴을 보여 주면 구절이 중간에서 끊깁니다. */
+const SHOW_WHOLE_PHRASE = new Set(['business-term', 'figurative', 'cliche']);
 
 /*
  * `options.terms`가 false이면 IT 용어 표 규칙(`transliteration`, `ambiguous-transliteration`, `loose-translation`)을 건너뜁니다. 일반 독자가 읽는 글을 검사할 때는 이 값이 false입니다.
@@ -119,17 +127,19 @@ export function vocabularyViolations(text, rules, target, options = {}) {
     );
   }
 
-  /* 4) 한자 관형사, 어려운 한자어, 구어 표현, 격식 있는 문어체에서 다른 말로 고칠 낱말입니다. 일반 독자가 읽는 글에도 적용합니다. */
+  /* 4) 한자 관형사, 어려운 한자어, 구어 표현, 격식 있는 문어체에서 다른 말로 수정할 낱말, 비유 표현, 상투적인 표현입니다. 일반 독자가 읽는 글에도 적용합니다. */
   const styleTables = [
     { map: rules.hanjaWords ?? new Map(), rule: 'hanja-word' },
     { map: rules.colloquialWords ?? new Map(), rule: 'colloquial' },
     { map: rules.formalWords ?? new Map(), rule: 'formal-word' },
     /* 일반 독자가 읽는 글에는 정식 용어를 요구하지 않습니다. */
     { map: terms ? rules.businessTerms ?? new Map() : new Map(), rule: 'business-term' },
+    { map: rules.figurativeWords ?? new Map(), rule: 'figurative', verbs: true },
+    { map: rules.cliches ?? new Map(), rule: 'cliche', verbs: true },
   ];
   out.push(
     ...reportFirstPerEntry(text, findTableWords(text, styleTables, rules.termExempt ?? []), (hit) =>
-      TABLE_DETAIL[hit.rule](hit.form, hit.right),
+      TABLE_DETAIL[hit.rule](SHOW_WHOLE_PHRASE.has(hit.rule) ? phraseIn(text, hit) : hit.form, hit.right),
     ),
   );
 

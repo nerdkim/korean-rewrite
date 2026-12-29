@@ -1,5 +1,6 @@
 /* 낱말을 잡는 대신 습관처럼 쓰는 표현이 몇 번 나오는지 세는 규칙입니다. */
 import { hangulLength, isKoreanProse, lineOf, overDensity, proseLength, sentencesOf, unitsOf } from '../text.mjs';
+import { findTableWords, phraseIn } from './terms.mjs';
 
 /* 조사나 `~하다`, `~되다`가 붙은 영어 낱말입니다. */
 /* 낱말은 첫 번째 캡처 그룹에 담깁니다. */
@@ -30,6 +31,32 @@ const CONTRAST = {
   en: /\brather than\b/g,
   ko: /(?:(?<!뿐|만|다름)이|[가게])\s*아니라(?![가-힣])|라기보다/g,
 };
+
+/* 문단, 목록 항목, 표의 행 하나에서 `max-repeats-per-unit`에 적은 횟수보다 많이 쓴 표현을 찾습니다. `또한|아울러=2`처럼 여러 표현을 함께 적으면 횟수를 합산합니다. 제목과 따옴표 안에 쓴 표현, `exemptPhrases`에 적은 구절에 든 표현은 횟수에서 제외합니다. */
+function repeatedPhrases(text, table, exemptPhrases) {
+  if (table.size === 0) return [];
+  const units = unitsOf(text).map((unit) => ({ from: unit.line, to: unit.line + unit.text.split('\n').length - 1, found: new Map() }));
+  let line = 1;
+  let at = 0;
+  for (const hit of findTableWords(text, [{ map: table, rule: 'repeated-phrase', verbs: true }], exemptPhrases)) {
+    for (let next = text.indexOf('\n', at); next !== -1 && next < hit.index; next = text.indexOf('\n', at)) {
+      line += 1;
+      at = next + 1;
+    }
+    const unit = units.find(({ from, to }) => from <= line && line <= to);
+    if (unit === undefined) continue;
+    if (!unit.found.has(hit.key)) unit.found.set(hit.key, { limit: Number.parseInt(hit.right, 10), hits: [] });
+    unit.found.get(hit.key).hits.push({ shown: phraseIn(text, hit), line });
+  }
+  return units.flatMap(({ found }) => [...found.values()].filter(({ limit, hits }) => limit > 0 && hits.length > limit).map(({ limit, hits }) => {
+    const shown = [...new Set(hits.map((hit) => JSON.stringify(hit.shown)))];
+    return {
+      rule: 'repeated-phrase',
+      detail: `문단, 목록 항목, 표의 행 하나에 ${shown.join(', ')} 표현이 ${shown.length > 1 ? '합쳐서 ' : ''}${hits.length}번 나와 허용 횟수인 ${limit}번보다 많습니다. 뜻이 겹치는 문장은 합칩니다. 삭제해도 뜻이 같은 표현은 삭제합니다.`,
+      line: hits.at(-1).line,
+    };
+  }));
+}
 
 export function densityViolations(text, rules) {
   const out = [];
@@ -99,6 +126,9 @@ export function densityViolations(text, rules) {
       line: lineOf(text, hits[hits.length - 1].index),
     });
   }
+
+  /* 5) 문단, 목록 항목, 표의 행 하나에서 반복한 표현입니다. */
+  if (hasHangul) out.push(...repeatedPhrases(text, rules.maxRepeatsPerUnit ?? new Map(), rules.termExempt ?? []));
 
   out.sort((a, b) => a.line - b.line);
   return out;

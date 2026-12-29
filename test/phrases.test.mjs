@@ -1,0 +1,296 @@
+/* `figurative`, `cliche`, `repeated-phrase` 규칙과 낱말 표의 표기를 확인하고, 정규 표현식을 필요할 때만 만드는지 확인하는 회귀 test입니다. 잡아야 할 문장과 잡으면 안 되는 문장을 함께 둡니다. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { loadRules, parseRuleBlock } from '../scripts/lib/rules.mjs';
+import { checkText } from '../scripts/lib/check.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const RULES = loadRules(join(ROOT, 'docs', 'rules.md'));
+const PHRASE_RULES = ['figurative', 'cliche', 'repeated-phrase'];
+
+const caught = (text, rule, rules = RULES, target = 'doc', options = {}) => checkText(text, rules, target, options).filter((v) => v.rule === rule);
+
+/* `block`에 적은 규칙으로 글을 검사하고 찾은 구절만 돌려줍니다. */
+const found = (block, text, rule = 'figurative') => caught(text, rule, parseRuleBlock(block)).map((v) => /"([^"]+)"/u.exec(v.detail)[1]);
+
+/* ---------------------------------------------------------------------------  비유 표현  --------------------------------------------------------------------------- */
+
+test('업무 글에 쓴 비유 표현은 활용형까지 찾아 경고하고 대신 쓸 말을 보여 준다', () => {
+  for (const [text, advice] of [
+    ['이 보험이 소상공인의 버팀목이 되었습니다.', '기반'],
+    ['신제품이 매출 회복의 발판이 되었습니다.', '기반이 되다'],
+    ['승인 절차가 출시의 발목을 잡고 있습니다.', '지연시키다'],
+    ['이 지표를 의사 결정의 나침반으로 삼습니다.', '기준'],
+    ['고객의 렌즈로 화면을 다시 검토했습니다.', '관점'],
+    ['세 부서의 일정이 맞물려 납품이 늦어졌습니다.', '함께 영향을 주다'],
+    ['향후 3년의 청사진을 발표했습니다.', '계획'],
+    ['매출이 2분기부터 천장에 부딪혔습니다.', '한계에 이르다'],
+    ['사내 메신저가 업무 문화에 뿌리내렸습니다.', '정착하다'],
+    ['수작업 정산에는 품이 많이 듭니다.', '작업 시간이 많이 걸리다'],
+    ['자동 정산에는 품이 적게 듭니다.', '작업 시간이 적게 걸리다'],
+    ['조직의 북극성이 되는 지표를 정했습니다.', '기준'],
+    ['비용 증가의 주범은 사용하지 않는 disk입니다.', '원인'],
+    ['AI의 약속을 검증했습니다.', '기대 효과'],
+    ['Log가 원인을 말해 줍니다.', '확인할 수 있습니다'],
+    ['오류율이 새벽에 튀었습니다.', '급증하다'],
+    ['신제품 매출이 천장을 뚫었습니다.', '이전 최고치를 넘다'],
+    ['자금 운용에 적신호가 켜졌습니다.', '무엇이 위험한지 씁니다'],
+    ['배차는 데이터로 굴러갑니다.', '데이터에 따라 운영되다'],
+  ]) {
+    for (const target of ['doc', 'chat', 'commit']) {
+      const hits = caught(text, 'figurative', RULES, target);
+      assert.equal(hits.length, 1, `${target}: ${text}`);
+      assert.equal(hits[0].severity, 'warning', `${target}: ${text}`);
+      assert.ok(hits[0].detail.includes(advice), `${text}: ${hits[0].detail}`);
+    }
+  }
+});
+
+test('글자 그대로의 뜻으로 쓴 말과 인용하거나 코드로 적은 말은 비유 표현으로 보지 않는다', () => {
+  for (const text of [
+    '카메라의 렌즈를 교체했습니다.',
+    '톱니바퀴가 맞물려 돌아가지 않습니다.',
+    '창고 건물이 도로와 맞닿아 있습니다.',
+    '그래프의 두 축에 단위를 적었습니다.',
+    '회의실 천장에 조명을 달았습니다.',
+    '배낭을 짊어지고 산을 올랐습니다.',
+    '기둥이 떠받치는 하중을 계산했습니다.',
+    '식물이 뿌리를 내리는 데 3주가 걸립니다.',
+    '사진을 겹쳐 보면 차이가 보입니다.',
+    '공이 튀는 높이를 측정했습니다.',
+    '이 책은 쉽게 읽힙니다.',
+    '벽에 기댄 사다리를 치웠습니다.',
+    '현관 앞의 디딤돌이 미끄럽습니다.',
+    '아이를 데려왔습니다.',
+    '온 길을 되짚어 돌아갑니다.',
+    '음식을 곱씹어 먹었습니다.',
+    '사용자가 "버팀목이 되어 달라"고 적었습니다.',
+    '`버팀목이 되다`는 비유 표현의 예입니다.',
+    '아래 log를 확인합니다.\n```\n이 제도가 버팀목이 되었습니다\n```',
+  ]) assert.deepEqual(caught(text, 'figurative'), [], text);
+});
+
+/* ---------------------------------------------------------------------------  상투적인 표현  --------------------------------------------------------------------------- */
+
+test('새 정보 없이 습관처럼 쓰는 표현과 문장 틀은 경고하고 무엇을 써야 하는지 안내한다', () => {
+  for (const [text, advice] of [
+    ['핵심은 재고를 줄이는 것입니다.', '내용을 바로 씁니다'],
+    ['이 결과는 사전 점검의 중요성을 보여 줍니다.', '무엇을 알 수 있는지'],
+    ['이제는 일정을 조정할 때입니다.', '누가 무엇을 해야 하는지'],
+    ['이 사업은 단순한 할인 행사를 넘어 지역 경제를 살립니다.', '실제로 하는 일'],
+    ['여실히 드러난 문제입니다.', '분명히'],
+    ['결론적으로, 일정을 연기해야 합니다.', '문장째 삭제합니다'],
+    ['이번 결과가 시사하는 바가 큽니다.', '무엇을 알 수 있는지'],
+    ['보안 점검은 매우 중요합니다.', '근거'],
+    ['혁신적인 기능을 추가했습니다.', '수치나 사실'],
+    ['어쩌면 설정 오류일지도 모릅니다.', '추정이면 근거'],
+    ['이 글에서는 설치 방법을 알아보겠습니다.', '본문을 바로 씁니다'],
+    ['이것이 우리가 일정을 연기한 이유입니다.', '그래서'],
+  ]) {
+    const hits = caught(text, 'cliche');
+    assert.equal(hits.length, 1, text);
+    assert.equal(hits[0].severity, 'warning', text);
+    assert.ok(hits[0].detail.includes(advice), `${text}: ${hits[0].detail}`);
+  }
+});
+
+test('글자가 같아도 사실을 전하는 문장은 상투적인 표현으로 보지 않는다', () => {
+  for (const text of [
+    '핵심 고객은 3곳입니다.',
+    '이 함수는 목록을 둘로 나눕니다.',
+    '제목을 크게 인쇄해 주십시오.',
+    '점심시간은 1시까지입니다. 이제 회의를 시작합니다.',
+    '단순한 query도 1초를 넘어 timeout이 발생했습니다.',
+    '이 도로는 시장을 넘어 바닷가까지 이어집니다.',
+    '이 요인은 결론적으로 비용과 관계없습니다.',
+    '근거를 정리하면 다음과 같습니다.',
+    '배송이 늦어진 이유입니다.',
+    '이 버튼은 저장할 때 사용합니다.',
+    '고객이 "매우 중요합니다"라고 적었습니다.',
+  ]) assert.deepEqual(caught(text, 'cliche'), [], text);
+});
+
+test('찾은 구절은 글에 쓴 어절 그대로 보여 주고 앞말과 뒷말 사이가 길면 가운데를 줄인다', () => {
+  assert.match(caught('핵심은 재고입니다.', 'cliche')[0].detail, /"핵심은 재고입니다"/);
+  assert.match(caught('상인의 버팀목을 마련했습니다.', 'figurative')[0].detail, /"상인의 버팀목을"/);
+  assert.match(caught('이 제도가 상인의 버팀목이 되었습니다.', 'figurative')[0].detail, /"버팀목이 되었습니다"/);
+  const long = '핵심은 매장마다 다르게 관리하던 재고 목록을 하나의 양식으로 통일하고 매주 갱신하는 것입니다.';
+  assert.match(caught(long, 'cliche')[0].detail, /"핵심은 … 것입니다"/);
+});
+
+test('한 규칙의 여러 항목이 겹친 구절은 가장 긴 항목으로 한 번만 알리고 앞말과 뒷말 사이에 쓴 다른 표현은 따로 알린다', () => {
+  assert.equal(caught('이는 사전 점검의 중요성을 시사합니다.', 'cliche').length, 1);
+  const block = 'figurative-words: 파도=변화, 파도가 ~ 덮치다=크게 달라집니다., 기둥=기반';
+  assert.deepEqual(found(block, '파도가 업계를 덮쳤습니다.'), ['파도가 업계를 덮쳤습니다']);
+  assert.deepEqual(found(block, '파도가 회사의 기둥을 덮쳤습니다.'), ['파도가 회사의 기둥을 덮쳤습니다', '기둥을']);
+  assert.deepEqual(found(block, '파도가 업계를 덮쳤습니다. 다른 파도를 기다립니다.'), ['파도가 업계를 덮쳤습니다', '파도를'], '겹치지 않은 자리는 따로 알립니다');
+});
+
+test('비유 표현의 안내가 문장이면 무엇을 써야 하는지 두 번 설명하지 않는다', () => {
+  assert.match(caught('이 보험이 소상공인의 버팀목이 되었습니다.', 'figurative')[0].detail, /실제로 일어난 일이나 대상의 이름으로 씁니다\. 글자 그대로의 뜻/);
+  assert.doesNotMatch(caught('업계의 지형을 바꿉니다.', 'figurative')[0].detail, /실제로 일어난 일이나 대상의 이름으로 씁니다/);
+});
+
+/* ---------------------------------------------------------------------------  반복 표현  --------------------------------------------------------------------------- */
+
+test('문단, 목록 항목, 표의 행 하나에서 같은 표현을 정한 횟수보다 많이 쓰면 경고한다', () => {
+  const hits = caught('검토가 늦어졌습니다. 결국 일정을 연기했습니다.\n결국 비용도 증가했습니다.', 'repeated-phrase');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].severity, 'warning');
+  assert.equal(hits[0].line, 2, '마지막으로 쓴 줄을 알립니다');
+  assert.match(hits[0].detail, /^문단, 목록 항목, 표의 행 하나에 "결국" 표현이 2번 나와 허용 횟수인 1번보다 많습니다\./);
+  assert.equal(caught('- 결국 일정을 연기했습니다. 결국 비용도 증가했습니다.', 'repeated-phrase').length, 1);
+  assert.equal(caught('| 일정 | 비용 |\n| --- | --- |\n| 결국 연기했습니다. | 결국 증가했습니다. |', 'repeated-phrase').length, 1);
+  assert.equal(caught('품질을 위해 점검합니다. 안전을 위해 교육합니다. 고객을 위해 안내합니다.', 'repeated-phrase').length, 1);
+});
+
+test('반복 표현은 문단, 목록 항목, 표의 행마다 따로 집계하고 제목, 인용한 말, 코드에 쓴 표현은 횟수에서 제외한다', () => {
+  for (const text of [
+    '결국 일정을 연기했습니다.',
+    '결국 일정을 연기했습니다.\n\n결국 비용도 증가했습니다.',
+    '- 결국 일정을 연기했습니다.\n- 결국 비용도 증가했습니다.',
+    '| 부서 | 결과 |\n| --- | --- |\n| 영업 | 결국 연기했습니다. |\n| 생산 | 결국 단축했습니다. |',
+    '## 결국 연기한 일정\n\n결국 비용도 증가했습니다.',
+    '결국 일정을 연기했습니다. 고객은 "결국 연기했군요"라고 답했습니다.',
+    '결국 일정을 연기했습니다. `결국`은 부사입니다.',
+    '품질을 위해 점검합니다. 안전을 위해 교육합니다.',
+    '두 회사의 대결국면이 길어졌습니다. 결국 일정을 연기했습니다.',
+    '조건에 해당하는 고객을 찾습니다. 기준에 해당하면 연락하고 둘 다 해당하지 않으면 제외합니다.',
+  ]) assert.deepEqual(caught(text, 'repeated-phrase'), [], text);
+});
+
+test('반복 표현은 표에 적은 글자가 아니라 글에 쓴 어절을 보여 주고 `term-exempt`에 적은 구절은 횟수에서 제외한다', () => {
+  assert.match(caught('이 개선이 성과로 이어지고 매출 증가로 이어집니다.', 'repeated-phrase')[0].detail, /"성과로 이어지고", "증가로 이어집니다" 표현이 합쳐서 2번 나와 허용 횟수인 1번보다/);
+  assert.deepEqual(caught('두 구간은 서로 이어지고 다음 구간도 바로 이어집니다. 순서대로 이어지는 구간입니다.', 'repeated-phrase'), []);
+  const block = 'max-repeats-per-unit: 결국=1\nterm-exempt: 결국 노선';
+  assert.equal(caught('결국 노선을 변경했습니다. 결국 연기했습니다.', 'repeated-phrase', parseRuleBlock(block)).length, 0);
+  assert.equal(caught('결국 변경했습니다. 결국 연기했습니다.', 'repeated-phrase', parseRuleBlock(block)).length, 1);
+});
+
+test('`max-repeats-per-unit`의 항목 하나에 여러 표현을 적으면 횟수를 합산하고 0을 적으면 검사하지 않는다', () => {
+  const text = '또한 비용이 감소했습니다. 아울러 일정도 단축되었습니다. 또한 오류도 감소했습니다.';
+  assert.match(caught(text, 'repeated-phrase')[0].detail, /"또한", "아울러" 표현이 합쳐서 3번 나와 허용 횟수인 2번보다/);
+  assert.equal(caught(text, 'repeated-phrase', parseRuleBlock('max-repeats-per-unit: 또한|아울러=3')).length, 0);
+  assert.equal(caught(text, 'repeated-phrase', parseRuleBlock('max-repeats-per-unit: 또한|아울러=0')).length, 0);
+  assert.equal(caught(text, 'repeated-phrase', parseRuleBlock('max-repeats-per-unit: 또한=1, 아울러=1')).length, 1);
+});
+
+/* ---------------------------------------------------------------------------  적용 범위  --------------------------------------------------------------------------- */
+
+test('비유 표현, 상투적인 표현, 반복 표현을 경고로 보고하고 파일을 편집할 때 Claude에게 알린다', () => {
+  for (const rule of PHRASE_RULES) {
+    assert.ok(RULES.advisoryRules.includes(rule), rule);
+    assert.ok(RULES.reviewRules.includes(rule), rule);
+  }
+});
+
+test('답변을 표시하기 전에 비유 표현과 상투적인 표현은 수정하게 하고 반복 표현은 수정하게 하지 않는다', () => {
+  assert.deepEqual(PHRASE_RULES.filter((rule) => RULES.answerRewriteRules.includes(rule)), ['figurative', 'cliche']);
+});
+
+test('일반 독자가 읽는 글에서도 비유 표현, 상투적인 표현, 반복 표현을 찾고, 이 규칙의 키가 없는 이전 규칙 문서를 쓰면 찾지 않는다', () => {
+  const text = '이 제도가 상인의 버팀목이 되었습니다. 결국 핵심은 비용입니다. 결국 일정도 문제입니다.';
+  for (const rule of PHRASE_RULES) {
+    assert.equal(caught(text, rule, RULES, 'doc', { generalReader: true }).length, 1, rule);
+    assert.deepEqual(caught(text, rule, parseRuleBlock('formal-words: 날수=일수')), [], rule);
+  }
+});
+
+/* ---------------------------------------------------------------------------  낱말 표의 표기  --------------------------------------------------------------------------- */
+
+test('`앞말 ~ 뒷말` 항목은 같은 문장에서 앞말 뒤에 뒷말이 나올 때만 찾는다', () => {
+  const block = 'figurative-words: 바람이|물결이 ~ 거세다|몰아치다=크게 달라집니다.';
+  assert.deepEqual(found(block, '변화의 물결이 업계 전반에 거셉니다.'), ['물결이 업계 전반에 거셉니다']);
+  assert.deepEqual(found(block, '바람이 다시 몰아쳤습니다.'), ['바람이 다시 몰아쳤습니다']);
+  for (const text of ['바람이 붑니다. 비가 거셉니다.', '비가 거세고 바람이 붑니다.', '| 바람이 붑니다 | 비가 거셉니다 |', '바람이 붑니다\n비가 거셉니다']) assert.deepEqual(found(block, text), [], text);
+  assert.deepEqual(found(block, `바람이 ${'아주 '.repeat(30)}거셉니다.`), [], '앞말에서 80자 넘게 떨어진 말은 찾지 않습니다');
+  assert.deepEqual(found(block, '바람이 v1.2보다 거셉니다.'), ['바람이 v1.2보다 거셉니다'], '숫자 사이의 점은 문장 끝이 아닙니다');
+});
+
+test('기본형으로 적은 동사와 형용사는 활용형까지 찾고 `-`를 붙인 말은 그 글자로 시작하는 말만 찾는다', () => {
+  for (const [text, want] of [
+    ['비용을 어루만집니다.', '어루만집니다'], ['비용을 어루만졌습니다.', '어루만졌습니다'], ['비용을 어루만진 결과입니다.', '어루만진'], ['비용을 어루만지면 됩니다.', '어루만지면'], ['비용을 어루만져 봅니다.', '어루만져'],
+  ]) assert.deepEqual(found('figurative-words: 어루만지다=조정하다', text), [want]);
+  for (const [text, want] of [['초안이 거칩니다.', '거칩니다'], ['거친 초안입니다.', '거친'], ['초안이 거칠었습니다.', '거칠었습니다']]) assert.deepEqual(found('figurative-words: 거칠다=정리되지 않다', text), [want]);
+  assert.deepEqual(found('figurative-words: 어루만지-=조정하다', '비용을 어루만집니다. 비용을 어루만지면 됩니다.'), ['어루만지면']);
+  /* `formal-words`처럼 활용형을 찾지 않는 표에서는 `다`로 끝나는 말을 적은 글자 그대로 찾습니다. */
+  assert.deepEqual(found('formal-words: 어루만지다=조정하다', '비용을 어루만집니다.', 'formal-word'), []);
+});
+
+test('앞에 다른 말을 붙인 동사는 어간이 한 글자여도 활용형을 찾고 앞말이 다르면 찾지 않는다', () => {
+  const block = 'figurative-words: 날을 갈다=준비하다, 줄을 서다=기다리다';
+  for (const [text, want] of [
+    ['경쟁사가 날을 갈고 있습니다.', '날을 갈고'], ['경쟁사가 날을 갑니다.', '날을 갑니다'], ['경쟁사가 날을 갈았습니다.', '날을 갈았습니다'], ['투자자가 줄을 섭니다.', '줄을 섭니다'], ['투자자가 줄을 섰습니다.', '줄을 섰습니다'], ['투자자가 줄을 선 이유입니다.', '줄을 선'],
+  ]) assert.deepEqual(found(block, text), [want], text);
+  for (const text of ['원두를 갈았습니다.', '앞에 섰습니다.', '줄을 선택했습니다.', '날을 갈색으로 칠했습니다.']) assert.deepEqual(found(block, text), [], text);
+});
+
+test('활용할 때 어간의 끝 두 글자가 달라지는 동사도 기본형으로 적으면 활용형까지 찾는다', () => {
+  for (const [block, rule] of [
+    ['figurative-words: 서두르다=앞당기다', 'figurative'], ['literal-verbs: 서두르다=앞당기다', 'literal-verb'], ['object-verbs: 일정|deploy>서두르다=앞당기다', 'literal-verb'], ['native-verbs: 서두르다=앞당기다', 'native-verb'],
+  ]) {
+    for (const text of ['일정을 서둘러 주십시오.', '일정을 서둘렀습니다.', '일정을 서두른 결과입니다.', '일정을 서두릅니다.', 'Deploy를 서둘러 주십시오.']) assert.equal(caught(text, rule, parseRuleBlock(block)).length, 1, `${block} | ${text}`);
+  }
+});
+
+test('`-말-`은 앞말에 붙어 있으면 뒤에 어떤 말이 이어져도 찾고 `^말`은 문장 첫머리에 있으면 쉼표가 붙어도 찾는다', () => {
+  assert.deepEqual(found('figurative-words: -의 파수꾼-=담당자', '안전의 파수꾼입니다.'), ['안전의 파수꾼입니다']);
+  assert.deepEqual(found('figurative-words: -의 파수꾼-=담당자', 'API의 파수꾼이라고 합니다.'), ['API의 파수꾼이라고']);
+  assert.deepEqual(found('figurative-words: -의 파수꾼-=담당자', '파수꾼이 근무합니다.'), []);
+  assert.deepEqual(found('cliches: ^바야흐로=이제', '바야흐로, 봄입니다.', 'cliche'), ['바야흐로']);
+  assert.deepEqual(found('cliches: ^바야흐로=이제', '때는 바야흐로 봄입니다.', 'cliche'), []);
+});
+
+test('영어 소문자로 시작하는 항목은 첫 글자를 대문자로 쓴 낱말도 찾고 다른 영어 낱말의 일부는 찾지 않는다', () => {
+  const block = 'figurative-words: agent의 두뇌=model';
+  assert.deepEqual(found(block, 'Agent의 두뇌를 교체했습니다.'), ['Agent의 두뇌를']);
+  assert.deepEqual(found(block, '새 agent의 두뇌입니다.'), ['agent의 두뇌입니다']);
+  for (const text of ['Subagent의 두뇌입니다.', 'user_agent의 두뇌입니다.', '`agent의 두뇌`는 비유 표현입니다.']) assert.deepEqual(found(block, text), [], text);
+});
+
+test('`term-exempt`의 구절 안에서 시작한 활용형은 뒤에 어떤 어미가 이어져도 통과하고 구절 밖에서 다시 쓰면 찾는다', () => {
+  const block = 'figurative-words: 어루만지다=조정하다, 파도=변화, 바람이 ~ 거세다=크게 달라집니다.\nterm-exempt: 상처를 어루만, 파도 높이, 바닷바람이, 바람이 서쪽에서';
+  for (const text of ['상처를 어루만졌습니다.', '상처를 어루만지는 손길입니다.', '파도 높이를 측정했습니다.', '바람이 서쪽에서 거셉니다.']) assert.deepEqual(found(block, text), [], text);
+  assert.deepEqual(found(block, '상처를 어루만진 뒤 비용을 어루만졌습니다.'), ['어루만졌습니다']);
+  assert.deepEqual(found(block, '파도가 업계를 덮쳤습니다.'), ['파도가']);
+});
+
+/* ---------------------------------------------------------------------------  정규 표현식 생성  --------------------------------------------------------------------------- */
+
+test('규칙에 적은 표현이 글에 없으면 그 표현의 정규 표현식을 만들지 않는다', () => {
+  /* Hook은 실행할 때마다 규칙 문서를 새로 읽습니다. 정규 표현식을 모두 만들어 글에서 찾으면 검사 한 번에 1초가 넘게 걸리기도 합니다. */
+  const Original = globalThis.RegExp;
+  const made = (block, text) => {
+    const rules = parseRuleBlock(block);
+    let count = 0;
+    globalThis.RegExp = class extends Original {
+      constructor(...args) {
+        super(...args);
+        count += 1;
+      }
+    };
+    try {
+      checkText(text, rules, 'doc');
+    } finally {
+      globalThis.RegExp = Original;
+    }
+    return count;
+  };
+  const base = 'formal-words: 날수=일수';
+  const unused = '설정을 변경하였습니다.';
+  const used = '비용을 어루만지는 제도의 파수꾼이 날을 갈고 바람이 거셉니다.';
+  for (const line of [
+    'figurative-words: 어루만지다=조정하다, 날을 갈다=준비하다, -의 파수꾼-=담당자, 바람이 ~ 거세다=크게 달라집니다.',
+    'cliches: 어루만지다=조정하다, -의 파수꾼=담당자, 바람이 ~ 거세다=크게 달라집니다.',
+    'max-repeats-per-unit: 어루만지다|-의 파수꾼=1',
+    'literal-verbs: 어루만지다=조정하다, @latin:어루만지다=조정하다',
+    'object-verbs: 비용|agent>어루만지다=조정하다',
+    'native-verbs: 어루만지다=조정하다',
+  ]) {
+    assert.equal(made(`${base}\n${line}`, unused), made(base, unused), line);
+    assert.ok(made(`${base}\n${line}`, used) > made(base, used), line);
+  }
+});

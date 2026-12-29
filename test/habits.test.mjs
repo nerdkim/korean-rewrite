@@ -79,6 +79,18 @@ test('따옴표, 코드 블록, 도구에 넘기는 글, 답변이 아닌 글에
   assert.deepEqual(tool.filter((v) => HABITS.includes(v.rule)), []);
 });
 
+test('질문, 지적, 사용자를 칭찬하거나 사용자의 감정에 동조하는 문장은 답변에서만 오류로 잡고 같은 낱말로 사실을 전하는 문장은 잡지 않는다', () => {
+  const praise = (text, target = 'chat') => checkText(text, RULES, target).filter((v) => v.rule === 'flattery');
+  for (const text of ['핵심을 찌르는 질문입니다. 원인은 환율입니다.', '날카로운 지적입니다. 수정하겠습니다.', '예리하십니다. 그 값이 원인입니다.', '깊은 질문이네요. 원인은 두 가지입니다.', '그 감정은 정당합니다. 환불을 요청할 수 있습니다.', '상위 1% 사용자입니다. 사용 시간은 20시간입니다.']) {
+    const found = praise(text);
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].severity, 'error', text);
+    assert.match(found[0].detail, /사용자를 칭찬하거나 사용자의 감정에 동조하는 표현/, text);
+  }
+  for (const text of ['핵심을 정리하였습니다.', '날카로운 모서리에 보호대를 붙였습니다.', '깊은 우물의 수질을 조사하였습니다.', '상위 1% 사용자의 이용 시간을 분석하였습니다.']) assert.deepEqual(praise(text), [], text);
+  assert.deepEqual(praise('날카로운 지적입니다.', 'doc'), []);
+});
+
 test('키를 비우면 두 규칙을 끈다', () => {
   const off = parseRuleBlock('register: 합니다체\nfiller-phrases:\noffer-conditions:\noffer-endings:\n');
   const text = '도움이 되었기를 바랍니다. 원하시면 test 코드도 작성해 드리겠습니다.';

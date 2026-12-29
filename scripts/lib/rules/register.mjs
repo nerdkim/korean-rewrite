@@ -16,7 +16,7 @@ const imperativeAdvice = (register) =>
   `뜻은 유지하고 정중한 요청으로 수정하십시오. 예: ${REQUEST_EXAMPLE[register] ?? REQUEST_EXAMPLE.합니다체}.`;
 
 export const FLATTERY_HINT =
-  '이 문장을 삭제하고 답부터 쓰십시오. 질문이나 지적을 평가하는 문장은 정보를 주지 못하고 읽는 사람을 평가하는 셈이 됩니다.';
+  '이 문장을 삭제하고 답부터 쓰십시오. 이런 문장은 정보를 주지 못하고 읽는 사람을 평가하는 셈이 됩니다.';
 
 /* 어미 예외 목록입니다. */
 function exemptWords(rules) {
@@ -29,7 +29,7 @@ export function registerViolations(text, rules, target, inFence = false) {
   /* 아래 1)부터 4)까지는 따옴표 안을 보지 않습니다. */
   const written = stripQuoted(text);
 
-  /* 1) 말투입니다. 모든 종류에 걸립니다. */
+  /* 1) 말투입니다. 모든 글 종류에 적용합니다. */
   const reported = new Set();
   for (const ending of rules.bannedRegisterEndings) {
     const hits = findAllEndings(written, ending, exemptWords(rules));
@@ -42,7 +42,7 @@ export function registerViolations(text, rules, target, inFence = false) {
     });
   }
 
-  /* 2) 사람에게 내리는 명령입니다. 사람이 직접 읽는 종류에만 걸립니다. */
+  /* 2) 사람에게 내리는 명령입니다. 사람이 직접 읽는 글 종류에만 적용합니다. */
   if (human) {
     for (const ending of rules.imperativeEndings) {
       /* `뭐 하세요?`처럼 물음표로 끝나는 것은 질문이므로 명령으로 세지 않습니다. */
@@ -58,7 +58,7 @@ export function registerViolations(text, rules, target, inFence = false) {
     }
   }
 
-  /* 3) 금지한 호칭입니다. 사람이 직접 읽는 종류에만 걸립니다. */
+  /* 3) 금지한 호칭입니다. 사람이 직접 읽는 글 종류에만 적용합니다. */
   if (human) {
     for (const word of rules.bannedAddress) {
       const idx = written.indexOf(word);
@@ -71,14 +71,14 @@ export function registerViolations(text, rules, target, inFence = false) {
     }
   }
 
-  /* 4) 질문이나 지적을 칭찬하는 표현입니다. 사람이 직접 읽는 종류에만 걸립니다. */
+  /* 4) 질문, 지적, 사용자를 칭찬하거나 사용자의 감정에 동조하는 표현입니다. 사람이 직접 읽는 글 종류에만 적용합니다. */
   if (human) {
     for (const opener of rules.flatteryOpeners) {
       const idx = written.indexOf(opener);
       if (idx === -1) continue;
       out.push({
         rule: 'flattery',
-        detail: `질문이나 지적을 칭찬하는 표현을 썼습니다: ${JSON.stringify(opener)}. ${FLATTERY_HINT}`,
+        detail: `질문, 지적, 사용자를 칭찬하거나 사용자의 감정에 동조하는 표현을 썼습니다: ${JSON.stringify(opener)}. ${FLATTERY_HINT}`,
         line: lineOf(text, idx),
       });
     }

@@ -145,6 +145,8 @@ cp .korean-style/docs/defaults.md .korean-style/rules.md
 | `required-spelling` | 자동으로 변경할 팀 표기 | `홈페이지=웹사이트` |
 | `past-tense-forms` | 답변과 메시지에서 변경할 과거형 | `했=하였`. `=` 뒤를 비운 말은 변경하지 않습니다. |
 | `business-terms` | 보고서에 쓰지 않을 일상어 | `배상할 돈=손해배상금` |
+| `figurative-words` | 업무 글에 쓰지 않을 비유 표현 | `버팀목이 되다=도움이 되다` |
+| `cliches` | 새 정보 없이 습관처럼 쓰는 표현 | `놀랍게도=`. `=` 뒤를 비우면 대신 쓸 말 없이 알립니다. |
 | `colon-exempt` | 콜론을 붙여도 되는 항목 이름 | `일시` |
 | `advisory-rules` | 차단하지 않고 경고만 할 규칙 | 검사 결과에 나온 규칙 이름 |
 | `skip-globs` | 검사하지 않을 파일 | `drafts/**` |

@@ -1,5 +1,6 @@
-/* 격식 있는 문어체에서 다른 말로 고칠 고유어 동사와 형용사(`나다`, `생기다`, `견주다`, `나빠지다`, `나쁘다`)를 찾는 규칙입니다. */
-import { escapeRe, lineOf, stripQuoted } from '../text.mjs';
+/* `나다`, `견주다`, `나쁘다`, `손보다`처럼 격식 있는 문어체에서 다른 말로 수정할 고유어 동사와 형용사를 찾는 규칙입니다. */
+import { verbHead, verbSource } from '../conjugate.mjs';
+import { escapeRe, lazy, lineOf, stripQuoted } from '../text.mjs';
 import { advise } from './translationese.mjs';
 
 /* 항목 앞에 붙이는 표시입니다. 이 표시를 붙인 항목은 `native-verb-subjects`에 적은 사건 낱말이 주어일 때만 잡습니다. */
@@ -30,13 +31,17 @@ const ASEO_VOWELS = new Set([0, 1, 4, 6, 9, 10, 11, 14, 15]);
 /* `이`나 `가`로 끝나도 주어로 보지 않는 어절입니다. `많이`, `같이`, `없이` 같은 부사와 `-다가`로 끝나는 어절이 여기에 듭니다. */
 const NOT_SUBJECT = /(?:없이|같이|다가)$|^(?:많이|깊이|높이|굳이|일찍이|번번이|일일이|틈틈이|곰곰이|깨끗이)$/u;
 
-/* 활용형 목록을 읽습니다. 끝에 `-`를 붙인 꼴은 그 글자로 시작하는 어절을 모두 잡고, 붙이지 않은 꼴은 어절이 그 꼴과 같을 때만 잡습니다. */
-function formsOf(list) {
+/* 활용형 목록을 읽습니다. 끝에 `-`를 붙인 꼴은 그 글자로 시작하는 어절을 모두 잡고, 붙이지 않은 꼴은 어절이 그 꼴과 같을 때만 잡습니다. 다만, `verbs`가 true이면 `손보다`처럼 한 낱말로 적은 동사의 활용형도 잡습니다. */
+function formsOf(list, verbs = false) {
   return list
     .split('|')
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
-    .map((part) => (part.endsWith('-') ? { text: part.slice(0, -1).trim(), prefix: true } : { text: part, prefix: false }))
+    .map((part) => {
+      if (part.endsWith('-')) return { text: part.slice(0, -1).trim(), prefix: true };
+      const head = verbs && !part.includes(' ') ? verbHead(part) : null;
+      return head === null ? { text: part, prefix: false } : { text: part, head, verb: lazy(() => new RegExp(`^${verbSource(part)}`, 'u')) };
+    })
     .filter((form) => form.text.length > 0);
 }
 
@@ -44,7 +49,7 @@ function formsOf(list) {
 const bare = (word) => word.replace(LEAD, '').replace(TRAIL, '');
 
 /* 부호를 뗀 어절이 활용형 가운데 하나와 맞는지 봅니다. */
-const matches = (body, forms) => forms.some((form) => (form.prefix ? body.startsWith(form.text) : body === form.text));
+const matches = (body, forms) => forms.some((form) => (form.verb !== undefined ? body.startsWith(form.head) && form.verb().test(body) : form.prefix ? body.startsWith(form.text) : body === form.text));
 
 /* 어절 끝에 문장이나 절을 끊는 부호가 있거나 어절에 표 칸 구분 기호가 있는지 봅니다. */
 const hasStop = (word) => /[.,;:!?…]/u.test(TRAIL.exec(word)?.[0] ?? '') || word.includes('|');
@@ -164,11 +169,23 @@ function wordHits(text, forms) {
   return hits;
 }
 
-/* 보고에 보여 줄 구절의 최대 글자 수입니다. */
+/* 검사 결과에 표시할 구절의 최대 글자 수입니다. */
 const MAX_SHOWN = 40;
 
 /* 보여 줄 구절을 따옴표로 감싸고 길면 자릅니다. */
 const shown = (phrase) => JSON.stringify(phrase.length > MAX_SHOWN ? `${phrase.slice(0, MAX_SHOWN)}…` : phrase);
+
+/* 표의 항목마다 활용형 목록을 읽은 결과입니다. 규칙 문서를 읽은 뒤에는 표가 달라지지 않으므로 같은 표는 한 번만 읽습니다. */
+const parsed = new WeakMap();
+function entriesOf(table) {
+  if (!parsed.has(table)) {
+    parsed.set(table, [...table].map(([key, right]) => {
+      const subject = key.startsWith(SUBJECT_PREFIX);
+      return { subject, right, forms: formsOf(subject ? key.slice(SUBJECT_PREFIX.length) : key, !subject) };
+    }).filter(({ forms }) => forms.length > 0));
+  }
+  return parsed.get(table);
+}
 
 /* 따옴표 안은 보지 않습니다. 활용형이 `term-exempt` 구절 안에서 시작하면 잡지 않습니다. 같은 자리는 한 번만 보고합니다. */
 export function nativeVerbViolations(text, rules) {
@@ -182,10 +199,7 @@ export function nativeVerbViolations(text, rules) {
   const boundNouns = listForms(rules.nativeVerbBoundNouns);
   const out = [];
   const seen = new Set();
-  for (const [key, right] of table) {
-    const subject = key.startsWith(SUBJECT_PREFIX);
-    const forms = formsOf(subject ? key.slice(SUBJECT_PREFIX.length) : key);
-    if (forms.length === 0) continue;
+  for (const { subject, right, forms } of entriesOf(table)) {
     const hits = subject ? subjectHits(plain, rules.nativeVerbSubjects ?? [], forms, nounForms, boundNouns) : wordHits(plain, forms);
     for (const hit of hits.filter(outside)) {
       if (seen.has(hit.at)) continue;
