@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /* 명령줄에서 한국어 문체 검사기를 실행하는 script입니다. */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { isEntryPoint, nestedProject, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
 import { loadRules, projectRulesResolver, withRegister } from './lib/rules.mjs';
-import { checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
+import { autoReplace, checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
+import { usesNominalEnding } from './lib/commit.mjs';
+import { changeLabel } from './lib/replace.mjs';
 import { targetForPath, TARGETS, toProjectRelative } from './lib/targets.mjs';
+import { writeOut } from './lib/output.mjs';
 
 /* 프로젝트 root directory입니다. */
 export const PROJECT_ROOT = projectRoot();
@@ -17,14 +20,14 @@ export function rules() {
   return loadRules(rulesDocPath(PROJECT_ROOT));
 }
 
-/* 글 길이를 늘리려고 끼워 넣는 문장입니다. 밀도 한도에 더하는 여유(`density-margin`)를 확인하는 케이스에서 씁니다. */
-const FILLER = '상태를 다시 확인했습니다. ';
+/* 글 길이를 늘리려고 끼워 넣는 문단입니다. 밀도 한도에 더하는 여유(`density-margin`)를 확인하는 케이스에서 씁니다. 문장 길이가 모두 비슷하거나 같은 말로 끝난 문장이 네 개 이상 이어지면 다른 규칙에 걸립니다. 그래서 길이가 다른 문장 두 개만 씁니다. */
+const FILLER = '\n\n상태를 다시 확인했습니다. 결과가 지난주와 달라졌으므로 같은 조건에서 다시 실행하고 두 결과의 차이를 표로 정리했습니다.';
 
 /* 연결어미 뒤 쉼표가 네 번 나오는 글을 만듭니다. */
 const connectiveCommas = (gap) =>
-  ['값을 확인했고, 결과를 적었습니다.', 'Deploy를 마쳤고, 보고를 올렸습니다.', 'Log를 읽었고, 원인을 찾았습니다.', '문서를 고쳤고, 검사를 돌렸습니다.'].join(
-    ` ${FILLER.repeat(gap)}`,
-  );
+  ['값을 확인했고, 결과를 적었습니다.', 'Deploy를 마쳤고, 보고를 올렸습니다.', 'Log를 읽었고, 원인을 찾았습니다.', '문서를 고쳤고, 검사를 돌렸습니다.']
+    .map((sentence) => `${sentence}${FILLER.repeat(gap)}`)
+    .join('\n\n');
 
 /* 자체 검사 케이스입니다. */
 export const SELF_CHECK_CASES = [
@@ -34,7 +37,7 @@ export const SELF_CHECK_CASES = [
   ['해요체로 쓴 요청은 위반', '값을 직접 입력해 주세요.', true, 'chat'],
   ['같은 요청을 맞는 말투로 쓰면 통과', '값을 직접 입력해 주시기 바랍니다.', false, 'chat'],
   ['굳어진 인사말은 해요체여도 통과', '안녕하세요. 확인해 보겠습니다.', false, 'chat'],
-  /* 명령형과 요청형을 가르는 두 케이스입니다. */
+  /* 명령형과 요청형을 구분하는 두 케이스입니다. */
   ['`주다` 없는 명령형은 위반', '결과를 확인하십시오.', true, 'chat'],
   ['`주다`가 붙은 요청형은 통과', '값을 입력해 주십시오.', false, 'chat'],
   ['`~할 수 있습니다`로 권하는 문장은 통과', '스크린샷을 더 찍으실 수 있습니다.', false, 'chat'],
@@ -74,7 +77,7 @@ export const SELF_CHECK_CASES = [
     'doc',
   ],
   ['나열의 쉼표는 통과', '수집 대상은 감사 log, 설정 이력, 보안 알림, 접근 기록 넷입니다.', false, 'doc'],
-  /* 같은 어미가 되풀이되면 나열입니다. */
+  /* 같은 어미가 반복되면 나열입니다. */
   ['같은 어미로 절을 나란히 이으면 통과', '상태를 되돌리고, 표시를 찍고, 기록을 남기고, 다음 요청을 기다립니다.', false, 'doc'],
   /* 가장 긴 항목이 네 어절인 나열입니다. */
   [
@@ -118,7 +121,7 @@ export const SELF_CHECK_CASES = [
   ],
   [
     '개조식 목록 항목은 문장이 아니다',
-    '- 남은 일: 승인 대기 queue를 손으로 정리, worker image를 최신으로 상향, 예약 적용 시각을 다시 계산',
+    '- 승인 대기 queue를 손으로 정리, worker image를 최신으로 상향, 예약 적용 시각을 다시 계산',
     false,
     'doc',
   ],
@@ -138,15 +141,15 @@ export const SELF_CHECK_CASES = [
   ['숫자의 천 단위 쉼표는 계산에 넣지 않는다', '어제 deploy한 worker image 아홉 개가 쓴 token이 모두 1,624개였습니다.', false, 'doc'],
   [
     '괄호 안의 쉼표는 계산에 넣지 않는다',
-    '그 결정을 문서에 적어 두었습니다(삭제를 먼저 차단한 이유, 승인을 두 번 받는 이유, 예약을 다시 세는 이유, 보고를 나중에 내는 이유).',
+    '그 결정을 문서에 적어 두었습니다(삭제를 먼저 차단한 이유, 승인을 두 번 받는 이유, 예약을 다시 세는 이유).',
     false,
     'doc',
   ],
   ['따옴표로 옮겨 적은 남의 말은 통과', '사용자가 "값을 직접 입력해 주세요"라고 하셨습니다.', false, 'chat'],
 
   /* --- 밀도 한도에 더하는 여유 ---  두 케이스 모두 연결어미 뒤 쉼표가 네 번 나옵니다. */
-  ['짧은 글에서는 적은 횟수도 잡는다', connectiveCommas(3), true, 'doc'],
-  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(12), false, 'doc'],
+  ['짧은 글에서는 적은 횟수도 잡는다', connectiveCommas(1), true, 'doc'],
+  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(6), false, 'doc'],
 
   /* 대조 구문 밀도를 보는 케이스입니다. `뿐만 아니라`처럼 내용을 덧붙이는 표현은 계산에 넣지 않습니다. */
   [
@@ -205,17 +208,23 @@ export const SELF_CHECK_CASES = [
   ['라고 생각되다의 활용형', '그것이 원인이라고 생각됩니다.', true, 'doc'],
   ['하지 않으면 안 되다의 활용형', '지금 반영하지 않으면 안 됩니다.', true, 'doc'],
   ['`위치하다` 대신 `있다`로 쓰면 통과', '이 값은 서울 region에 있습니다.', false, 'doc'],
-  /* 모임을 치른다는 뜻의 `가지다`는 정상 용법입니다. */
-  ['모임을 치른다는 뜻의 `회의를 가지다`는 통과', '어제 설계 회의를 가졌습니다.', false, 'doc'],
-  ['`간담회를 가지다`도 통과', '어제 간담회를 가졌습니다.', false, 'doc'],
+  /* 모임을 한다는 뜻의 `가지다`는 사전에 오른 정상 용법이지만 `회의를 했습니다`로 짧게 쓸 수 있으므로 경고로 알립니다. */
+  ['모임을 한다는 뜻의 `회의를 가지다`', '어제 설계 회의를 가졌습니다.', true, 'doc'],
+  ['`간담회를 가지다`', '어제 간담회를 가졌습니다.', true, 'doc'],
   ['회의를 여는 것은 통과', '다음 주에 설계 회의를 열겠습니다.', false, 'doc'],
+  ['`관심을 가지다`는 통과', '많은 고객이 새 상품에 관심을 가지고 문의했습니다.', false, 'doc'],
+  /* `it is necessary to`를 옮긴 말일 수 있고 `정해야 합니다`로 짧게 쓸 수 있으므로 경고입니다. */
+  ['~할 필요가 있다', '배송 기준을 다시 정할 필요가 있습니다.', true, 'doc'],
+  ['`필요가 있는지`는 통과', '배송 기준을 다시 정할 필요가 있는지 확인합니다.', false, 'doc'],
   /* `enable`을 직역한 표현입니다. */
   ['가능하게 하다', '이 도구는 대용량 파일의 처리를 가능하게 합니다.', true, 'doc'],
   ['할 수 있다로 쓰면 통과', '이 도구로 대용량 파일을 처리할 수 있습니다.', false, 'doc'],
   /* `allow`와 `ensure`를 직역한 표현입니다. */
   ['것을 허용하다', '이 기능은 사용자가 data를 내보내는 것을 허용합니다.', true, 'doc'],
   ['것을 보장하다', '해당 설정은 모든 요청이 기록되는 것을 보장합니다.', true, 'doc'],
-  ['`그것을 허용합니다`처럼 대명사를 쓴 문장은 통과', '예외 요청이 오면 그것을 허용합니다.', false, 'doc'],
+  ['`요청을 허용합니다`처럼 명사를 목적어로 쓴 문장은 통과', '예외 요청이 오면 그 요청을 허용합니다.', false, 'doc'],
+  /* 영어 `it`을 옮긴 `그것`은 경고입니다. */
+  ['앞의 명사를 가리키는 `그것을`', '예외 요청이 오면 그것을 기록합니다.', true, 'doc'],
   /* `cannot be overemphasized`를 직역한 표현입니다. */
   ['`아무리 강조해도 지나치지 않다`는 위반', 'test coverage의 중요성은 아무리 강조해도 지나치지 않습니다.', true, 'doc'],
   /* 번역투 목록에 넣을지 검토했지만 넣지 않은 표현입니다. */
@@ -252,6 +261,9 @@ export const SELF_CHECK_CASES = [
   /* 영어 `defer`를 옮겨 나중으로 넘기는 일을 `미루다`라고 쓴 문장입니다. 짐작한다는 뜻의 `미루어 보아`는 잡지 않습니다. */
   ['나중으로 넘기는 미루다', 'Load balancer와 DNS record는 계속 미룹니다.', true, 'doc'],
   ['짐작한다는 뜻의 `미루어 보아`는 통과', '이 결과로 미루어 보아 cache가 원인입니다.', false, 'doc'],
+  /* 영어 `lane`이나 `track`을 옮겨 병렬로 나눈 작업을 `갈래`라고 부른 문장입니다. 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 잡지 않습니다. */
+  ['병렬로 나눈 작업을 부르는 갈래', '관련 메모를 읽고 갈래 지시문을 씁니다.', true, 'doc'],
+  ['갈라져 나간 길을 뜻하는 갈래는 통과', '이 길은 산 아래에서 두 갈래로 나뉩니다.', false, 'doc'],
 
   ['외래어 표기가 틀렸다', '메세지를 다시 확인했습니다.', true, 'doc'],
   ['옳은 외래어 표기는 통과', '메시지를 다시 확인했습니다.', false, 'doc'],
@@ -272,7 +284,7 @@ export const SELF_CHECK_CASES = [
   /* --- 첫머리의 영어 낱말과 금액 표기 --- */
   ['문장 첫머리에 소문자로 쓴 영어 낱말', 'bug와 제안은 Issues에 남겨 주십시오. pull request를 환영합니다.', true, 'doc'],
   ['표 칸 첫머리에 소문자로 쓴 영어 낱말', '| 종류 | 하는 일 |\n| --- | --- |\n| subagent | 글을 맡습니다. |', true, 'doc'],
-  ['인라인 코드 바로 뒤와 문장 가운데의 영어 소문자는 통과', '`korean-rewrite` skill을 부릅니다. 설치한 뒤 commit합니다.', false, 'doc'],
+  ['인라인 코드 바로 뒤와 문장 가운데의 영어 소문자는 통과', '`korean-rewrite` skill을 호출합니다. 설치한 뒤 commit합니다.', false, 'doc'],
   ['공식 표기가 소문자인 이름과 경로는 통과', 'npm은 Node.js와 함께 설치됩니다. macOS에서 실행합니다. package.json을 고쳤습니다.', false, 'doc'],
   ['숫자 뒤에 붙인 달러', '비용은 0.095달러였습니다.', true, 'doc'],
   ['숫자 앞에 달러 기호를 붙인 금액과 앞에 숫자가 없거나 숫자와 사이에 다른 글자가 낀 달러는 통과', '비용은 $0.095였습니다. 달러화가 강세입니다. 1억 달러 규모입니다.', false, 'doc'],
@@ -285,16 +297,61 @@ export const SELF_CHECK_CASES = [
   ['동사 `쓰다`에 `-기`를 붙인 꼴로 끝나는 제목', '## 메모로 PR 설명 쓰기\n\n메모를 받아 PR 설명을 씁니다.', true, 'doc'],
   ['원래 명사인 `띄어쓰기`로 끝나는 제목은 `-쓰기` 꼴이어도 통과', '## 맞춤법과 띄어쓰기\n\n띄어쓰기 규칙을 설명합니다.', false, 'doc'],
 
+  /* --- 콜론 ---  이름표나 문장 뒤에 콜론을 쓴 줄은 오류입니다. 표기에 원래 들어가는 콜론과 값만 적는 이름표 뒤의 콜론은 잡지 않습니다. */
+  ['이름표 뒤의 콜론', '검증: test를 모두 통과했습니다.', true, 'doc'],
+  ['문장 끝의 콜론', '다음 항목을 확인해 주십시오:', true, 'chat'],
+  ['이름표와 콜론 없이 쓴 문장은 통과', 'Test를 모두 통과했습니다.', false, 'doc'],
+  ['시각, 출처의 쪽수, 주소에 든 콜론은 통과', '회의는 14:30에 시작합니다. 근거[1: 5쪽]는 https://example.com:8080/docs에 있습니다.', false, 'doc'],
+  ['값만 적는 이름표 뒤의 콜론은 통과', '일시: 1월 8일 14:00', false, 'doc'],
+  ['값만 적는 이름표 뒤에 문장을 쓰면 위반', '문의: 총무팀으로 연락해 주십시오.', true, 'doc'],
+  ['Commit 제목의 종류 이름 뒤 콜론은 통과', 'fix: 설정 파일을 읽지 못하는 오류 수정', false, 'commit'],
+
+  /* 함수나 도구를 실행하게 하는 일을 `부르다`로 쓴 문장은 경고입니다. 이름을 붙이는 `부르다`와 `불러오다`는 잡지 않습니다. */
+  ['실행한다는 뜻의 `부르다`', 'Skill을 부르고 변경 사항을 확인하겠습니다.', true, 'doc'],
+  ['`호출하다`는 통과', 'Skill을 호출하고 변경 사항을 확인하겠습니다.', false, 'doc'],
+  ['이름을 붙이는 `부르다`는 통과', '이 agent를 검토 agent라고 부릅니다.', false, 'doc'],
+  ['`불러오다`는 통과', '설정에서 plugin을 불러옵니다.', false, 'doc'],
+
   /* --- 격식 있는 문어체 --- */
-  ['어려운 한자어', '향후 일정을 정리했습니다.', true, 'doc'],
+  ['어려운 한자어', '금번 일정을 정리했습니다.', true, 'doc'],
+  ['명사를 꾸미는 `향후`는 통과', '향후 일정을 정리했습니다.', false, 'doc'],
+  ['시점을 밝히지 않은 `향후`', '향후 지점을 추가할 예정입니다.', true, 'doc'],
+  ['기간을 밝힌 `향후`는 통과', '향후 3개월 동안 지점을 추가할 예정입니다.', false, 'doc'],
   ['문장 첫머리의 한자 관형사', '본 PR은 오류를 고칩니다.', true, 'doc'],
   ['관형사가 아닌 `본`은 통과', '앞에서 본 문서입니다. 본인 확인을 마쳤습니다.', false, 'doc'],
   ['구어 표현', '응답이 되게 빠릅니다.', true, 'doc'],
+  /* 사건이나 현상이 일어난 일을 `나다`로 쓴 문장과 `견주다`를 쓴 문장은 경고입니다. 일어난다는 뜻이 아닌 `나다`와 `비용이 들다`는 잡지 않습니다. */
+  ['사건 낱말 뒤의 `나다`', '이 설정에서는 오류가 납니다.', true, 'doc'],
+  ['일어난다는 뜻이 아닌 `나다`는 통과', '두 결과는 차이가 납니다.', false, 'doc'],
+  ['`비용이 들다`는 통과', '이 작업에는 비용이 듭니다.', false, 'doc'],
+  ['`견주다`', '두 parser를 견주어 보았습니다.', true, 'doc'],
+  /* 평가나 비교 결과를 `나쁘다`, `나빠지다`로 뭉뚱그린 문장은 경고입니다. 해롭다는 뜻이거나 기분을 말하는 `나쁘다`는 잡지 않습니다. */
+  ['평가 결과를 뭉뚱그린 `나빠지다`', '나빠진 사례는 없었습니다.', true, 'doc'],
+  ['무엇이 달라졌는지 밝힌 `저하되다`는 통과', '품질이 저하된 사례는 없었습니다.', false, 'doc'],
+  ['해롭다는 뜻의 `나쁘다`는 통과', '담배는 건강에 나쁩니다.', false, 'doc'],
+
+  /* --- 비유 표현, 상투적인 표현, 반복 표현 ---  세 규칙은 모두 경고입니다. */
+  ['비유 표현', '이 보험이 소상공인의 버팀목이 되었습니다.', true, 'doc'],
+  ['글자 그대로의 뜻으로 쓴 `맞물리다`는 통과', '톱니바퀴가 맞물려 돌아가지 않습니다.', false, 'doc'],
+  ['상투적인 문장 틀', '핵심은 재고를 줄이는 것입니다.', true, 'doc'],
+  ['명사를 꾸미는 `핵심`은 통과', '핵심 고객은 3곳입니다.', false, 'doc'],
+  ['글자 그대로의 뜻으로 쓴 `렌즈`는 통과', '카메라 렌즈를 교체했습니다.', false, 'doc'],
+  ['관점을 뜻하는 `렌즈`', '고객이라는 렌즈로 시장을 봅니다.', true, 'doc'],
+  ['한 문단에서 두 번 쓴 `결국`', '결국 일정을 연기했습니다. 결국 비용도 증가했습니다.', true, 'doc'],
+  ['문단을 나눠도 글 전체에서 두 번 쓴 `결국`', '결국 일정을 연기했습니다.\n\n결국 비용도 증가했습니다.', true, 'doc'],
+  ['문단마다 한 번씩 쓴 `다양한`은 통과', '다양한 상품을 판매합니다.\n\n다양한 색상을 준비했습니다.\n\n다양한 크기를 고를 수 있습니다.', false, 'doc'],
+
+  /* --- 글의 구성 ---  모두 경고입니다. */
+  ['조사 없이 이어 쓴 명사 여섯 개', '재고 관리 체계 개선 방안 검토를 요청했습니다.', true, 'doc'],
+  ['조사와 동사로 이은 문장은 통과', '재고 관리 체계를 개선할 방안을 검토해 달라고 요청했습니다.', false, 'doc'],
+  ['명사 하나를 겹겹이 꾸민 문장', '작성한 함수가 값을 쓰는 동작을 검증하는 test를 추가했습니다.', true, 'doc'],
+  ['꾸미는 말이 서로 다른 명사에 붙은 문장은 통과', '통관이 보류된 이유는 서류에 기재된 번호가 당사가 신고한 번호와 다르기 때문입니다.', false, 'doc'],
+  ['글의 순서만 알리는 제목', '## 결론\n\n비용이 감소했습니다.', true, 'doc'],
 
   /* --- 접속 부사 --- */
   ['이유 문장 바로 뒤의 그래서', 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.', true, 'doc'],
   ['이유를 앞 문장 안으로 옮기고 따라서로 이으면 통과', '서울에는 Haiku model이 없으므로 Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 따라서 서비스는 model ID를 변경하지 않아도 됩니다.', false, 'doc'],
-  ['원인 문장 뒤의 그래서는 통과', 'Test server가 멈췄습니다. 그래서 deploy가 하루 늦어졌습니다.', false, 'doc'],
+  ['원인 문장 뒤의 그래서는 통과', 'Test server가 중단됐습니다. 그래서 deploy가 하루 늦어졌습니다.', false, 'doc'],
   ['차별 소지가 있는 용어', 'Whitelist에 주소를 넣었습니다.', true, 'doc'],
   ['대체 용어는 통과', 'Allowlist에 주소를 넣었습니다.', false, 'doc'],
   /* 식별자 안은 산문이 아닙니다. */
@@ -314,13 +371,13 @@ export const SELF_CHECK_CASES = [
   ],
   [
     '영어 낱말이 몰린 개조식 항목은 통과',
-    '- 배선: plan을 stage에서 apply로 넘기고 worker가 state를 lock으로 잡는 자리',
+    '- Plan을 stage에서 apply로 넘기고 worker가 state를 lock으로 잡는 자리',
     false,
     'doc',
   ],
   /* 같은 낱말을 다섯 번 써도 낱말 하나로 계산합니다. */
   [
-    '같은 낱말을 되풀이한 문장은 통과',
+    '같은 낱말을 반복한 문장은 통과',
     'Plan을 다시 읽고 plan을 고치고 plan을 올리고 plan을 지운 뒤에 plan을 새로 만들었습니다.',
     false,
     'doc',
@@ -335,13 +392,24 @@ export const SELF_CHECK_CASES = [
   ['빈 텍스트는 통과', '', false, 'chat'],
 
   /* Claude Code가 commit 메시지와 PR 설명 끝에 붙이는 생성 표시를 잡는지 확인하는 케이스입니다. */
-  ['commit 메시지의 Claude 공동 작성자 줄은 위반', '변경을 정리했습니다.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', true, 'commit'],
-  ['사용자가 정한 공동 작성자 줄은 통과', '변경을 정리했습니다.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>', false, 'commit'],
+  ['commit 메시지의 Claude 공동 작성자 줄은 위반', '변경을 정리함.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', true, 'commit'],
+  ['사용자가 정한 공동 작성자 줄은 통과', '변경을 정리함.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>', false, 'commit'],
+
+  /* Commit 메시지 본문은 `~함`으로 끝냅니다. PR과 issue에 올리는 글에는 적용하지 않습니다. */
+  ['합니다체로 끝낸 commit 메시지 본문', 'fix: 설정 파일 검사 수정\n\n설정 값을 수정하였습니다.', true, 'commit'],
+  ['`~함`으로 끝낸 commit 메시지 본문은 통과', 'fix: 설정 파일 검사 수정\n\n설정 값을 수정함.', false, 'commit'],
+  ['PR 글은 합니다체로 써도 통과', '설정 값을 수정하였습니다.', false, 'post'],
+
+  /* --- Bot의 글 ---  여섯째 값은 `checkText`에 넘기는 검사 option입니다. `{ bot: true }`를 넘긴 글에만 `self-reference`를 적용합니다. */
+  ['Bot의 글에서 자기 자신을 부른 `제가`는 위반', '제가 내일 다시 확인하겠습니다.', true, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글에서 1인칭 관형어 `제`는 위반', '그 작업에는 제 자격 증명에 없는 권한이 필요합니다.', true, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글이어도 다른 낱말에 든 `제가`와 `제1조`는 통과', '문제가 있어 제1조를 다시 읽었습니다.', false, 'chat', '합니다체', { bot: true }],
+  ['Bot의 글이어도 1인칭이 아닌 `제 역할`과 `제 시간`은 통과', 'Cache가 제 역할을 하지 못했습니다. 작업은 제 시간에 끝났습니다.', false, 'chat', '합니다체', { bot: true }],
 
   /* --- 말투를 바꿔 실행하는 케이스 ---  말투마다 걸려야 하는 문장과 걸리면 안 되는 문장을 하나 이상씩 둡니다. */
   ['해요체로 정하면 해요체 문장은 통과', '확인했어요. 곧 알려 드릴게요.', false, 'chat', '해요체'],
   ['해요체로 정하면 합니다체 문장은 위반', '확인했습니다. 곧 알려 드리겠습니다.', true, 'chat', '해요체'],
-  ['해요체로 정하면 `아니에요`도 통과', '그것은 아니에요.', false, 'chat', '해요체'],
+  ['해요체로 정하면 `아니에요`도 통과', '이 값은 오류가 아니에요.', false, 'chat', '해요체'],
   ['혼용으로 정하면 합니다체 문장도 통과', '확인했습니다.', false, 'chat', '혼용'],
   ['혼용으로 정하면 해요체 문장도 통과', '확인했어요.', false, 'chat', '혼용'],
   ['혼용으로 정해도 `주다` 없는 명령형은 위반', '값을 직접 입력하십시오.', true, 'chat', '혼용'],
@@ -351,35 +419,35 @@ function runSelfCheck(r) {
   const tool = toolRoot();
   const reference = loadRules(join(tool, 'docs', basename(tool) === '.korean-style' ? 'defaults.md' : 'rules.md'));
   let failed = 0;
-  for (const [label, input, expect, target, register = '합니다체'] of SELF_CHECK_CASES) {
+  for (const [label, input, expect, target, register = '합니다체', options = {}] of SELF_CHECK_CASES) {
     /* 자체 검사 케이스는 프로젝트 규칙 대신 도구에 들어 있는 기본 규칙으로 검사합니다. */
     const rules = withRegister(reference, register);
     let got;
     try {
-      got = checkText(input, rules, target).length > 0;
+      got = checkText(input, rules, target, options).length > 0;
     } catch (err) {
       got = `예외 ${err.message}`;
     }
     const ok = got === expect;
     if (!ok) failed += 1;
-    process.stdout.write(
+    writeOut(
       `${ok ? '  성공' : '  실패'} [${target}/${register}] ${label} (기대: ${expect ? '위반' : '통과'}, 결과: ${got === true ? '위반' : got === false ? '통과' : got})\n`,
     );
     if (!ok && typeof got === 'boolean') {
-      process.stdout.write(`        입력: ${JSON.stringify(input)}\n`);
-      const v = checkText(input, rules, target);
-      if (v.length > 0) process.stdout.write(`${formatViolations(v, rules)}\n`);
+      writeOut(`        입력: ${JSON.stringify(input)}\n`);
+      const v = checkText(input, rules, target, options);
+      if (v.length > 0) writeOut(`${formatViolations(v, rules)}\n`);
     }
   }
   const where = r.source === null ? `기본값 (${r.reason})` : toProjectRelative(r.source, PROJECT_ROOT) ?? r.source;
-  process.stdout.write(`기본 규칙 문서: ${reference.source ?? '읽기 실패'}\n프로젝트 규칙 문서: ${where}\n`);
+  writeOut(`기본 규칙 문서: ${reference.source ?? '읽기 실패'}\n프로젝트 규칙 문서: ${where}\n`);
   if (r.source === null) {
-    process.stdout.write('규칙 문서를 읽지 못했으므로 위 검사를 모두 통과해도 이번 실행은 실패로 봅니다.\n');
+    writeOut('규칙 문서를 읽지 못했으므로 위 검사를 모두 통과해도 이번 실행은 실패로 봅니다.\n');
   }
   const passed = failed === 0 && r.source !== null && reference.source !== null;
-  if (passed) process.stdout.write('자체 검사 통과\n');
-  else if (failed > 0) process.stdout.write(`자체 검사 실패: ${failed}건\n`);
-  else process.stdout.write('자체 검사 실패: 규칙 문서를 읽지 못했습니다.\n');
+  if (passed) writeOut('자체 검사 통과\n');
+  else if (failed > 0) writeOut(`자체 검사 실패: ${failed}건\n`);
+  else writeOut('자체 검사 실패: 규칙 문서를 읽지 못했습니다.\n');
   return passed;
 }
 
@@ -413,20 +481,33 @@ function explain(name, { doc, docLabel }) {
   const fallback = own.length === 0 ? linesNaming(defaultRulesDoc(), name) ?? [] : [];
   const [label, hits] = own.length > 0 ? [docLabel, own] : [toProjectRelative(defaultRulesDoc(), PROJECT_ROOT) ?? defaultRulesDoc(), fallback];
   if (hits.length === 0) {
-    process.stdout.write(`${docLabel}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
+    writeOut(`${docLabel}에 ${JSON.stringify(name)} 설명이 없습니다.\n`);
     return 1;
   }
-  for (const { line, n } of hits) process.stdout.write(`${label}:${n}: ${line.trim()}\n`);
+  for (const { line, n } of hits) writeOut(`${label}:${n}: ${line.trim()}\n`);
   return 0;
 }
 
 /* 규칙 문서를 못 읽었으면 위반이 없어도 통과라고 쓰지 않습니다. */
 const passLabel = (r) => (r.source === null ? '위반 없음' : '통과');
 
+/* 바꾼 표현을 한 줄로 보여 줍니다. */
+const changedWords = (changes) => `변경한 표현: ${changes.map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ')}`;
+
+/* 파일에서 정해진 낱말을 바꿔 저장합니다. 바꾼 낱말이 없으면 파일을 다시 쓰지 않습니다. */
+function fixFile(path, r, root, forced) {
+  const rel = toProjectRelative(path, root) ?? path;
+  const target = forced ?? targetForPath(rel, r);
+  if (target === null) return [];
+  const fixed = autoReplace(readFileSync(path, 'utf-8'), r, target, { path: rel });
+  if (fixed.changes.length > 0) writeFileSync(path, fixed.text);
+  return fixed.changes;
+}
+
 /* 통과로 보고해도 되는지를 종료 코드로 돌려줍니다. */
-function exitCodeForPass(r) {
+function exitCodeForPass(r, report = writeOut) {
   if (r.source !== null) return 0;
-  process.stdout.write(`${r.reason} 금지 문자와 생성 표시, 답변의 호칭과 언어만 검사했으므로 통과로 보지 않습니다.\n`);
+  report(`${r.reason} 금지 문자와 생성 표시, 답변의 호칭과 언어만 검사했으므로 통과로 보지 않습니다.\n`);
   return 1;
 }
 
@@ -454,13 +535,14 @@ function main() {
   if (argv.includes('--self-check')) process.exit(runSelfCheck(r) ? 0 : 1);
 
   if (argv.includes('--rules')) {
-    process.stdout.write(`규칙을 읽은 곳: ${r.source ?? `기본값 (${r.reason})`}\n`);
-    process.stdout.write(`말투: ${r.register}\n`);
-    process.stdout.write(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
-    process.stdout.write(`금지 문자: ${r.bannedChar.join(', ')}\n`);
-    process.stdout.write(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}\n`,
+    writeOut(`규칙을 읽은 곳: ${r.source ?? `기본값 (${r.reason})`}\n`);
+    writeOut(`말투: ${r.register}\n`);
+    writeOut(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
+    writeOut(`금지 문자: ${r.bannedChar.join(', ')}\n`);
+    writeOut(
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}, 보고서 용어 ${r.businessTerms.size}, 비유 표현 ${r.figurativeWords.size}, 상투적인 표현 ${r.cliches.size}, 반복 표현 ${r.maxRepeatsPerUnit.size + r.maxRepeatsPer1k.size}\n`,
     );
+    writeOut(`Commit 메시지의 문장 끝: ${usesNominalEnding(r) ? '~함, ~됨, ~임' : r.register}\n`);
     process.exit(0);
   }
 
@@ -480,6 +562,9 @@ function main() {
     process.stderr.write(`--target은 ${TARGETS.join(', ')} 가운데 하나여야 합니다.\n`);
     process.exit(2);
   }
+  /* `--bot`을 주면 bot이 쓴 글로 보고 `self-reference` 규칙도 적용합니다. */
+  const bot = argv.includes('--bot');
+  const fix = argv.includes('--fix');
 
   if (argv.includes('--text') || argv.includes('--stdin')) {
     const target = forced ?? 'chat';
@@ -495,13 +580,18 @@ function main() {
         process.exit(2);
       }
     }
-    const v = checkText(text, r, target);
+    /* `--fix`를 주면 정해진 낱말을 바꾼 글만 표준 출력으로 내보냅니다. 검사 결과는 표준 오류로 내보내므로 바꾼 글을 파일에 그대로 담을 수 있습니다. */
+    const fixed = fix ? autoReplace(text, r, target) : { text, changes: [] };
+    const report = (line) => writeOut(line, fix ? 2 : 1);
+    if (fix) writeOut(fixed.text);
+    if (fixed.changes.length > 0) report(`${changedWords(fixed.changes)}\n`);
+    const v = checkText(fixed.text, r, target, { bot });
     if (v.length === 0) {
-      process.stdout.write(`${passLabel(r)} (${target})\n`);
-      process.exit(exitCodeForPass(r));
+      report(`${passLabel(r)} (${target})\n`);
+      process.exit(exitCodeForPass(r, report));
     }
-    process.stdout.write(`${formatViolations(v, r)}\n`);
-    process.exit(argv.includes('--strict') || blockingViolations(v).length ? 1 : exitCodeForPass(r));
+    report(`${formatViolations(v, r)}\n`);
+    process.exit(argv.includes('--strict') || blockingViolations(v).length ? 1 : exitCodeForPass(r, report));
   }
 
   if (argv.includes('--file')) {
@@ -512,21 +602,29 @@ function main() {
     }
     const path = resolve(p);
     const own = rulesFor(path);
-    const { target, violations } = checkFile(path, own.rules, own.root, forced);
     const rel = toProjectRelative(path, PROJECT_ROOT) ?? path;
+    if (fix) {
+      const changes = fixFile(path, own.rules, own.root, forced);
+      if (changes.length > 0) writeOut(`${rel}: ${changedWords(changes)}\n`);
+    }
+    const { target, violations } = checkFile(path, own.rules, own.root, forced, { bot });
     if (target === null) {
-      process.stdout.write(`검사 대상이 아닙니다: ${rel}\n`);
+      writeOut(`검사 대상이 아닙니다: ${rel}\n`);
       process.exit(0);
     }
     if (violations.length === 0) {
-      process.stdout.write(`${passLabel(own.rules)}: ${rel} (${target})\n`);
+      writeOut(`${passLabel(own.rules)}: ${rel} (${target})\n`);
       process.exit(exitCodeForPass(own.rules));
     }
-    process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
+    writeOut(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
     process.exit(argv.includes('--strict') || blockingViolations(violations).length ? 1 : exitCodeForPass(own.rules));
   }
 
   if (argv.includes('--all')) {
+    if (fix) {
+      process.stderr.write('`--all`에는 `--fix`를 쓸 수 없습니다. 파일마다 `--file <경로> --fix`를 실행하십시오.\n');
+      process.exit(2);
+    }
     let bad = 0;
     let seen = 0;
     for (const p of listCheckableFiles(PROJECT_ROOT, base)) {
@@ -537,16 +635,16 @@ function main() {
       seen += 1;
       if (violations.length === 0) continue;
       if (argv.includes('--strict') || blockingViolations(violations).length) bad += 1;
-      process.stdout.write(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
+      writeOut(`${formatViolations(violations, own.rules, `${rel} (${target})`)}\n`);
     }
-    process.stdout.write(bad === 0 ? `${passLabel(base)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
+    writeOut(bad === 0 ? `${passLabel(base)}: 파일 ${seen}개\n` : `파일 ${seen}개 가운데 ${bad}개가 검사를 통과하지 못했습니다.\n`);
     /* 규칙 문서를 못 읽었으면 위반이 없어도 종료 코드 1로 끝냅니다. */
     const guard = exitCodeForPass(base);
     process.exit(bad === 0 ? guard : 1);
   }
 
   process.stderr.write(
-    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
+    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit|post] [--bot] [--fix] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
   );
   process.exit(2);
 }

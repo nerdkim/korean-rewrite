@@ -10,6 +10,7 @@ import {
   withoutEnumerations,
   wordCount,
 } from '../text.mjs';
+import { phraseIn } from './terms.mjs';
 
 /* 문장을 쉼표로 나눈 구간들입니다. */
 function commaSegments(sentence) {
@@ -110,13 +111,15 @@ export function punctuationViolations(text, rules) {
     /* 연결어미 `고`와 같은 음절로 끝나는 명사 몇 개는 뺍니다. */
     const re = new RegExp(`(?![참보사경신광창예원중]고,)[가-힣](?:${alternation}),`, 'gu');
     const hangul = hangulLength(text);
-    const hits = withoutEnumerations([...text.matchAll(re)]);
+    const hits = withoutEnumerations([...text.matchAll(re)], text);
     {
       const density = overDensity(hits.length, hangul, rules.maxConnectiveCommaPer1k, rules);
       if (density !== null) {
+        /* 쉼표를 찍은 어절을 앞에서부터 두 개까지 보여 줍니다. 소스 주석을 편집하면 이 어절을 비교해 편집하기 전에도 있던 경고인지 판단합니다. */
+        const shown = hits.slice(0, 2).map((m) => JSON.stringify(`${phraseIn(text, { index: m.index, end: m.index + m[0].length - 1 })},`)).join(', ');
         out.push({
           rule: 'comma-after-connective',
-          detail: `연결어미 뒤에 쉼표를 ${hits.length}회 찍었습니다. 한글 1000자당 ${density.toFixed(2)}회입니다.`,
+          detail: `연결어미 뒤에 쉼표를 ${hits.length}회 찍었습니다: ${shown}. 한글 1000자당 ${density.toFixed(2)}회입니다. 없어도 뜻이 같은 쉼표는 삭제합니다.`,
           line: lineOf(text, hits[hits.length - 1].index),
         });
       }

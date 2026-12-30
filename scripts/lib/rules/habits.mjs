@@ -2,10 +2,10 @@
 import { lineOf, sentencesOf, stripQuoted } from '../text.mjs';
 
 export const FILLER_HINT =
-  '이 표현이 든 문장을 지우십시오. 답을 마친 뒤 붙인 인사와 답 앞에 붙인 머리말은 읽는 사람에게 새 정보를 주지 않습니다.';
+  '이 표현이 든 문장을 삭제하십시오. 답을 마친 뒤 붙인 인사와 답 앞에 붙인 머리말은 읽는 사람에게 새 정보를 주지 않습니다.';
 
 export const OFFER_HINT =
-  '묻지 않은 제안이면 이 문장을 지우십시오. 다음에 할 일이 있으면 바로 하거나 무엇을 할지 밝히십시오. 사용자가 정해야 하는 일이면 조건을 붙이지 말고 직접 물으십시오.';
+  '묻지 않은 제안이면 이 문장을 삭제하십시오. 다음에 할 일이 있으면 바로 하거나 무엇을 할지 밝히십시오. 사용자가 정해야 하는 일이면 조건을 붙이지 말고 직접 물으십시오.';
 
 /* 문장에서 조건 표현부터 제안을 끝맺는 표현까지 잘라 돌려줍니다. 둘이 이 순서로 나오지 않으면 null입니다. */
 function offerSpan(sentence, conditions, endings) {
@@ -22,6 +22,9 @@ function offerSpan(sentence, conditions, endings) {
   }
   return found;
 }
+
+/* 마지막 문단이 시작하는 위치입니다. */
+const lastParagraphOf = (text) => /[\s\S]*\n[^\S\n]*\n/u.exec(text.trimEnd())?.[0].length ?? 0;
 
 /*
  * 질문(`AskUserQuestion`), 계획(`ExitPlanMode`), 파일 설명(`SendUserFile`)처럼 도구에 넘기는 글은 보지 않습니다. 이런 글은 답변 본문이 아니고, 질문과 계획에는 사용자가 고를 작업을 제안하거나 앞으로 할 일을 알리는 문장이 들어가야 하기 때문입니다.
@@ -43,11 +46,13 @@ export function habitViolations(text, rules, target, { inFence = false, toolInpu
     });
   }
 
-  /* 2) 조건 표현 뒤 같은 문장에서 `~해 드리겠습니다`처럼 끝맺는 제안입니다. */
+  /* 2) 조건 표현 뒤 같은 문장에서 `~해 드리겠습니다`처럼 끝맺는 제안입니다. 제안은 주로 답변의 마지막 문단에 붙습니다. 그 앞 문단에 있는 `승인해 주시면 결과를 보고드리겠습니다` 같은 문장은 사용자가 부탁한 글의 일부일 때가 많으므로 보지 않습니다. */
   const conditions = rules.offerConditions ?? [];
   const endings = rules.offerEndings ?? [];
   if (conditions.length > 0 && endings.length > 0) {
+    const from = lastParagraphOf(written);
     for (const { text: sentence, index } of sentencesOf(written)) {
+      if (index + sentence.length <= from) continue;
       const span = offerSpan(sentence, conditions, endings);
       if (span === null) continue;
       out.push({

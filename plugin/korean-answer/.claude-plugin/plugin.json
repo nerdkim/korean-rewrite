@@ -1,0 +1,8 @@
+{
+  "name": "korean-answer",
+  "description": "Claude의 답변을 화면에 표시하기 전에 확인합니다. 규칙 문서에 정한 낱말은 바로 변경하고, 검사기가 문제를 찾은 문단은 Claude에게 수정하게 합니다.",
+  "homepage": "https://github.com/nerdkim/korean-rewrite",
+  "author": {
+    "name": "nerdkim"
+  }
+}

@@ -8,6 +8,7 @@ import {
   readdirSync,
   realpathSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,9 +16,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { INSTALLED_DIR, isEntryPoint } from './lib/paths.mjs';
-import { canonicalRegister } from './lib/rules.mjs';
-import { readSettings, localSettingsPaths, installCommitHook, reportCommitHook, hookCommand, isOffValue, PROGRESS_SUMMARY_ENV } from './lib/setup.mjs';
+import { INSTALLED_DIR, isEntryPoint, rulesDocIn } from './lib/paths.mjs';
+import { canonicalRegister, loadRules } from './lib/rules.mjs';
+import { readSettings, localSettingsPaths, installCommitHook, updateCommitHook, reportCommitHook, hookCommand, isInRepository, isOffValue, isSessionStartHook, mainWorktree, trackedFiles, PROGRESS_SUMMARY_ENV, SESSION_START_COMMAND } from './lib/setup.mjs';
 export { installCommitHook, reportCommitHook } from './lib/setup.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -56,13 +57,25 @@ const agentPathFor = (name) => join('.claude', 'agents', `${name}.md`);
 /* .gitignore와 경로 검사에 쓰는 POSIX 형식 agent 경로입니다. */
 const agentPathPosixFor = (name) => `.claude/agents/${name}.md`;
 
+/* 답변을 화면에 표시하기 전에 확인하는 Claude Code mod입니다. Claude Code는 `.claude/skills/` 아래에 있는 plugin을 load합니다. */
+const PLUGIN_NAME = 'korean-answer';
+const PLUGIN_DIR = join('.claude', 'skills', PLUGIN_NAME);
+const PLUGIN_DIR_POSIX = `.claude/skills/${PLUGIN_NAME}`;
+const PLUGIN_MANIFEST = '.claude-plugin/plugin.json';
+
+/* 이 도구가 설치한 plugin인지 확인할 때 보는 manifest의 homepage 값입니다. */
+const PLUGIN_HOMEPAGE = 'https://github.com/nerdkim/korean-rewrite';
+
 /* 이 도구가 설치한 agent 파일에 든 문구입니다. 이 문구가 없는 같은 이름의 파일은 사용자가 만든 파일로 보고 덮어쓰지 않습니다. */
 const AGENT_MARKER = 'korean-style이 설치한 파일입니다.';
 
 /* 설치할 agent 파일의 frontmatter 첫 줄에 설치 표시 문구를 YAML 주석으로 넣습니다. 이 repository의 원본에는 이 문구를 두지 않습니다. */
 export function agentWithMarker(body) {
-  return body.replace(/^---\n/, `---\n# ${AGENT_MARKER} 직접 고친 내용은 다시 설치할 때 설치 script가 덮어씁니다.\n`);
+  return body.replace(/^---\n/, `---\n# ${AGENT_MARKER} 직접 수정한 내용은 재설치할 때 설치 script가 덮어씁니다.\n`);
 }
+
+/* 이 도구의 repository나 내려받아 둔 사본에서만 쓰는 script입니다. 경로는 `scripts/`를 기준으로 적습니다. */
+export const REPOSITORY_ONLY_SCRIPTS = ['install.mjs', 'eval-korean.mjs', 'eval-judge.mjs', 'eval-reviewer.mjs', 'render-compare.mjs', 'lib/eval.mjs', 'hooks/sessionstart.mjs'];
 
 /* .gitignore에서 이 도구가 넣은 줄을 알아볼 때 쓰는 주석 줄입니다. */
 const GITIGNORE_MARKER = '# korean-style이 설치한 파일입니다. 이 가운데 직접 고쳐도 되는 파일은 rules.md뿐입니다.';
@@ -81,6 +94,7 @@ export const GITIGNORE_LINES = [
   `!${INSTALLED_DIR}/rules.md`,
   `!${INSTALLED_DIR}/defaults.sha256`,
   ...SKILL_NAMES.map((name) => `${skillDirPosixFor(name)}/`),
+  `${PLUGIN_DIR_POSIX}/`,
   `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`,
   ...AGENT_NAMES.map(agentPathPosixFor),
 ];
@@ -96,10 +110,18 @@ const REVIEW_HOOK = { script: 'review.mjs', command: hookCommand('review'), asyn
 
 const HOOKS = [
   {
+    event: 'SessionStart',
+    script: 'sessionstart.mjs',
+    command: SESSION_START_COMMAND,
+    owns: isSessionStartHook,
+    statusMessage: '한국어 작성 도구의 버전을 확인하는 중',
+    timeout: 30,
+  },
+  {
     event: 'UserPromptSubmit',
     script: 'userprompt.mjs',
     command: hookCommand('userprompt'),
-    statusMessage: 'Claude에게 skill을 먼저 부르라고 알리는 중',
+    statusMessage: 'Claude에게 skill을 먼저 호출하라고 알리는 중',
   },
   {
     event: 'PreToolUse',
@@ -131,6 +153,9 @@ function hookEntry(spec) {
 
 export const RULES_REGISTER_LINE = /^register:.*$/m;
 
+/* 기본 말투입니다. 이 말투로 기본 규칙을 그대로 쓰는 프로젝트에는 규칙 문서를 만들지 않습니다. */
+const DEFAULT_REGISTER = '합니다체';
+
 /* 말투별 문구를 담은 파일의 이름입니다. */
 export const REGISTER_FRAGMENTS = {
   합니다체: 'hapnida.md',
@@ -147,6 +172,21 @@ export function skillWithRegister(body, fragment) {
   return body.replace(REGISTER_SLOT, () => filled);
 }
 
+/* Plugin의 manifest에 이 도구의 버전을 적습니다. */
+export function pluginManifest(body, version) {
+  const { name, ...rest } = JSON.parse(body);
+  return `${JSON.stringify({ name, version, ...rest }, null, 2)}\n`;
+}
+
+/* 이 도구가 설치한 plugin이면 true를 돌려줍니다. Manifest를 읽지 못하면 사용자가 만든 plugin으로 봅니다. */
+function ownsPlugin(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')).homepage === PLUGIN_HOMEPAGE;
+  } catch {
+    return false;
+  }
+}
+
 /* Hook 설정을 합칩니다. */
 export function mergeHookSettings(existing, hooks = HOOKS) {
   const out = { ...(existing ?? {}), hooks: { ...(existing?.hooks ?? {}) } };
@@ -156,8 +196,8 @@ export function mergeHookSettings(existing, hooks = HOOKS) {
     const found = new Set();
     const list = (out.hooks[event] ?? []).flatMap(entry => {
       const kept = entry.hooks.filter(h => {
-        const owner = specs.find((spec) => h.type === 'command' && typeof h.command === 'string' &&
-          h.command.includes(`${MARKER}${spec.script}`));
+        const owner = specs.find((spec) => (spec.owns ? spec.owns(h) : h.type === 'command' && typeof h.command === 'string' &&
+          h.command.includes(`${MARKER}${spec.script}`)));
         if (owner) found.add(owner.script);
         return owner === undefined;
       });
@@ -168,6 +208,16 @@ export function mergeHookSettings(existing, hooks = HOOKS) {
     if (specs.some((spec) => !found.has(spec.script))) added.push(event);
   }
   return { settings: out, added };
+}
+
+/* 이 도구가 등록한 SessionStart hook을 삭제합니다. 프로젝트가 등록한 다른 SessionStart hook은 남깁니다. */
+export function withoutAutoUpdate(settings) {
+  const { SessionStart = [], ...others } = settings.hooks ?? {};
+  const kept = SessionStart.flatMap((entry) => {
+    const hooks = entry.hooks.filter((hook) => !isSessionStartHook(hook));
+    return hooks.length > 0 ? [{ ...entry, hooks }] : [];
+  });
+  return { ...settings, hooks: { ...(kept.length > 0 ? { SessionStart: kept } : {}), ...others } };
 }
 
 /* Claude Code가 commit 메시지와 PR 설명에 생성 표시를 붙이지 않게 합니다. 프로젝트 설정의 `attribution`에 `commit`이나 `pr` 값이 이미 있으면 그대로 두고 없는 값만 빈 문자열로 채웁니다. */
@@ -216,15 +266,15 @@ function selfCheck() {
     process.stdout.write(`${ok ? '  성공' : '  실패'} ${label}\n`);
   };
 
-  report(mergeHookSettings({}).added.length === 4, '빈 설정이면 event 네 개에 hook을 추가한다');
-  report(mergeHookSettings(null).added.length === 4, '설정 파일이 없어도 event 네 개에 hook을 추가한다');
+  report(mergeHookSettings({}).added.length === 5, '빈 설정이면 event 다섯 개에 hook을 추가한다');
+  report(mergeHookSettings(null).added.length === 5, '설정 파일이 없어도 event 다섯 개에 hook을 추가한다');
 
-  /* 두 번 합쳐도 항목이 늘면 안 됩니다. */
+  /* 두 번 합쳐도 항목 수가 증가하면 안 됩니다. */
   const once = mergeHookSettings({}).settings;
   const twice = mergeHookSettings(once);
   report(
     twice.added.length === 0 && twice.settings.hooks.PreToolUse.length === 1 && twice.settings.hooks.Stop.length === 2,
-    '두 번 설치해도 항목이 늘지 않는다',
+    '두 번 설치해도 항목 수가 증가하지 않는다',
   );
 
   /* 설치할 프로젝트에 다른 hook이 이미 있으면 그 hook이 남아야 합니다. */
@@ -276,6 +326,13 @@ function selfCheck() {
     '설치할 agent 파일마다 frontmatter에 설치 표시 문구가 들어간다',
   );
 
+  /* 설치할 plugin의 manifest에는 이 도구가 설치했다는 표시와 버전이 있어야 합니다. */
+  const manifest = JSON.parse(pluginManifest(readFileSync(join(SOURCE_ROOT, 'plugin', PLUGIN_NAME, PLUGIN_MANIFEST), 'utf8'), '1.2.3'));
+  report(
+    manifest.name === PLUGIN_NAME && manifest.version === '1.2.3' && manifest.homepage === PLUGIN_HOMEPAGE,
+    '설치할 plugin의 manifest에 이름, 버전, homepage가 들어간다',
+  );
+
   /* 생성 표시 설정은 빠진 값만 채웁니다. */
   report(
     JSON.stringify(mergeAttribution({}).attribution) === JSON.stringify({ commit: '', pr: '' }) &&
@@ -322,8 +379,13 @@ function selfCheck() {
   return failed === 0;
 }
 
-const usage = '사용법: --target <경로> [--register 합니다체|해요체|혼용] [--activate] [--dry-run] [--force] | --self-check';
-const hashRules = text => createHash('sha256').update(text.replace(RULES_REGISTER_LINE, 'register:')).digest('hex');
+const usage = '사용법: --target <경로> [--register 합니다체|해요체|혼용] [--activate] [--no-auto-update] [--dry-run] [--force] | --self-check';
+const hashRules = text => createHash('sha256').update(text.replaceAll('\r\n', '\n').replace(RULES_REGISTER_LINE, 'register:')).digest('hex');
+
+/* 규칙 문서에 적힌 말투입니다. 규칙 문서가 없거나 `register:` 줄이 없으면 기본 말투를 돌려줍니다. */
+const registerIn = text => canonicalRegister(text?.match(RULES_REGISTER_LINE)?.[0].split(':')[1].trim() || DEFAULT_REGISTER);
+
+const readIfExists = path => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
 function assertWritablePath(root, rel) {
   let path = root;
@@ -338,10 +400,117 @@ function assertWritablePath(root, rel) {
   }
 }
 
+/* 이 컴퓨터에서 이 도구를 설치한 적이 있는 프로젝트인지 봅니다. 규칙 문서는 repository에 commit되어 이 도구를 설치하지 않은 컴퓨터에도 있을 수 있습니다. 그래서 규칙 문서가 있는지는 확인하지 않습니다. */
+const wasInstalled = root => ['version', 'scripts'].some((name) => existsSync(join(root, INSTALLED_DIR, name)));
+
+/* 이 도구가 설치한 skill이나 output style인지 봅니다. 이런 파일에는 말투 구간을 표시한 주석이 있습니다. */
+const isInstalledText = path => REGISTER_SLOT.test(readIfExists(path) ?? '');
+
+/* 설치할 경로에 symlink나 사용자가 만든 같은 이름의 파일이 있으면 오류를 발생시켜 설치를 중단합니다. 파일을 쓰기 전에 호출합니다. */
+function assertInstallable(root, extra = []) {
+  for (const rel of [INSTALLED_DIR, ...SKILL_NAMES.map(skillDirPosixFor), PLUGIN_DIR_POSIX,
+    `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`, ...AGENT_NAMES.map(agentPathPosixFor), ...extra]) assertWritablePath(root, rel);
+  if (!wasInstalled(root)) {
+    const others = SKILL_NAMES.filter(name => !isInstalledText(join(root, skillDirFor(name), 'SKILL.md')));
+    const style = `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`;
+    for (const rel of [...others.map(name => `${skillDirPosixFor(name)}/SKILL.md`),
+      ...skillsWithReferences().filter(name => others.includes(name)).map(name => `${skillDirPosixFor(name)}/${SKILL_REFERENCES}`),
+      ...(isInstalledText(join(root, style)) ? [] : [style])]) {
+      if (existsSync(join(root, rel))) throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${rel}`);
+    }
+  }
+  /* 설치 script는 0.4.0부터 agent를 설치하므로 같은 이름의 agent 파일이 있는지 다시 설치할 때도 확인합니다. 설치 표시 문구가 없는 같은 이름의 파일은 사용자가 만든 agent로 봅니다. */
+  for (const name of AGENT_NAMES) {
+    const body = readIfExists(join(root, agentPathFor(name)));
+    if (body !== null && !body.includes(AGENT_MARKER)) throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${agentPathPosixFor(name)}`);
+  }
+  if (existsSync(join(root, PLUGIN_DIR)) && !ownsPlugin(join(root, PLUGIN_DIR, PLUGIN_MANIFEST))) {
+    throw new Error(`같은 이름의 기존 plugin은 덮어쓰지 않습니다: ${PLUGIN_DIR_POSIX}. 이 plugin을 다른 곳으로 옮기거나 삭제한 뒤 다시 설치해야 합니다.`);
+  }
+}
+
+/* 이 도구가 설치하는 파일과 directory입니다. 모두 Git에서 제외됩니다. */
+const INSTALLED_PATHS = [...['scripts', 'docs', 'LICENSE', 'version'].map(name => `${INSTALLED_DIR}/${name}`), ...SKILL_NAMES.map(skillDirPosixFor),
+  PLUGIN_DIR_POSIX, `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`, ...AGENT_NAMES.map(agentPathPosixFor)];
+
+/* 기존 directory를 다른 이름으로 옮깁니다. Docker image에 들어 있던 directory처럼 이름을 변경할 수 없으면 삭제합니다. */
+function moveAside(target, aside) {
+  try {
+    renameSync(target, aside);
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error;
+    rmSync(target, { recursive: true });
+  }
+}
+
+/*
+ * 검사기, skill, output style, agent, mod와 commit-msg hook을 설치합니다. 설치하는 파일은 모두 Git에서 제외됩니다. 프로젝트의 규칙 문서와 설정 파일은 변경하지 않습니다.
+ * `auto`는 SessionStart hook이 자동으로 설치할 때 true입니다. 이때는 Git이 추적하는 파일을 변경하지 않으며, 설치할 파일을 Git이 추적하고 있으면 오류를 발생시킵니다.
+ * 설치하는 동안에도 다른 session의 hook이 실행될 수 있습니다. 따라서 설치할 파일을 임시 directory에 모두 만든 뒤 이름을 변경해 기존 파일과 교체합니다. 버전 파일은 마지막에 교체합니다. 그래서 설치가 중간에 중단되면 이전 버전이 그대로 적혀 있어 다음 session이 다시 설치합니다.
+ */
+export function installFiles(root, { auto = false } = {}) {
+  assertInstallable(root);
+  const tracked = auto ? trackedFiles(root, INSTALLED_PATHS) : [];
+  if (tracked.length > 0) {
+    throw new Error(`이 도구가 설치하는 파일을 Git이 추적하고 있습니다(${tracked[0]}${tracked.length > 1 ? ` 등 ${tracked.length}개` : ''}). ` +
+      `자동으로 설치하고 업데이트하려면 git rm -r --cached로 이 파일의 추적을 해제하고 commit해야 합니다.`);
+  }
+  const first = ![root, mainWorktree(root)].some(path => path !== null && wasInstalled(path));
+  const installDir = join(root, INSTALLED_DIR);
+  const register = registerIn(readIfExists(join(installDir, 'rules.md')));
+  if (!Object.hasOwn(REGISTER_FRAGMENTS, register)) throw new Error(`알 수 없는 말투입니다: ${register}`);
+  const source = (...parts) => join(SOURCE_ROOT, ...parts);
+  const read = (...parts) => readFileSync(source(...parts), 'utf8');
+  const { version } = JSON.parse(read('package.json'));
+  const fragment = read('skill/korean-style/register', REGISTER_FRAGMENTS[register]);
+
+  const staging = join(installDir, `staging-${process.pid}`);
+  const staged = [];
+  const stage = (rel, make) => {
+    const path = join(staging, String(staged.length));
+    make(path);
+    staged.push({ path, target: join(root, rel) });
+  };
+  const copyOf = (...parts) => path => cpSync(source(...parts), path, { recursive: true });
+  const textOf = body => path => writeFileSync(path, body);
+  try {
+    mkdirSync(staging, { recursive: true });
+    /* 재설치, 자동 업데이트, 평가, 비교 이미지 생성은 이 도구의 repository나 내려받아 둔 사본에서만 합니다. 따라서 이 작업에 쓰는 script는 설치한 프로젝트에 남기지 않습니다. */
+    stage(join(INSTALLED_DIR, 'scripts'), (path) => {
+      copyOf('scripts')(path);
+      for (const name of REPOSITORY_ONLY_SCRIPTS) rmSync(join(path, name));
+    });
+    stage(join(INSTALLED_DIR, 'docs'), (path) => {
+      mkdirSync(path);
+      copyOf('docs/limits.md')(join(path, 'limits.md'));
+      copyOf('docs/rules.md')(join(path, 'defaults.md'));
+    });
+    stage(join(INSTALLED_DIR, 'LICENSE'), copyOf('LICENSE'));
+    for (const name of SKILL_NAMES) stage(join(skillDirFor(name), 'SKILL.md'), textOf(skillWithRegister(read('skill', name, 'SKILL.md'), fragment)));
+    for (const name of skillsWithReferences()) stage(join(skillDirFor(name), SKILL_REFERENCES), copyOf('skill', name, SKILL_REFERENCES));
+    stage(join(OUTPUT_STYLE_DIR, `${OUTPUT_STYLE_NAME}.md`), textOf(skillWithRegister(read('output-styles/korean-style.md'), fragment)));
+    for (const name of AGENT_NAMES) stage(agentPathFor(name), textOf(agentWithMarker(read('agents', `${name}.md`))));
+    stage(PLUGIN_DIR, (path) => {
+      copyOf('plugin', PLUGIN_NAME)(path);
+      writeFileSync(join(path, PLUGIN_MANIFEST), pluginManifest(readFileSync(join(path, PLUGIN_MANIFEST), 'utf8'), version));
+    });
+    stage(join(INSTALLED_DIR, 'version'), textOf(`${version}\n`));
+    for (const { path, target } of staged) {
+      mkdirSync(dirname(target), { recursive: true });
+      /* 파일은 이름을 변경하면 바로 교체되지만 directory는 기존 것을 먼저 옮겨야 합니다. */
+      if (existsSync(target) && lstatSync(target).isDirectory()) moveAside(target, `${path}-old`);
+      renameSync(path, target);
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return auto ? updateCommitHook(root, first) : installCommitHook(root);
+}
+
 function main() {
   const { values: args } = parseArgs({ options: {
     target: { type: 'string' }, register: { type: 'string' },
-    activate: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, force: { type: 'boolean' },
+    activate: { type: 'boolean' }, 'no-auto-update': { type: 'boolean' }, 'dry-run': { type: 'boolean' }, force: { type: 'boolean' },
     'self-check': { type: 'boolean' }, help: { type: 'boolean' },
   }});
   if (args['self-check']) { process.exitCode = selfCheck() ? 0 : 1; return; }
@@ -357,15 +526,13 @@ function main() {
   const installDir = join(root, INSTALLED_DIR);
   const rulesTarget = join(installDir, 'rules.md');
   const hashTarget = join(installDir, 'defaults.sha256');
-  const before = existsSync(rulesTarget) ? readFileSync(rulesTarget, 'utf8') : null;
-  /* `--register`를 주지 않으면 규칙 문서에 적힌 말투 이름을 글자 그대로 둡니다. 규칙 문서는 팀이 함께 쓰므로 `다나까체`를 `합니다체`로 바꾸면 아직 0.3.0을 쓰는 팀원의 검사기는 `합니다체`를 몰라 말투를 검사하지 않습니다. */
-  const written = before?.match(RULES_REGISTER_LINE)?.[0].split(':')[1].trim() || undefined;
-  const register = asked ?? canonicalRegister(written ?? '합니다체');
+  const before = readIfExists(rulesTarget);
+  const register = asked ?? registerIn(before);
   if (!Object.hasOwn(REGISTER_FRAGMENTS, register)) throw new Error(`알 수 없는 말투입니다: ${register}`);
-  const registerName = asked ?? written ?? register;
-  const defaults = readFileSync(join(SOURCE_ROOT, 'docs/rules.md'), 'utf8').replace(RULES_REGISTER_LINE, `register: ${registerName}`);
-  const baseHash = existsSync(hashTarget) ? readFileSync(hashTarget, 'utf8').trim() : null;
-  const refresh = !before || args.force || hashRules(before) === baseHash || hashRules(before) === hashRules(defaults);
+  const defaults = readFileSync(join(SOURCE_ROOT, 'docs/rules.md'), 'utf8').replace(RULES_REGISTER_LINE, `register: ${register}`);
+  /* 규칙 문서를 직접 수정했으면 그대로 둡니다. 수정하지 않았으면 새 기본 규칙을 쓰고, 말투도 기본값이면 규칙 문서를 만들지 않습니다. 그러면 업데이트할 때마다 규칙 문서를 commit하지 않아도 됩니다. */
+  const refresh = !before || args.force || hashRules(before) === readIfExists(hashTarget)?.trim() || hashRules(before) === hashRules(defaults);
+  const ownsRules = !refresh || register !== DEFAULT_REGISTER;
   let rules = refresh ? defaults : before;
   if (asked !== undefined) {
     if (!RULES_REGISTER_LINE.test(rules)) throw new Error('기존 규칙 문서에 register 줄이 없습니다. register 줄을 다시 넣거나 --force를 붙여 다시 설치해야 합니다.');
@@ -376,86 +543,60 @@ function main() {
   const settingsPath = join(root, '.claude/settings.json');
   const existing = readSettings(settingsPath);
   const local = localSettingsPaths(root).map(path => ({ path, settings: readSettings(path) }));
-  const { settings: hooked, added } = mergeHookSettings(existing);
+  const autoUpdate = !args['no-auto-update'];
+  const { settings: hooked, added } = mergeHookSettings(autoUpdate ? existing : withoutAutoUpdate(existing ?? {}), autoUpdate ? HOOKS : HOOKS.filter(({ event }) => event !== 'SessionStart'));
   const settings = mergeEnv(mergeAttribution(hooked));
   const style = mergeOutputStyle(args.activate ? { ...settings, outputStyle: OUTPUT_STYLE_NAME } : settings);
   const ignorePath = join(root, '.gitignore');
-  const ignoreBefore = existsSync(ignorePath) ? readFileSync(ignorePath, 'utf8') : '';
+  const ignoreBefore = readIfExists(ignorePath) ?? '';
+  /* Monorepo의 package에는 `.git`이 없지만 설치한 파일은 Git에서 제외해야 합니다. */
+  const inRepository = isInRepository(root);
   const hasGit = existsSync(join(root, '.git'));
-  const ignore = hasGit ? mergeGitignore(ignoreBefore) : { text: ignoreBefore, added: false };
-  /* Git에서 제외한 설치 파일은 새 worktree에 생기지 않습니다. 같은 줄을 .worktreeinclude에도 적어 두면 `claude --worktree`로 worktree를 만들 때 Claude Code가 이 파일들을 복사합니다. */
+  const ignore = inRepository ? mergeGitignore(ignoreBefore) : { text: ignoreBefore, added: false };
+  /* Git에서 제외한 설치 파일은 새 worktree에 생기지 않습니다. `.gitignore`에 추가한 줄을 `.worktreeinclude`에도 적어 두면 `claude --worktree`로 worktree를 만들 때 Claude Code가 이 파일을 복사합니다. */
   const includePath = join(root, WORKTREE_INCLUDE);
-  const includeBefore = existsSync(includePath) ? readFileSync(includePath, 'utf8') : '';
+  const includeBefore = readIfExists(includePath) ?? '';
   const include = hasGit ? mergeGitignore(includeBefore) : { text: includeBefore, added: false };
 
-  for (const rel of [INSTALLED_DIR, '.claude/settings.json', ...SKILL_NAMES.map(skillDirPosixFor),
-    `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`, ...AGENT_NAMES.map(agentPathPosixFor),
-    ...(hasGit ? ['.gitignore', WORKTREE_INCLUDE] : [])]) assertWritablePath(root, rel);
-  if (!before) {
-    for (const rel of [...SKILL_NAMES.map(name => `${skillDirPosixFor(name)}/SKILL.md`),
-      ...skillsWithReferences().map(name => `${skillDirPosixFor(name)}/${SKILL_REFERENCES}`), `${OUTPUT_STYLE_DIR_POSIX}/${OUTPUT_STYLE_NAME}.md`]) {
-      if (existsSync(join(root, rel))) throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${rel}`);
-    }
-  }
-  /* 설치 script는 0.4.0부터 agent를 설치하므로 같은 이름의 agent 파일이 있는지 다시 설치할 때도 확인합니다. 설치 표시 문구가 없는 같은 이름의 파일은 사용자가 만든 agent로 봅니다. */
-  for (const name of AGENT_NAMES) {
-    const path = join(root, agentPathFor(name));
-    if (existsSync(path) && !readFileSync(path, 'utf8').includes(AGENT_MARKER)) {
-      throw new Error(`같은 이름의 기존 파일은 덮어쓰지 않습니다: ${agentPathPosixFor(name)}`);
-    }
-  }
+  assertInstallable(root, ['.claude/settings.json', ...(inRepository ? ['.gitignore'] : []), ...(hasGit ? [WORKTREE_INCLUDE] : [])]);
   // Local 설정은 진단만 합니다. 다른 worktree의 settings.local.json도 바꾸지 않습니다.
-  console.log(`설치할 프로젝트: ${root}\n말투: ${register}\n${refresh ? '새 기본 규칙을 씁니다.' : '기존 규칙을 그대로 둡니다.'}`);
+  console.log(`설치할 프로젝트: ${root}\n말투: ${register}\n${refresh ? '새 기본 규칙을 씁니다.' : '기존 규칙을 유지합니다.'}`);
   if (!refresh) console.log('새 기본 규칙이 필요하면 --force를 붙여 다시 설치해야 합니다. 이때 설치 script가 기존 규칙을 backup합니다.');
   if (backup) console.log(`규칙 backup: ${backup}`);
-  if (style.settings.outputStyle !== OUTPUT_STYLE_NAME) console.log('기존 output style을 유지합니다. korean-style로 바꾸려면 --activate를 붙여 다시 설치해야 합니다.');
+  if (before && !ownsRules) console.log(`이제 기본 규칙을 ${INSTALLED_DIR}/docs/defaults.md에서 읽으므로 ${INSTALLED_DIR}/rules.md와 defaults.sha256은 삭제합니다.${inRepository ? ' 두 파일을 삭제한 변경을 commit해 주십시오.' : ''}`);
+  if (style.settings.outputStyle !== OUTPUT_STYLE_NAME) console.log('기존 output style을 유지합니다. korean-style로 변경하려면 --activate를 붙여 다시 설치해야 합니다.');
   const effective = Object.assign({}, style.settings, ...local.map(x => x.settings));
-  if (effective.disableAllHooks) console.log('주의: disableAllHooks가 켜져 있습니다. 이 설정을 꺼야 hook이 실행됩니다.');
-  if (effective.outputStyle !== style.settings.outputStyle) console.log('주의: settings.local.json의 outputStyle이 프로젝트 설정보다 우선합니다.');
+  if (effective.disableAllHooks) console.log('disableAllHooks가 켜져 있습니다. 이 설정을 꺼야 hook이 실행됩니다.');
+  if (effective.outputStyle !== style.settings.outputStyle) console.log('settings.local.json의 outputStyle이 프로젝트 설정보다 우선합니다.');
   /* Claude Code는 설정 파일의 `env`를 키마다 합치고 같은 키는 local 설정의 값을 씁니다. 따라서 여기서도 프로젝트 설정, local 설정 순서로 놓고 값이 있는 마지막 파일의 값을 봅니다. */
   const summary = [style.settings, ...local.map(x => x.settings)].map(s => s?.env?.[PROGRESS_SUMMARY_ENV]).filter(v => v !== undefined).at(-1);
-  if (!isOffValue(summary)) console.log(`주의: env의 ${PROGRESS_SUMMARY_ENV} 값이 요약을 끄는 값이 아니어서 server가 요약한 진행 보고가 화면에 나옵니다. server가 요약한 문장은 skill과 검사기를 거치지 않습니다.`);
+  if (!isOffValue(summary)) console.log(`env의 ${PROGRESS_SUMMARY_ENV} 값이 요약을 끄는 값이 아니어서 server가 요약한 진행 보고가 화면에 나옵니다. Server가 요약한 문장은 skill과 검사기를 거치지 않습니다.`);
   if (args['dry-run']) { reportCommitHook(installCommitHook(root, true)); console.log('--dry-run: 파일을 쓰지 않았습니다.'); return; }
 
   mkdirSync(installDir, { recursive: true });
   if (backup && !existsSync(backup)) writeFileSync(backup, before, { flag: 'wx' });
-  for (const dir of ['scripts', 'docs']) rmSync(join(installDir, dir), { recursive: true, force: true });
-  cpSync(join(SOURCE_ROOT, 'scripts'), join(installDir, 'scripts'), { recursive: true });
-  /* 설치한 프로젝트에서는 이 네 script를 실행해 다시 설치하거나 답변과 검토 model을 평가하거나 README의 비교 이미지를 만드는 일이 없으므로 남기지 않습니다. */
-  for (const name of ['install.mjs', 'eval-korean.mjs', 'eval-reviewer.mjs', 'render-compare.mjs']) rmSync(join(installDir, 'scripts', name));
-  mkdirSync(join(installDir, 'docs'), { recursive: true });
-  cpSync(join(SOURCE_ROOT, 'docs/limits.md'), join(installDir, 'docs/limits.md'));
-  cpSync(join(SOURCE_ROOT, 'docs/rules.md'), join(installDir, 'docs/defaults.md'));
-  cpSync(join(SOURCE_ROOT, 'LICENSE'), join(installDir, 'LICENSE'));
-  writeFileSync(rulesTarget, rules);
-  writeFileSync(hashTarget, hashRules(defaults) + '\n');
-  const fragment = readFileSync(join(SOURCE_ROOT, 'skill/korean-style/register', REGISTER_FRAGMENTS[register]), 'utf8');
-  for (const name of SKILL_NAMES) {
-    const target = join(root, skillDirFor(name));
-    mkdirSync(target, { recursive: true });
-    writeFileSync(join(target, 'SKILL.md'), skillWithRegister(readFileSync(join(SOURCE_ROOT, 'skill', name, 'SKILL.md'), 'utf8'), fragment));
+  if (ownsRules) {
+    writeFileSync(rulesTarget, rules);
+    writeFileSync(hashTarget, hashRules(defaults) + '\n');
+  } else {
+    for (const path of [rulesTarget, hashTarget]) rmSync(path, { force: true });
   }
-  /* 다시 설치할 때 이전 버전의 참고 파일이 남지 않도록 directory를 지운 뒤 복사합니다. */
-  for (const name of skillsWithReferences()) {
-    const target = join(root, skillDirFor(name), SKILL_REFERENCES);
-    rmSync(target, { recursive: true, force: true });
-    cpSync(join(SOURCE_ROOT, 'skill', name, SKILL_REFERENCES), target, { recursive: true });
-  }
-  mkdirSync(join(root, OUTPUT_STYLE_DIR), { recursive: true });
-  writeFileSync(join(root, OUTPUT_STYLE_DIR, `${OUTPUT_STYLE_NAME}.md`),
-    skillWithRegister(readFileSync(join(SOURCE_ROOT, 'output-styles/korean-style.md'), 'utf8'), fragment));
-  for (const name of AGENT_NAMES) {
-    mkdirSync(dirname(join(root, agentPathFor(name))), { recursive: true });
-    writeFileSync(join(root, agentPathFor(name)), agentWithMarker(readFileSync(join(SOURCE_ROOT, 'agents', `${name}.md`), 'utf8')));
-  }
+  const commitHook = installFiles(root);
   mkdirSync(dirname(settingsPath), { recursive: true });
   writeFileSync(settingsPath, JSON.stringify(style.settings, null, 2) + '\n');
   if (ignore.added) writeFileSync(ignorePath, ignore.text);
   if (include.added) writeFileSync(includePath, include.text);
   console.log(`설치했습니다. 새 hook: ${added.join(', ') || '없음'}`);
-  if (!hasGit) console.log('.git이 없어서 .gitignore와 .worktreeinclude를 수정하지 않았습니다. git init 후 다시 설치하면 설치 script가 필요한 항목을 추가합니다.');
-  reportCommitHook(installCommitHook(root));
-  console.log('설치한 프로젝트에서 Claude Code를 다시 시작해야 설치 내용이 적용됩니다. 그때부터 Claude는 session에서 처음 한국어를 쓰기 전에 korean-rewrite skill을 부르고 한글이 많은 글은 korean-writer agent에게 맡깁니다.');
+  if (!inRepository) console.log('Git repository가 아니어서 .gitignore와 .worktreeinclude를 수정하지 않았습니다. git init 후 다시 설치하면 설치 script가 필요한 항목을 추가합니다.');
+  reportCommitHook(commitHook);
+  console.log('설치한 프로젝트에서 Claude Code를 다시 시작해야 설치 내용이 적용됩니다. 그때부터 Claude는 session에서 처음 한국어를 쓰기 전에 korean-rewrite skill을 호출하고 한글이 많은 글은 korean-writer agent에게 맡깁니다.');
+  if (autoUpdate) {
+    const shared = ['.claude/settings.json', '.gitignore', ...(hasGit ? [WORKTREE_INCLUDE] : []), ...(ownsRules ? ['.korean-style/rules.md', '.korean-style/defaults.sha256'] : [])];
+    console.log(`새 release는 자동으로 설치됩니다.${inRepository ? ` ${shared.join(', ')} 파일을 commit하면 이 repository를 clone한 다른 컴퓨터에서도 Claude Code를 열 때 이 도구가 자동으로 설치됩니다.` : ''}`);
+    if (trackedFiles(root, INSTALLED_PATHS).length > 0) console.log('이 도구가 설치하는 파일을 Git이 추적하고 있어 자동 업데이트가 동작하지 않습니다. git rm -r --cached로 이 파일의 추적을 해제하고 commit해야 합니다.');
+  }
+  else console.log('자동 업데이트를 사용하지 않습니다. 새 release를 설치하려면 설치 명령을 다시 실행해야 합니다. 이때 --no-auto-update를 붙이지 않으면 자동 업데이트를 다시 사용하게 됩니다.');
+  if (loadRules(rulesDocIn(installDir)).answerGate === 'rewrite') console.log('Claude Code 2.1.287 버전부터는 답변을 문단마다 확인한 뒤 표시합니다. 확인하지 않게 하려면 .korean-style/rules.md의 answer-gate 값을 off로 변경해야 합니다. 이 파일이 없으면 .korean-style/docs/defaults.md를 복사해 만듭니다.');
   const quoted = "'" + join(installDir, 'scripts/doctor.mjs').replaceAll("'", "'\\''") + "'";
   console.log(`점검: node ${quoted}`);
 }

@@ -160,6 +160,15 @@ function headingWords(content) {
   return s.split(/\s+/u).filter((word) => word.length > 0);
 }
 
+/* 제목마다 줄 번호(`line`)와 단계(`level`), `#` 같은 표시를 뗀 글(`heading`)을 돌려줍니다. 물음표로 끝난 제목이면 `question`이 true입니다. */
+export function headingsOf(text) {
+  return text.split('\n').flatMap((line, i) => {
+    const m = HEADING_LINE.exec(line);
+    const heading = m === null ? '' : headingWords(m[1]).join(' ');
+    return heading.length === 0 ? [] : [{ line: i + 1, level: /#+/u.exec(line)[0].length, heading, question: /[?？][\s*_#]*$/u.test(m[1]) }];
+  });
+}
+
 /*
  * Markdown 제목의 끝이 `heading-form-endings`에 적은 꼴이면 잡습니다. 코드 블록과 문서의 인용 구간은 `checkText`가 이미 공백으로 바꿨습니다.
  * 제목 끝이 `heading-form-exempt`에 적은 낱말이면 잡지 않습니다. 다만 `_보기`처럼 제목이 그 낱말 하나뿐일 때만 예외로 보는 낱말도 있습니다. 앞에 다른 낱말이 있으면 `## 써 보기`, `## 코드 보기`처럼 `보기`를 동사로 쓴 것으로 봅니다.
@@ -181,8 +190,8 @@ function headingFormViolations(text, rules) {
     const ending = endings.find((candidate) => endsWithForm(words, candidate));
     if (ending === undefined) return;
     /*
-     * 보고에는 인라인 코드를 지운 제목 줄을 보여 줍니다. PreToolUse hook은 바뀐 줄에서 인라인 코드를 지운 뒤 다시 검사하고 큰따옴표 안의 말로 같은 오류인지 가립니다.
-     * 따라서 원문 제목을 보여 주면 인라인 코드가 든 제목 하나를 오류 두 건으로 보고합니다.
+     * 보고에는 인라인 코드를 지운 제목 줄을 보여 줍니다. PreToolUse hook은 큰따옴표 안의 말로 같은 오류인지 가립니다.
+     * 따라서 원문 제목을 보여 주면 제목의 인라인 코드만 변경해도 원래 있던 오류를 새로 발생한 오류로 봅니다.
      */
     const shown = line.trim().replace(/\s+/gu, ' ');
     out.push({

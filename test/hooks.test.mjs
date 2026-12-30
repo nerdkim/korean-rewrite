@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,7 +45,7 @@ function runHookIn(files, input) {
   return out.length === 0 ? null : JSON.parse(out);
 }
 
-test('회귀: symlink로 건 commit-msg hook도 규칙을 어긴 메시지를 막는다', () => {
+test('Symlink로 건 commit-msg hook도 규칙을 어긴 메시지를 차단한다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const dir = scratch();
   const link = join(dir, 'commit-msg');
@@ -55,7 +55,7 @@ test('회귀: symlink로 건 commit-msg hook도 규칙을 어긴 메시지를 �
   const bad = join(dir, 'bad.txt');
   writeFileSync(bad, 'fix: 결과가 보여집니다\n', 'utf-8');
   const denied = spawnSync('node', [link, bad], { encoding: 'utf-8', cwd: ROOT, env });
-  assert.equal(denied.status, 1, `symlink로 불러도 막아야 합니다\n${denied.stdout}${denied.stderr}`);
+  assert.equal(denied.status, 1, `symlink로 실행해도 차단해야 합니다\n${denied.stdout}${denied.stderr}`);
   assert.match(`${denied.stdout}${denied.stderr}`, /double-passive/);
 
   const good = join(dir, 'good.txt');
@@ -64,7 +64,7 @@ test('회귀: symlink로 건 commit-msg hook도 규칙을 어긴 메시지를 �
   assert.equal(allowed.status, 0, allowed.stdout);
 });
 
-test('회귀: import만으로는 hook이 실행되지 않는다', () => {
+test('Import만으로는 hook이 실행되지 않는다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   assert.equal(typeof resultOfEdit, 'function');
   assert.equal(typeof commitMessagesIn, 'function');
@@ -73,7 +73,7 @@ test('회귀: import만으로는 hook이 실행되지 않는다', () => {
   assert.equal(typeof mergeHookSettings, 'function');
 });
 
-test('회귀: new_string의 달러 기호를 치환 패턴으로 읽지 않는다', () => {
+test('new_string의 달러 기호를 치환 패턴으로 읽지 않는다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const path = join(scratch(), 'a.md');
   writeFileSync(path, '앞\n바꿀곳\n뒤\n', 'utf-8');
@@ -81,7 +81,7 @@ test('회귀: new_string의 달러 기호를 치환 패턴으로 읽지 않는�
   assert.ok(got.includes('$&$1'), `달러 기호가 그대로 남아야 하는데 ${JSON.stringify(got)}입니다`);
 });
 
-test('회귀: 이번 요청의 답변을 모두 모은다', () => {
+test('이번 요청의 답변을 모두 모은다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const path = join(scratch(), 'transcript.jsonl');
   const lines = [
@@ -128,7 +128,7 @@ test('규칙을 지킨 문서 쓰기는 통과시킨다', () => {
   assert.equal(out, null, '통과할 때는 아무것도 출력하지 않습니다');
 });
 
-test('문서에 IT 용어의 한글 음차를 쓰면 막고 일반 독자용 파일에서 규칙을 끄는 방법을 알린다', () => {
+test('문서에 IT 용어의 한글 음차를 쓰면 차단하고 일반 독자용 파일에서 규칙을 끄는 방법을 알린다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Write',
     tool_input: { file_path: join(ROOT, 'docs', '시험.md'), content: '테스트를 마친 뒤 서버에 올립니다.' },
@@ -139,7 +139,7 @@ test('문서에 IT 용어의 한글 음차를 쓰면 막고 일반 독자용 파
   assert.equal(reason.split('general-reader -->').length - 1, 1, '규칙을 끄는 방법은 한 번만 알립니다');
 });
 
-test('일반 독자용 표시 줄이 있는 문서에는 IT 용어의 한글 음차를 막지 않는다', () => {
+test('일반 독자용 표시 줄이 있는 문서에서는 IT 용어의 한글 음차를 차단하지 않는다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Write',
     tool_input: {
@@ -150,18 +150,18 @@ test('일반 독자용 표시 줄이 있는 문서에는 IT 용어의 한글 음
   assert.equal(out, null);
 });
 
-/* 기존 파일을 고치거나 덮어쓸 때는 이번 편집으로 새로 생긴 오류만 막습니다. 새 기본 규칙을 도입한 프로젝트에서도 예전 표기가 남은 문서를 고칠 수 있어야 하기 때문입니다. */
+/* 기존 파일을 고치거나 덮어쓸 때는 이번 편집으로 새로 발생한 오류만 차단합니다. 새 기본 규칙을 도입한 프로젝트에서도 예전 표기가 남은 문서를 고칠 수 있어야 하기 때문입니다. */
 
 /* 셋째 줄에 IT 용어의 한글 음차가 남아 있는 문서입니다. */
 const LEGACY_DOC = '# 안내\n\n캐시를 비운 뒤 다시 시도합니다.\n\n둘째 문단입니다.\n';
 const editLegacy = (oldString, newString) =>
   runHookIn({ 'a.md': LEGACY_DOC }, { tool_name: 'Edit', tool_input: { file_path: 'a.md', old_string: oldString, new_string: newString } });
 
-test('예전 오류가 남은 파일에서 오류가 없는 문단을 고치는 Edit은 막지 않는다', () => {
+test('예전 오류가 남은 파일에서 오류가 없는 문단을 고치는 Edit은 차단하지 않는다', () => {
   assert.equal(editLegacy('둘째 문단입니다.', '둘째 문단을 고쳤습니다.'), null);
 });
 
-test('예전 오류 문장을 그대로 둔 채 같은 줄이나 같은 문단을 고치는 Edit은 막지 않는다', () => {
+test('예전 오류 문장을 그대로 둔 채 같은 줄이나 같은 문단을 고치는 Edit은 차단하지 않는다', () => {
   assert.equal(editLegacy('캐시를 비운 뒤 다시 시도합니다.', '캐시를 비운 뒤 다시 시도합니다. 실패하면 알림을 보냅니다.'), null);
   assert.equal(editLegacy('캐시를 비운 뒤 다시 시도합니다.', '캐시를 비운 뒤 다시 시도합니다.\n실패하면 알림을 보냅니다.'), null);
   /* 한 줄에 남은 예전 오류 두 개 가운데 하나만 고칩니다. 규칙을 끄는 방법을 알리는 안내는 처음 나온 음차의 오류에만 붙으므로 첫 음차를 고치면 남은 음차의 오류로 옮겨 갑니다. Hook은 안내가 옮겨 간 오류도 편집 전부터 있던 오류로 봅니다. */
@@ -172,7 +172,7 @@ test('예전 오류 문장을 그대로 둔 채 같은 줄이나 같은 문단�
   assert.equal(fixedOne, null);
 });
 
-test('예전 오류가 남은 파일이어도 이번 편집으로 생긴 오류는 막고 그 오류만 알린다', () => {
+test('예전 오류가 남은 파일이어도 이번 편집으로 발생한 오류는 차단하고 그 오류만 알린다', () => {
   const out = editLegacy('둘째 문단입니다.', '서버를 다시 시작합니다.');
   assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
   const reason = out.hookSpecificOutput.permissionDecisionReason;
@@ -180,7 +180,7 @@ test('예전 오류가 남은 파일이어도 이번 편집으로 생긴 오류�
   assert.doesNotMatch(reason, /캐시/, '편집 전부터 있던 오류는 알리지 않습니다');
 });
 
-test('바뀌지 않은 줄에 같은 오류가 있어도 이번에 쓴 줄의 같은 오류는 막는다', () => {
+test('바뀌지 않은 줄에 같은 오류가 있어도 이번에 쓴 줄의 같은 오류는 차단한다', () => {
   for (const [oldString, newString, line] of [
     ['둘째 문단입니다.', '캐시가 비면 다시 채웁니다.', 5],
     ['캐시를 비운 뒤 다시 시도합니다.', '캐시를 비운 뒤 다시 시도합니다.\n캐시가 비면 다시 채웁니다.', 4],
@@ -191,7 +191,7 @@ test('바뀌지 않은 줄에 같은 오류가 있어도 이번에 쓴 줄의 �
   }
 });
 
-test('MultiEdit에서도 예전 오류는 막지 않고 이번 편집으로 생긴 오류만 막는다', () => {
+test('MultiEdit에서도 예전 오류는 차단하지 않고 이번 편집으로 발생한 오류만 차단한다', () => {
   const multiEdit = (edits) => runHookIn({ 'a.md': LEGACY_DOC }, { tool_name: 'MultiEdit', tool_input: { file_path: 'a.md', edits } });
   const edits = [
     { old_string: '# 안내', new_string: '# 다시 시도 안내' },
@@ -203,7 +203,7 @@ test('MultiEdit에서도 예전 오류는 막지 않고 이번 편집으로 생�
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[double-passive\] 5줄/);
 });
 
-test('Write로 새 파일을 만들면 파일 전체를 검사하고 기존 파일을 덮어쓰면 이번에 생긴 오류만 막는다', () => {
+test('Write로 새 파일을 만들면 파일 전체를 검사하고 기존 파일을 덮어쓰면 이번에 발생한 오류만 차단한다', () => {
   const created = runHookIn({}, { tool_name: 'Write', tool_input: { file_path: 'a.md', content: LEGACY_DOC } });
   assert.equal(created?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.match(created.hookSpecificOutput.permissionDecisionReason, /\[transliteration\] 3줄: .*"캐시" → "cache"/);
@@ -212,7 +212,7 @@ test('Write로 새 파일을 만들면 파일 전체를 검사하고 기존 파�
   assert.equal(overwrite(`${LEGACY_DOC}\n서버를 다시 시작합니다.\n`)?.hookSpecificOutput?.permissionDecision, 'deny');
 });
 
-test('회귀: MultiEdit으로 없는 파일을 만들 때도 편집마다 쓴 새 문자열을 검사한다', () => {
+test('MultiEdit으로 없는 파일을 만들 때도 편집마다 쓴 새 문자열을 검사한다', () => {
   /* 실제로 있었던 결함을 재현합니다. 파일을 읽지 못하면 MultiEdit의 새 문자열을 보지 않고 빈 글을 검사했습니다. */
   const created = [{ old_string: '', new_string: '# 안내\n\n둘째 문단입니다.\n' }];
   const edits = [...created, { old_string: '둘째 문단입니다.', new_string: '캐시를 비운 뒤 다시 시도합니다.' }];
@@ -221,11 +221,11 @@ test('회귀: MultiEdit으로 없는 파일을 만들 때도 편집마다 쓴 �
   const out = runHookIn({}, { tool_name: 'MultiEdit', tool_input: { file_path: 'a.md', edits } });
   assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
   assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[transliteration\] \d+줄: .*"캐시" → "cache"/);
-  /* 오류가 없는 글로 새 파일을 만들면 막지 않습니다. */
+  /* 오류가 없는 글로 새 파일을 만들면 차단하지 않습니다. */
   assert.equal(runHookIn({}, { tool_name: 'MultiEdit', tool_input: { file_path: 'a.md', edits: created } }), null);
 });
 
-test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 바뀐 줄의 산문에서 찾지 못해도 이번 편집으로 생긴 오류로 본다', () => {
+test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 바뀐 줄의 산문에서 찾지 못해도 이번 편집으로 발생한 오류로 본다', () => {
   /* 일반 독자용 표시 줄을 지우면 문서 전체의 음차가 오류가 됩니다. */
   const notice = '<!-- korean-style: general-reader -->\n# 점검 안내\n\n서버 점검 동안 로그인할 수 없습니다.\n';
   assert.deepEqual(newErrors(notice, notice.replace('점검 동안', '점검 시간에'), RULES, 'doc', 'docs/a.md'), []);
@@ -236,18 +236,43 @@ test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 �
   assert.deepEqual(found.map((v) => [v.rule, v.line]), [['banned-char', 4]]);
 });
 
-test('회귀: 바뀐 줄이 인라인 코드와 소문자 영어 낱말로 시작해도 그 낱말을 첫머리로 보지 않는다', () => {
-  /* 편집 뒤 파일에 오류가 하나라도 있으면 hook은 바뀐 줄만 다시 검사합니다. 이때 인라인 코드를 미리 공백으로 바꿔 그 뒤의 낱말을 첫머리로 보고 막았습니다. 파일 전체를 검사하면 통과하는 글입니다. */
+test('바뀐 줄이 인라인 코드로 시작하고 바로 뒤에 소문자 영어 낱말이 와도 그 낱말을 첫머리로 보지 않는다', () => {
+  /* 편집한 뒤의 파일에 오류가 하나라도 있으면 hook은 바뀐 줄만 다시 검사합니다. 이때 hook이 인라인 코드를 미리 공백으로 바꾸면 검사기가 바로 뒤의 낱말을 첫머리로 봅니다. 아래 문서와 소스 주석에 추가한 줄은 파일 전체를 검사하면 오류가 없으므로 바뀐 줄만 검사해도 오류가 없어야 합니다. */
   const before = 'release를 준비합니다.\n\n- 첫 항목입니다.\n';
   assert.deepEqual(newErrors(before, `${before}- \`korean-rewrite\` skill의 참고 파일은 세 개입니다.\n`, RULES, 'doc', 'docs/a.md'), []);
-  /* 바뀐 줄의 첫머리에 소문자로 쓴 영어 낱말은 지금처럼 막습니다. */
+  const source = '// release를 준비합니다.\nconst a = 1;\n';
+  assert.deepEqual(newErrors(source, source.replace('const', '// `korean-rewrite` skill을 호출합니다.\nconst'), RULES, 'comment', 'src/a.js'), []);
+  /* 바뀐 줄의 첫머리에 소문자로 쓴 영어 낱말은 차단합니다. */
   const found = newErrors(before, `${before}- commit하기 전에 test를 실행합니다.\n`, RULES, 'doc', 'docs/a.md');
   assert.deepEqual(found.map((v) => [v.rule, v.line]), [['lowercase-start', 4]]);
 });
 
-/* 이번 편집으로 새로 생긴 오류가 없으면 파일 쓰기를 막지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
+test('이름표에 인라인 코드가 들어 있으면 콜론 오류를 한 건만 보고하고 이름표 전체를 보여 준다', () => {
+  const found = newErrors('설명입니다.\n', '설명입니다.\n\n`npm` 검증: 통과\n', RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 3]]);
+  assert.match(found[0].detail, /^"`npm` 검증" 뒤에 콜론/);
+});
 
-test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 막지 않고 Claude에게 알린다', () => {
+test('인라인 코드로만 쓴 이름표를 변경하거나 제목 속 인라인 코드를 변경해도 원래 있던 오류를 새로 발생한 오류로 보지 않는다', () => {
+  const before = '# 명령\n\n- `npm run install-to -- --target <경로>`: 파일 설치\n- `npm test`: Test 실행\n\n## `npm`으로 설치하기\n';
+  assert.deepEqual(newErrors(before, before.replaceAll('npm', 'pnpm'), RULES, 'doc', 'docs/a.md'), []);
+  /* 같은 형식의 줄을 새로 추가하면 차단합니다. */
+  const found = newErrors(before, before.replace('Test 실행\n', 'Test 실행\n- `npm run doctor`: 설치 상태 확인\n'), RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 5]]);
+});
+
+test('콜론으로 끝난 긴 문장의 앞부분만 변경하면 원래 있던 오류를 새로 발생한 오류로 보지 않는다', () => {
+  /* Hook은 이름표의 끝 30자만 비교합니다. 인라인 코드도 공백으로 바꾸어 길이에 포함합니다. */
+  const before = '이미 사용하는 프로젝트에 설치 명령을 실행하면 새로 생성되는 파일과 변경되는 파일은 다음과 같습니다:\n\n이미 설치한 프로젝트에서는 `node scripts/install.mjs --target <경로>`로 다시 설치합니다:\n';
+  assert.deepEqual(newErrors(before, before.replaceAll('이미', '현재'), RULES, 'doc', 'docs/a.md'), []);
+  /* 콜론 바로 앞의 말을 변경하면 차단합니다. */
+  const found = newErrors(before, before.replace('다음과 같습니다', '아래와 같습니다'), RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 1]]);
+});
+
+/* 이번 편집으로 새로 발생한 오류가 없으면 파일 쓰기를 차단하지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
+
+test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 차단하지 않고 Claude에게 알린다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Write',
     tool_input: { file_path: join(ROOT, 'docs', '시험.md'), content: '값을 변경하는 것이 가능합니다.' },
@@ -257,14 +282,14 @@ test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 막
   assert.match(out.hookSpecificOutput.additionalContext, /\[translationese\] 1줄: .*것이 가능합/);
 });
 
-test('이유 문장 바로 뒤 문장을 `그래서`로 시작하면 쓰기를 막지 않고 Claude에게 알린다', () => {
+test('이유 문장 바로 뒤 문장을 `그래서`로 시작하면 쓰기를 차단하지 않고 Claude에게 알린다', () => {
   const content = 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.';
   const out = runHook('pretooluse.mjs', { tool_name: 'Write', tool_input: { file_path: join(ROOT, 'docs', '시험.md'), content } });
   assert.equal(out.hookSpecificOutput.permissionDecision, undefined);
   assert.match(out.hookSpecificOutput.additionalContext, /\[adverb-after-reason\] 1줄: .*"따라서"/);
 });
 
-test('항목을 새로 넣는 일을 문서에 `더하다`로 쓰면 쓰기를 막지 않고 Claude에게 알린다', () => {
+test('항목을 새로 넣는 일을 문서에 `더하다`로 쓰면 쓰기를 차단하지 않고 Claude에게 알린다', () => {
   /* CLAUDE.md에 `버그를 고치면 회귀 테스트를 더합니다.`를 적어 둔 프로젝트에서 Claude는 같은 내용의 규칙을 쓸 때 `회귀 테스트를 더합니다`를 따라 썼습니다. Hook은 Claude가 파일을 쓸 때 이런 표현이 있으면 Claude에게 알려 다시 살펴보게 합니다. */
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Write',
@@ -306,19 +331,21 @@ test('오류가 있으면 경고는 알리지 않고 쓰기를 거부한다', ()
 
 test('commit 메시지와 사용자에게 보내는 질문에서 나온 경고는 Claude에게 알리지 않는다', () => {
   /* 알림은 도구가 실행된 뒤에 도착하므로 이미 끝난 commit이나 보낸 질문은 고칠 수 없습니다. */
-  assert.equal(runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: 'git commit -m "Log 분석 진행을 통해 원인을 찾았습니다"' } }), null);
+  assert.equal(runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: 'git commit -m "Log 분석 진행을 통해 원인을 찾음"' } }), null);
   assert.equal(runHook('pretooluse.mjs', {
     tool_name: 'AskUserQuestion',
     tool_input: { questions: [{ question: 'log 분석 진행을 통해 확인할까요?', header: '확인' }] },
   }), null);
 });
 
-test('사용자에게 보내는 질문과 agent에게 주는 prompt에 쓴 한글 음차는 막지 않는다', () => {
-  /* 질문과 prompt에는 사용자가 준 글이나 이용자 공지에 담을 사실이 들어 있을 때가 많아서 답변처럼 경고로만 봅니다. */
-  assert.equal(runHook('pretooluse.mjs', {
+test('사용자에게 보내는 질문에 쓴 한글 음차는 영어 원어로 치환하고 agent에게 주는 prompt에 쓴 한글 음차는 차단하지 않는다', () => {
+  /* 질문과 prompt에는 사용자가 준 글이나 이용자 공지에 담을 사실이 들어 있을 때가 많아서 한글 음차를 썼다는 이유로 차단하지 않습니다. 질문에 쓴 음차는 영어 원어로 치환하고 prompt에 쓴 음차는 그대로 둡니다. */
+  const asked = runHook('pretooluse.mjs', {
     tool_name: 'AskUserQuestion',
     tool_input: { questions: [{ question: '서버를 다시 띄울까요?', header: '확인' }] },
-  }), null);
+  });
+  assert.equal(asked.hookSpecificOutput.permissionDecision, undefined);
+  assert.equal(asked.hookSpecificOutput.updatedInput.questions[0].question, 'Server를 다시 띄울까요?');
   assert.equal(runHook('pretooluse.mjs', { tool_name: 'Agent', tool_input: { prompt: '이용자 공지 초안을 써 주십시오. 서버 점검 동안 로그인할 수 없다는 내용입니다.' } }), null);
 });
 
@@ -339,14 +366,14 @@ test('MultiEdit로 문단을 옮겨도 원래 있던 경고는 다시 알리지 
   ] });
   assert.deepEqual(rulesOf(moved.before, moved.after), []);
   const added = edited('a.md', 'log를 보는 것이 가능합니다.\n', 'MultiEdit', { edits: [
-    { old_string: 'log를 보는 것이 가능합니다.\n', new_string: 'log를 보는 것이 가능합니다.\n\n여러 파일들을 확인했습니다.\n' },
+    { old_string: 'log를 보는 것이 가능합니다.\n', new_string: 'log를 보는 것이 가능합니다.\n\n여러 지점들을 확인했습니다.\n' },
   ] });
   assert.deepEqual(rulesOf(added.before, added.after), ['redundant-plural']);
 });
 
 test('Write로 기존 파일을 덮어쓰면 원래 있던 경고는 다시 알리지 않는다', () => {
   const before = 'log 분석 진행을 통해 원인을 찾았습니다.\n';
-  const notes = reviewNotes(before, `${before}\n여러 파일들을 봤습니다.\n`, RULES, 'doc', 'a.md');
+  const notes = reviewNotes(before, `${before}\n여러 지점들을 봤습니다.\n`, RULES, 'doc', 'a.md');
   assert.deepEqual(notes.map(v => [v.rule, v.line]), [['redundant-plural', 3]], '줄 번호는 파일 첫 줄부터 매긴 번호여야 합니다');
 });
 
@@ -378,6 +405,13 @@ test('기존 코드 블록 안에 쓴 글의 경고는 Claude에게 알리지 �
     old_string: '예시입니다.', new_string: '예시를 바꾸는 것이 가능합니다.',
   });
   assert.deepEqual(rulesOf(before, after), []);
+});
+
+test('글 전체를 보는 규칙으로 검사할 때도 인라인 코드 안에 쓴 글은 경고로 알리지 않는다', () => {
+  const after = '검사기는 `(즉, 기한이 지났습니다)`와 `(참고로, 접수는 금요일에 마감합니다)`를 찾습니다.\n';
+  assert.deepEqual(rulesOf('', after), []);
+  /* 인라인 코드로 감싸지 않으면 알립니다. */
+  assert.deepEqual(rulesOf('', after.replaceAll('`', '')), ['parenthetical-note']);
 });
 
 test('인용 구간 안에 옮겨 적은 글의 경고는 Claude에게 알리지 않는다', () => {
@@ -454,7 +488,7 @@ test('subagent에게 주는 한국어 prompt가 규칙을 어기면 거부한다
 });
 
 test('영어로 쓴 subagent prompt는 거부하지 않는다', () => {
-  /* 규칙을 어긴 한국어 prompt를 막는 것보다 영어 prompt를 통과시키는 것이 더 중요합니다. */
+  /* 규칙을 어긴 한국어 prompt를 차단하는 것보다 영어 prompt를 통과시키는 것이 더 중요합니다. */
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Task',
     tool_input: { prompt: 'Read scripts/lib/text.mjs and report the sentence splitting contract in detail.' },
@@ -473,10 +507,26 @@ test('규칙을 지킨 한국어 subagent prompt는 통과시킨다', () => {
 test('규칙을 어긴 commit 메시지를 거부한다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: 'git commit -m "워크플로우를 정리했습니다"' },
+    tool_input: { command: 'git commit -m "비멱등 요청을 재시도 대상에서 제외함"' },
   });
-  assert.ok(out !== null, '거부해야 합니다');
-  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('workflow'));
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('calque'));
+});
+
+test('합니다체와 해요체로 쓴 commit 메시지는 거부하지 않고 문장 끝을 `~함`으로 변경해 commit한다', () => {
+  for (const [from, want] of [['Workflow를 정리했습니다', 'Workflow를 정리함'], ['Workflow를 정리했어요', 'Workflow를 정리함']]) {
+    const out = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: `git commit -m "${from}"` } });
+    assert.equal(out?.hookSpecificOutput?.permissionDecision, undefined);
+    assert.equal(out.hookSpecificOutput.updatedInput.command, `git commit -m "${want}"`);
+    assert.match(out.hookSpecificOutput.additionalContext, /→ "함" 1곳/);
+  }
+});
+
+test('`gh pr merge`에 적은 제목과 본문은 commit 메시지로 보고 PR 설명과 comment는 합니다체를 유지한다', () => {
+  const commandOf = (command) => runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command } })?.hookSpecificOutput?.updatedInput?.command ?? command;
+  assert.equal(commandOf('gh pr merge 12 --squash --subject "fix: 재시도 추가" --body "재시도를 추가합니다."'), 'gh pr merge 12 --squash --subject "fix: 재시도 추가" --body "재시도를 추가함."');
+  assert.equal(commandOf('gh pr create --title "재시도 추가" --body "재시도를 추가합니다."'), 'gh pr create --title "재시도 추가" --body "재시도를 추가합니다."');
+  assert.equal(commandOf('gh pr comment 12 --body "재시도를 추가했습니다."'), 'gh pr comment 12 --body "재시도를 추가하였습니다."');
 });
 
 test('git commit이 아닌 Bash 명령은 보지 않는다', () => {
@@ -499,15 +549,16 @@ test('commit 메시지에 Claude Code 생성 표시가 있으면 거부한다', 
 test('사용자가 정한 공동 작성자 줄은 commit 메시지에 남겨도 된다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: HEREDOC_COMMIT('feat: login API에 rate limit 추가\n\n한도를 넘으면 429를 반환합니다.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>') },
+    tool_input: { command: HEREDOC_COMMIT('feat: login API에 rate limit 추가\n\n한도를 넘으면 429를 반환함.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>') },
   });
   assert.equal(out, null);
 });
 
-test('commit 메시지에 IT 용어의 한글 음차를 쓰면 거부한다', () => {
+test('Commit 메시지에 쓴 IT 용어의 한글 음차는 거부하지 않고 영어 원어로 치환한다', () => {
   const out = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: HEREDOC_COMMIT('fix: 캐시 무효화 순서 수정') } });
-  assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /\[transliteration\] .*"캐시" → "cache"/);
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, undefined);
+  assert.equal(out.hookSpecificOutput.updatedInput.command, HEREDOC_COMMIT('fix: cache 무효화 순서 수정'));
+  assert.match(out.hookSpecificOutput.additionalContext, /"캐시" → "cache" 1곳/);
 });
 
 test('gh 명령에서 PR과 issue의 제목, 설명, comment를 모두 뽑는다', () => {
@@ -531,7 +582,9 @@ test('PR과 issue에 글을 쓰지 않는 명령에서는 아무것도 뽑지 �
 test('`create` 대신 `new`로 쓴 gh 명령에서도 글을 뽑고 merge commit 메시지와 표준 입력으로 넘긴 PR 설명도 뽑는다', () => {
   assert.deepEqual(pullRequestTextsIn('gh pr new --title "제목입니다" --body "본문입니다"'), ['제목입니다', '본문입니다']);
   assert.deepEqual(pullRequestTextsIn('gh issue new -t "제목입니다" -b "본문입니다"'), ['제목입니다', '본문입니다']);
-  assert.deepEqual(pullRequestTextsIn('gh pr merge 12 --squash --subject "merge 커밋 제목입니다" --body "merge 커밋 본문입니다"'), ['merge 커밋 제목입니다', 'merge 커밋 본문입니다']);
+  const merge = 'gh pr merge 12 --squash --subject "merge 커밋 제목입니다" --body "merge 커밋 본문입니다"';
+  assert.deepEqual(commitMessagesIn(merge), ['merge 커밋 제목입니다', 'merge 커밋 본문입니다']);
+  assert.deepEqual(pullRequestTextsIn(merge), [], 'merge commit의 메시지는 PR에 올리는 글로 보지 않습니다');
   assert.deepEqual(pullRequestTextsIn('gh pr comment 12 -b의견을남겼습니다'), ['의견을남겼습니다']);
   assert.deepEqual(pullRequestTextsIn("gh pr create --title \"제목입니다\" --body-file - <<'EOF'\n본문입니다.\nEOF"), ['제목입니다', '본문입니다.']);
 });
@@ -584,7 +637,7 @@ test('PR 설명에 규칙 위반이나 생성 표시가 있으면 거부한다',
 test('규칙을 지킨 PR 설명은 통과시킨다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: 'gh pr create --title "결제 재시도 추가" --body "결제 client에 재시도를 추가했습니다."' },
+    tool_input: { command: 'gh pr create --title "결제 재시도 추가" --body "결제 client에 재시도를 추가하였습니다."' },
   });
   assert.equal(out, null);
 });
@@ -597,19 +650,19 @@ function bashDenied(command) {
   return out !== null && out.hookSpecificOutput?.permissionDecision === 'deny';
 }
 
-test('회귀: heredoc으로 검사 대상 문서를 쓰면 거부한다', () => {
+test('Heredoc으로 검사 대상 문서를 쓰면 거부한다', () => {
   assert.ok(bashDenied('cat > notes/x.md <<EOF\n본문입니다\nEOF'));
 });
 
-test('회귀: >>로 검사 대상 문서에 덧붙이면 거부한다', () => {
+test('>>로 검사 대상 문서에 덧붙이면 거부한다', () => {
   assert.ok(bashDenied('echo hi >> README.md'));
 });
 
-test('회귀: sed -i로 규칙 문서를 고치면 거부한다', () => {
+test('sed -i로 규칙 문서를 고치면 거부한다', () => {
   assert.ok(bashDenied("sed -i 's/a/b/' docs/rules.md"));
 });
 
-test('회귀: tee로 소스 파일을 쓰면 거부한다', () => {
+test('tee로 소스 파일을 쓰면 거부한다', () => {
   assert.ok(bashDenied('echo x | tee scripts/lib/new.mjs'));
 });
 
@@ -633,7 +686,7 @@ test('읽기만 하는 명령은 통과시킨다', () => {
   assert.ok(!bashDenied("grep -rn 'foo' docs/ | head"));
 });
 
-test('회귀: shell이 확장할 부분이 남은 경로는 건너뛴다', () => {
+test('Shell이 확장할 부분이 남은 경로는 건너뛴다', () => {
   /* 임시 directory를 가리키는 변수가 든 경로를 hook이 프로젝트 안의 소스 파일로 본 적이 있습니다. */
   assert.ok(!bashDenied('cat > $SCRATCH/probe.mjs <<EOF\n내용\nEOF'));
   assert.ok(!bashDenied('echo x > ~/notes.md'));
@@ -759,9 +812,17 @@ function runCommitMsg(body) {
 }
 
 test('commit-msg hook은 규칙을 어긴 메시지면 commit을 멈춘다', () => {
-  const r = runCommitMsg('fix: 워크플로우를 정리했어요\n\n# 안내\n');
+  const r = runCommitMsg('fix: 비멱등 요청 제외\n\n# 안내\n');
   assert.equal(r.status, 1, 'commit을 멈춰야 합니다');
-  assert.ok(r.stderr.includes('workflow'), '무엇으로 고칠지 말해야 합니다');
+  assert.ok(r.stderr.includes('멱등하지 않은'), '무엇으로 고칠지 말해야 합니다');
+});
+
+test('commit-msg hook은 합니다체로 쓴 본문의 문장 끝을 `~함`으로 변경하고 commit을 통과시킨다', () => {
+  const path = join(scratch(), 'COMMIT_EDITMSG');
+  writeFileSync(path, 'fix: 만료된 token 재사용 차단\n\nToken을 저장하기 전에 만료 시간을 확인합니다.\n\n# 이 줄은 commit되지 않습니다.\n', 'utf-8');
+  const r = spawnSync('node', [join(ROOT, 'scripts', 'hooks', 'commit-msg.mjs'), path], { encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(path, 'utf-8'), 'fix: 만료된 token 재사용 차단\n\nToken을 저장하기 전에 만료 시간을 확인함.\n\n# 이 줄은 commit되지 않습니다.\n');
 });
 
 test('commit-msg hook은 규칙을 지킨 메시지를 통과시킨다', () => {
@@ -776,16 +837,17 @@ test('메시지 파일 없이 호출되면 통과시킨다', () => {
 test('설치할 때 원래 있던 hook을 지우지 않는다', () => {
   const mine = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo 남의 hook' }] }] }, env: { FOO: 'bar' } };
   const { settings, added } = mergeHookSettings(mine);
-  assert.deepEqual(added, ['UserPromptSubmit', 'PreToolUse', 'Stop', 'SubagentStop']);
+  assert.deepEqual(added, ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop', 'SubagentStop']);
   assert.equal(settings.hooks.Stop.length, 3);
   assert.equal(settings.hooks.Stop[0].hooks[0].command, 'echo 남의 hook');
   assert.equal(settings.env.FOO, 'bar');
 });
 
-test('설치를 두 번 해도 hook 항목이 늘지 않는다', () => {
+test('설치를 두 번 해도 hook 항목 수가 증가하지 않는다', () => {
   const once = mergeHookSettings({}).settings;
   const twice = mergeHookSettings(once);
   assert.equal(twice.added.length, 0);
+  assert.equal(twice.settings.hooks.SessionStart.length, 1);
   assert.equal(twice.settings.hooks.UserPromptSubmit.length, 1);
   assert.equal(twice.settings.hooks.PreToolUse.length, 1);
   assert.equal(twice.settings.hooks.Stop.length, 2);
@@ -804,14 +866,14 @@ test('검토 hook은 Stop과 SubagentStop에서 background로 실행되고 지�
   assert.equal(stop.asyncRewake, undefined);
 });
 
-test('0.3 버전으로 설치한 설정에 다시 설치하면 검토 hook만 새로 들어간다', () => {
+test('0.3 버전을 설치한 프로젝트에 새 버전을 설치하면 자동 업데이트 hook과 검토 hook만 추가된다', () => {
   const legacy = { hooks: {
     UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.korean-style/scripts/hooks/userprompt.mjs"' }] }],
     PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.korean-style/scripts/hooks/pretooluse.mjs"' }] }],
     Stop: [{ hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/.korean-style/scripts/hooks/stop.mjs"' }] }],
   } };
   const { settings, added } = mergeHookSettings(legacy);
-  assert.deepEqual(added, ['Stop', 'SubagentStop']);
+  assert.deepEqual(added, ['SessionStart', 'Stop', 'SubagentStop']);
   assert.equal(settings.hooks.Stop.length, 2);
   assert.equal(settings.hooks.PreToolUse.length, 1);
 });

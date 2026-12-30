@@ -176,11 +176,17 @@ test('검토 model에 보낼 한글이 상한을 넘으면 뒤 조각은 보내�
   assert.equal(reviewInput(pieces), '[a.md]\n1: 가나다라마바사아자차');
 });
 
-test('검토 지시는 skill이 허용하는 `돌리다`와 일반 원칙을 담고 평가 예문에 든 표현은 예로 넣지 않는다', () => {
+test('검토 지시는 skill이 허용하는 `돌리다`와 일반 원칙을 담고 평가 예문에 든 번역투는 예로 넣지 않는다', () => {
   /* 일반 원칙을 빼고 고칠 표현의 예를 늘린 지시로 측정하자 Sonnet과 Opus는 사용자가 알려 준 `앞선 항목` 문장과 `승인을 묻습니다` 문장을 한 번도 지적하지 못했습니다. */
   assert.match(REVIEWER_PROMPT, /낱말 하나하나는 맞는데 한국 사람이라면 그 문맥에서 쓰지 않을 말/);
   assert.match(REVIEWER_PROMPT, /한국어를 모국어로 쓰는 개발자라면 같은 내용을 이렇게 쓰지 않았을 표현/);
   assert.match(REVIEWER_PROMPT, /흔히 쓰는 `돌리다`/);
+  /* `그대로 두다`와 허가 여부를 묻는 문장을 수정하라는 지시가 없을 때 Sonnet은 `그대로 두었습니다`를 여섯 번 가운데 한 번도 지적하지 못했고, 허가 여부를 묻는 문장은 네 번 지적했습니다. */
+  assert.match(REVIEWER_PROMPT, /`그대로 두다`는 `유지하다`로 수정하십시오/);
+  /* 해결하지 않은 오류를 유지했다고 쓰면 뜻이 달라집니다. 해결하지 않으면 일어나는 일을 설명하는 문장은 지적하지 말라는 지시가 없을 때 Sonnet은 오류를 해결하지 않으면 요청이 실패한다는 자연스러운 문장까지 다섯 번 모두 지적했습니다. */
+  assert.match(REVIEWER_PROMPT, /`유지하다`가 아니라 `수정하지 않다`로 수정하십시오/);
+  assert.match(REVIEWER_PROMPT, /해결하지 않으면 어떤 일이 일어나는지 설명하는 문장은 지적하지 마십시오/);
+  assert.match(REVIEWER_PROMPT, /`허가해 주십시오`처럼 직접 요청하는 문장으로 수정하십시오/);
   /* 지시에 평가 예문의 표현이 들어 있으면 검토 model이 처음 보는 문장을 어떻게 판단하는지 측정할 수 없습니다. 아래는 번역투가 든 예문에서 고칠 곳으로 본 표현입니다. */
   for (const phrase of ['앞선', '승인을 묻', '여실', '어떤 근거로', '응답 모양', '돕니다', '밖에서', '허용합니다', '내보내는 것']) {
     assert.ok(!REVIEWER_PROMPT.includes(phrase), phrase);
@@ -246,7 +252,7 @@ test('알림에는 지적을 정해 둔 수까지만 싣고 나머지는 개수�
   const message = reviewMessage(issues, 'opus');
   assert.match(message, /^한국어 검토: /);
   assert.equal((message.match(/^- a\.md/gm) ?? []).length, 8);
-  assert.match(message, /그 밖에 2곳이 더 있습니다/);
+  assert.match(message, /이외 지적이 2건 더 존재합니다/);
 });
 
 test('검토 model이 파일 문구를 지적하면 hook이 종료 코드 2로 끝나 Claude에게 알린다', () => {
@@ -285,7 +291,7 @@ test('검토 model이 고칠 것이 없다고 판단한 항목만 돌려주면 h
   assert.equal(calls(dir).length, 1);
 });
 
-test('알림을 받고 고친 뒤의 Stop, 검토 model의 session, 검토를 끈 규칙에서는 검토 model을 부르지 않는다', () => {
+test('알림을 받고 고친 뒤의 Stop, 검토 model의 session, 검토를 끈 규칙에서는 검토 model을 호출하지 않는다', () => {
   const cases = [
     { input: { stop_hook_active: true } },
     { env: { KOREAN_STYLE_REVIEWING: '1' } },
@@ -328,12 +334,23 @@ test('subagent가 끝나면 그 subagent가 쓴 파일만 검토하고 마지막
   assert.doesNotMatch(call.input, /\[답변\]/);
 });
 
-test('답변에 검사기가 막는 오류가 있으면 Stop hook이 다시 쓰게 하므로 답변은 검토에서 뺀다', () => {
+test('검사기가 답변에서 오류를 찾으면 Stop hook이 다시 쓰게 하므로 답변은 검토에서 뺀다', () => {
   const { dir, proj } = project();
   const answer = '설정을 바꿨습니다 · 다시 시작해 주십시오. 그 다음에는 로그를 확인해 주십시오. 문제가 없으면 배포합니다.';
   const r = runHook({ dir, proj, entries: [assistant([{ type: 'text', text: answer }], 'a1')], input: { last_assistant_message: answer }, verdict: FLAGGED });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(calls(dir).length, 0);
+});
+
+test('사용자가 말투를 정한 답변은 Stop hook이 다시 쓰게 하지 않으므로 검토 model에게 보낸다', () => {
+  const answer = '새해 첫날은 가게를 하루 쉬어요. 둘째 날부터 다시 문을 여니 편하게 들러 주세요. 늘 찾아 주셔서 고마워요. 새해 복 많이 받으세요.';
+  const asked = (content) => [{ type: 'user', message: { role: 'user', content } }, assistant([{ type: 'text', text: answer }], 'a1')];
+  for (const [content, count] of [['휴무 안내를 해요체로 써 줘.', 1], ['휴무 안내를 써 줘.', 0]]) {
+    const { dir, proj } = project();
+    const r = runHook({ dir, proj, entries: asked(content), input: { last_assistant_message: answer } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(calls(dir).length, count, content);
+  }
 });
 
 test('지적은 답변에 대한 것과 파일, commit 메시지, PR과 issue 글에 대한 것으로 나눈다', () => {

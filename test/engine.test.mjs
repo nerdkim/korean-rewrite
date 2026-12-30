@@ -16,7 +16,7 @@ const names = (violations) => violations.map((v) => v.rule);
 
 /* ---------------------------------------------------------------------------  회귀 test입니다. 실제로 있었던 결함을 재현합니다. */
 
-test('회귀: 규칙 문서를 못 읽어도 금지 문자 규칙은 남는다', () => {
+test('규칙 문서를 못 읽어도 금지 문자 규칙은 남는다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const dir = mkdtempSync(join(tmpdir(), 'korean-style-'));
   const missing = loadRules(join(dir, '없는파일.md'));
@@ -28,7 +28,7 @@ test('회귀: 규칙 문서를 못 읽어도 금지 문자 규칙은 남는다',
   assert.ok(formatViolations(found, missing).includes(missing.reason), '보고에 규칙 문서를 못 읽었다는 경고가 있어야 합니다');
 });
 
-test('회귀: 규칙 블록이 없는 문서를 읽어도 금지 문자 규칙은 남는다', () => {
+test('규칙 블록이 없는 문서를 읽어도 금지 문자 규칙은 남는다', () => {
   const dir = mkdtempSync(join(tmpdir(), 'korean-style-'));
   const path = join(dir, 'rules.md');
   writeFileSync(path, '# 규칙\n\n블록이 없습니다.\n', 'utf-8');
@@ -37,7 +37,7 @@ test('회귀: 규칙 블록이 없는 문서를 읽어도 금지 문자 규칙�
   assert.ok(r.bannedChar.length > 0);
 });
 
-test('회귀: 이중피동은 활용형까지 걸린다', () => {
+test('이중피동은 활용형까지 걸린다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const r = rulesOf(['double-passive: 보여=보이, 되어=되']);
   for (const bad of ['보여지다', '보여진 값', '보여져서', '보여졌다', '보여집니다', '보여짐', '보여질']) {
@@ -49,7 +49,7 @@ test('회귀: 이중피동은 활용형까지 걸린다', () => {
   }
 });
 
-test('회귀: 백틱으로 감싼 항목 사이의 쉼표는 절을 잇는 쉼표로 보지 않는다', () => {
+test('백틱으로 감싼 항목 사이의 쉼표는 절을 잇는 쉼표로 보지 않는다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const r = rulesOf(['max-comma-per-sentence: 2', 'enumeration-word-max: 3']);
   const quoted = '`~적`은 `인`, `으로`, `이다`, `성` 가운데 하나가 따라옵니다.';
@@ -58,7 +58,16 @@ test('회귀: 백틱으로 감싼 항목 사이의 쉼표는 절을 잇는 쉼�
   assert.deepEqual(names(checkText(clauses, r, 'doc')), ['comma-per-sentence'], '절을 잇는 쉼표는 걸려야 합니다');
 });
 
-test('회귀: 나열 항목의 어절 상한은 규칙 문서의 값을 따른다', () => {
+test('줄바꿈이 CRLF인 규칙 문서도 읽는다', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'korean-style-')), 'rules.md');
+  writeFileSync(path, ['# 규칙', '', '```' + RULE_FENCE, 'register: 해요체', 'banned-address: 당신', '```', ''].join('\r\n'));
+  const r = loadRules(path);
+  assert.equal(r.source, path);
+  assert.equal(r.register, '해요체');
+  assert.deepEqual(names(checkText('당신이 확인했어요.', r, 'chat')), ['banned-address']);
+});
+
+test('나열 항목의 어절 상한은 규칙 문서의 값을 따른다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const three = '상태 넷을 따라갑니다. 평문, 따옴표 안, 한 줄 주석, 여러 줄 주석입니다.';
   const tight = rulesOf(['max-comma-per-sentence: 2', 'enumeration-word-max: 2']);
@@ -67,7 +76,7 @@ test('회귀: 나열 항목의 어절 상한은 규칙 문서의 값을 따른�
   assert.equal(checkText(three, loose, 'doc').length, 0, '상한 3에서는 통과합니다');
 });
 
-test('회귀: 명령형과 ~해 주십시오 같은 요청형을 구분한다', () => {
+test('명령형과 ~해 주십시오 같은 요청형을 구분한다', () => {
   /* `~해 주십시오`는 `주다`가 붙은 요청이고 한국어에서 표준적인 존대 표현입니다. */
   const r = rulesOf(['imperative-endings: 하십시오, 하시오, 해라', 'imperative-exempt: 안녕하세요']);
   assert.deepEqual(names(checkText('결과를 확인하십시오.', r, 'chat')), ['imperative-to-human']);
@@ -76,7 +85,7 @@ test('회귀: 명령형과 ~해 주십시오 같은 요청형을 구분한다', 
   assert.equal(checkText('작업 전 이 절을 참조하십시오.', r, 'doc').length, 0);
 });
 
-test('회귀: 같은 어미를 말투 위반과 명령형으로 두 번 보고하지 않는다', () => {
+test('같은 어미를 말투 위반과 명령형으로 두 번 보고하지 않는다', () => {
   /* 합니다체에서 `확인하세요`는 말투도 틀리고 명령형이기도 합니다. */
   const r = rulesOf(['register: 합니다체', 'imperative-endings: 하세요, 하십시오']);
   const got = names(checkText('값을 확인하세요.', r, 'chat'));
@@ -101,7 +110,7 @@ test('말투를 고르면 금지 어미가 따라 바뀐다', () => {
   assert.equal(checkText('확인했어요.', mixed, 'chat').length, 0);
 });
 
-test('회귀: `안 해요`나 `API예요`처럼 한글 음절 바로 뒤에 붙지 않은 어미도 잡는다', () => {
+test('`안 해요`나 `API예요`처럼 한글 음절 바로 뒤에 붙지 않은 어미도 잡는다', () => {
   /* 예전 검사기는 어미 바로 앞에 한글 음절이 붙어 있어야만 어미를 찾았으므로 띄어 쓴 `해요`를 놓쳤습니다. */
   const formal = rulesOf(['register: 합니다체']);
   for (const text of ['설정을 바꿔야 해요.', '오늘은 배포 안 해요.', '배포를 해요.', '정말 꼭 해요?', '해요.', '이 값은 API예요.']) {
@@ -120,7 +129,7 @@ test('회귀: `안 해요`나 `API예요`처럼 한글 음절 바로 뒤에 붙�
   assert.deepEqual(names(checkText('이렇게 하십시오.', formalAnswer, 'chat')), ['imperative-to-human']);
 });
 
-test('회귀: `뭐 하세요?`처럼 물음표로 끝나는 질문은 명령으로 잡지 않는다', () => {
+test('`뭐 하세요?`처럼 물음표로 끝나는 질문은 명령으로 잡지 않는다', () => {
   /* `뭐 하세요?`는 질문입니다. 앞말과 띄어 쓴 `하세요`를 찾게 고치면서 이런 질문까지 명령으로 잡을 뻔했습니다. */
   const casual = rulesOf(['register: 해요체', 'imperative-endings: 하세요, 하십시오']);
   for (const text of ['지금 뭐 하세요?', '어떻게 하세요?', '이 방식을 원하세요?']) {
@@ -177,7 +186,7 @@ test('말투 이름을 알 수 없으면 어미를 금지하지 않는다', () =
 
 const ATTRIBUTION = rulesOf(['banned-attribution: Generated with [Claude Code], Generated with Claude Code, noreply@anthropic.com']);
 
-test('Claude Code가 commit 메시지와 PR 설명 끝에 붙이는 생성 표시를 막는다', () => {
+test('Claude Code가 commit 메시지와 PR 설명 끝에 붙이는 생성 표시를 차단한다', () => {
   const lines = [
     '🤖 Generated with [Claude Code](https://claude.com/claude-code)',
     'Generated with [Claude Code](https://claude.com/claude-code)',
@@ -193,12 +202,12 @@ test('Claude Code가 commit 메시지와 PR 설명 끝에 붙이는 생성 표�
   }
 });
 
-test('답변의 코드 블록 안에 쓴 PR 설명에 생성 표시가 있어도 막는다', () => {
+test('답변의 코드 블록 안에 쓴 PR 설명에 생성 표시가 있어도 오류로 보고한다', () => {
   const answer = '```markdown\n## 변경 내용\n\n- 재시도를 추가했습니다.\n\nGenerated with [Claude Code](https://claude.com/claude-code)\n```';
   assert.ok(names(checkText(answer, ATTRIBUTION, 'chat')).includes('ai-attribution'));
 });
 
-test('생성 표시를 언급하기만 한 문장과 사용자가 정한 공동 작성자 줄은 막지 않는다', () => {
+test('생성 표시를 언급하기만 한 문장과 사용자가 정한 공동 작성자 줄은 차단하지 않는다', () => {
   const allowed = [
     'feat: 재시도 추가\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>',
     'feat: 재시도 추가\n\nCo-Authored-By: Claude Bernard <claude.bernard@example.fr>',
@@ -214,7 +223,7 @@ test('생성 표시를 언급하기만 한 문장과 사용자가 정한 공동 
   }
 });
 
-test('`banned-attribution` 키가 없는 예전 규칙에서도, 규칙 문서를 읽지 못했을 때도 생성 표시를 막는다', () => {
+test('`banned-attribution` 키가 없는 예전 규칙에서도, 규칙 문서를 읽지 못했을 때도 생성 표시를 차단한다', () => {
   /* 0.3.0까지 설치한 뒤 직접 고친 규칙에는 이 키가 없습니다. */
   const old = rulesOf(['register: 합니다체', 'banned-address: 당신']);
   assert.ok(old.bannedAttribution.length > 0);
@@ -223,7 +232,7 @@ test('`banned-attribution` 키가 없는 예전 규칙에서도, 규칙 문서�
   assert.ok(names(checkText('정리했습니다.\n\nGenerated with [Claude Code](https://claude.com/claude-code)', missing, 'commit')).includes('ai-attribution'));
 });
 
-test('`banned-attribution`이 비어 있으면 생성 표시를 막지 않는다', () => {
+test('`banned-attribution`이 비어 있으면 생성 표시를 차단하지 않는다', () => {
   const off = rulesOf(['banned-attribution:']);
   assert.deepEqual(off.bannedAttribution, []);
   assert.equal(checkText('Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', off, 'commit').length, 0);
@@ -299,6 +308,12 @@ test('코드 블록 안에는 낱말 규칙을 적용하고 문장 규칙은 적
   assert.equal(checkText(command, r, 'doc').length, 0);
 });
 
+test('코드 블록 안에서는 차별로 읽힐 수 있는 용어와 `여러 파일들` 같은 복수 표현을 찾지 않는다', () => {
+  const r = rulesOf(['plural-quantifiers: 여러', 'inclusive-terms: blacklist=Blocklist']);
+  assert.deepEqual(names(checkText('여러 파일들을 blacklist에 추가합니다.', r, 'doc')).sort(), ['inclusive-term', 'redundant-plural']);
+  assert.equal(checkText('아래를 실행합니다.\n```\n여러 파일들을 blacklist에 추가\n```', r, 'doc').length, 0);
+});
+
 test('코드 블록 안을 따로 검사할 때 규칙 블록은 뺀다', () => {
   /* 규칙 블록에는 금지할 낱말이 그대로 적혀 있습니다. */
   const r = rulesOf(['loanword-spelling: 워크플로우=워크플로']);
@@ -344,7 +359,7 @@ test('`quote-marker`가 비어 있으면 인용 표시가 있어도 검사한다
 
 test('onlyFenced는 코드 블록 안쪽만 남기고 여닫는 줄과 바깥은 공백으로 바꾼다', () => {
   const doc = '밖입니다.\n```\n안입니다.\n```\n';
-  const inner = onlyFenced(doc, []);
+  const inner = onlyFenced(doc);
   assert.ok(inner.includes('안입니다'));
   assert.ok(!inner.includes('밖입니다'));
   assert.ok(!inner.includes('```'));
@@ -363,7 +378,7 @@ test('백틱 네 개로 연 코드 블록은 그 안의 백틱 세 개 줄에서
   const stripped = stripCode(NESTED_FENCE);
   assert.ok(stripped.includes('밖입니다') && stripped.includes('다시 밖입니다'));
   for (const inside of ['주석을 달았어요', 'const a', '안쪽 끝입니다']) assert.ok(!stripped.includes(inside), `${inside} 줄은 코드 블록 안입니다`);
-  const inner = onlyFenced(NESTED_FENCE, []);
+  const inner = onlyFenced(NESTED_FENCE);
   assert.ok(inner.includes('주석을 달았어요') && inner.includes('안쪽 끝입니다'));
   assert.ok(!inner.includes('다시 밖입니다'));
   /* 바깥 블록 전체를 코드 블록 하나로 보므로 그 안의 해요체 문장은 코드 블록 검사에서 잡습니다. */
@@ -373,7 +388,7 @@ test('백틱 네 개로 연 코드 블록은 그 안의 백틱 세 개 줄에서
 test('물결표로 연 부분도 코드 블록으로 본다', () => {
   const doc = ['밖입니다.', '~~~', '안입니다.', '~~~', '다시 밖입니다.'].join('\n');
   assert.ok(!stripCode(doc).includes('안입니다'));
-  assert.ok(onlyFenced(doc, []).includes('안입니다'));
+  assert.ok(onlyFenced(doc).includes('안입니다'));
 });
 
 test('한 줄 안에서 백틱 세 개로 감싼 코드 뒤의 줄은 코드 블록으로 보지 않는다', () => {
@@ -447,7 +462,7 @@ test('등록되지 않은 도구는 보지 않는다', () => {
   assert.equal(toolFieldTexts('Bash', { command: '확인했어요' }, r).length, 0);
 });
 
-test('회귀: 자모가 분리된(NFD) 한글도 완성형과 똑같이 검사한다', () => {
+test('자모가 분리된(NFD) 한글도 완성형과 똑같이 검사한다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   const r = rulesOf([
     'double-passive: 보여=보이',
@@ -463,7 +478,7 @@ test('회귀: 자모가 분리된(NFD) 한글도 완성형과 똑같이 검사�
   assert.deepEqual(names(decomposed), names(composed), '자모가 분리된(NFD) 글의 검사 결과가 완성형과 다르게 나왔습니다');
 });
 
-test('회귀: 자모가 분리된(NFD) 한글을 한국어가 없는 글로 보지 않는다', () => {
+test('자모가 분리된(NFD) 한글을 한국어가 없는 글로 보지 않는다', () => {
   const r = rulesOf(['korean-required-min-chars: 20', 'register: 합니다체']);
   const decomposed = '이 문장은 한국어로 쓰였고 충분히 깁니다.'.normalize('NFD');
   assert.equal(names(checkText(decomposed, r, 'chat')).includes('korean-required'), false);
@@ -484,7 +499,7 @@ test('subagent prompt의 번역투와 이중피동을 잡는다', () => {
 });
 
 test('영어로 쓴 subagent prompt는 거부하지 않는다', () => {
-  /* 규칙을 어긴 한국어 prompt를 막는 것보다 영어 prompt를 통과시키는 것이 더 중요합니다. */
+  /* 규칙을 어긴 한국어 prompt를 차단하는 것보다 영어 prompt를 통과시키는 것이 더 중요합니다. */
   const r = rulesOf(['agent-tool-fields: Task.prompt', 'korean-required-min-chars: 20', 'register: 합니다체']);
   const input = { prompt: 'Read scripts/lib/text.mjs and report the sentence splitting contract in detail.' };
   assert.equal(checkToolCall('Task', input, r, 'doc').length, 0);
@@ -511,7 +526,7 @@ test('skip-globs에 든 경로는 문서인지 소스 파일인지 따지기 전
   assert.equal(targetForPath('a.png', r), null);
 });
 
-test('두 번 parse해도 목록 항목이 늘어나지 않는다', () => {
+test('두 번 parse해도 목록의 항목 수가 증가하지 않는다', () => {
   /* 기본값을 참조로 복사하면 다시 parse할 때 같은 배열에 항목을 또 넣으므로 위반 하나를 두 번 보고합니다. */
   const block = 'banned-address: 당신\nconjunctive-adverbs: 그러나';
   const a = parseRuleBlock(block);
@@ -530,7 +545,7 @@ test('대신 쓸 표현을 적지 않은 항목에는 고칠 안을 지어내지
   assert.equal(r.translationesePatterns.get('를 통해'), '');
   const v = checkText('로그를 통해 확인했습니다.', r, 'doc');
   assert.equal(v.length, 1);
-  assert.ok(!v[0].detail.includes('고칠 수도 있습니다'), '고칠 안을 지어내지 않아야 합니다');
+  assert.ok(!v[0].detail.includes('수정할 수도 있습니다'), '수정안을 지어내지 않아야 합니다');
 });
 
 test('값을 0으로 두면 그 규칙이 꺼진다', () => {
@@ -581,7 +596,7 @@ test('`A가 아니라 B`, `~라기보다`, `rather than`을 대조 구문 횟수
   }
 });
 
-test('회귀: `뿐만 아니라`처럼 내용을 덧붙이는 표현과 `다름이 아니라`는 대조 구문 횟수에 넣지 않는다', () => {
+test('`뿐만 아니라`처럼 내용을 덧붙이는 표현과 `다름이 아니라`는 대조 구문 횟수에 넣지 않는다', () => {
   /* 실제로 있었던 결함을 재현합니다. */
   for (const text of [
     '로그뿐만 아니라 지표도 확인했습니다.',

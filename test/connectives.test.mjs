@@ -35,7 +35,7 @@ test('`때문이다`, `때문이에요`로 끝난 이유 문장과 쉼표를 찍
   assert.equal(caught('값이 비었어요. 설정을 읽지 못했기 때문이에요. 그래서, 다시 읽어요.').length, 1);
 });
 
-test('실제 원인과 결과를 잇는 `그래서`도 이유 문장 바로 뒤에 오면 경고는 나오지만 막지는 않는다', () => {
+test('실제 원인과 결과를 잇는 `그래서`도 이유 문장 바로 뒤에 오면 경고는 나오지만 차단하지는 않는다', () => {
   const found = checkText('Test server가 멈췄기 때문입니다. 그래서 deploy가 하루 늦어졌습니다.', RULES, 'doc');
   assert.equal(found.filter((v) => v.rule === RULE).length, 1);
   assert.equal(blockingViolations(found).length, 0);
