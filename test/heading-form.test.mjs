@@ -463,7 +463,7 @@ test('PreToolUse hook은 원래 있던 제목 때문에 다른 줄을 고치는 
 });
 
 test('PreToolUse hook은 인라인 코드가 든 새 제목도 오류 한 건으로 보고한다', () => {
-  /* Hook은 바뀐 줄에서 인라인 코드를 지운 뒤 다시 검사합니다. 이때 큰따옴표 안에 든 말까지 같아야 두 검사의 보고를 같은 오류로 봅니다. 그래서 보고에 원문 제목을 그대로 보여 주면 같은 제목이 오류 두 건으로 나옵니다. */
+  /* 편집 전 파일에 제목 오류가 없으면 hook은 파일 전체를 검사한 결과와 바뀐 줄을 검사한 결과를 합쳐 보고합니다. 이때 두 결과의 큰따옴표 안에 든 말이 다르면 같은 제목이 오류 두 건으로 나옵니다. */
   const before = '# 안내\n\n설명입니다.\n';
   const found = newErrors(before, `${before}\n## \`npm\`으로 설치하기\n\n설치합니다.\n`, RULES, 'doc', 'docs/guide.md');
   assert.equal(found.filter((v) => v.rule === 'heading-form').length, 1, JSON.stringify(found));

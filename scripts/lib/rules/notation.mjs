@@ -190,8 +190,8 @@ function headingFormViolations(text, rules) {
     const ending = endings.find((candidate) => endsWithForm(words, candidate));
     if (ending === undefined) return;
     /*
-     * 보고에는 인라인 코드를 지운 제목 줄을 보여 줍니다. PreToolUse hook은 바뀐 줄에서 인라인 코드를 지운 뒤 다시 검사하고 큰따옴표 안의 말로 같은 오류인지 가립니다.
-     * 따라서 원문 제목을 보여 주면 인라인 코드가 든 제목 하나를 오류 두 건으로 보고합니다.
+     * 보고에는 인라인 코드를 지운 제목 줄을 보여 줍니다. PreToolUse hook은 큰따옴표 안의 말로 같은 오류인지 가립니다.
+     * 따라서 원문 제목을 보여 주면 제목의 인라인 코드만 변경해도 원래 있던 오류를 새로 발생한 오류로 봅니다.
      */
     const shown = line.trim().replace(/\s+/gu, ' ');
     out.push({

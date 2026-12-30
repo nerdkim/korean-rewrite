@@ -7,7 +7,7 @@ import { loadRules, projectRulesResolver } from '../lib/rules.mjs';
 import { GENERAL_READER_MARK, autoReplace, checkText, checkToolCall, formatToolViolations, formatViolations, blockingViolations, toolFieldTexts } from '../lib/check.mjs';
 import { koreanCommentsOf } from '../lib/comments.mjs';
 import { isGeneralReaderPath, targetForPath, toProjectRelative } from '../lib/targets.mjs';
-import { blankQuoteRegions, stripCode } from '../lib/text.mjs';
+import { blankQuoteRegions, stripCode, stripFences } from '../lib/text.mjs';
 import { lastUserPrompt, needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
 import { describeChanges, wordsIn } from '../lib/replace.mjs';
 import { wholeTextViolations } from '../lib/rules/composition.mjs';
@@ -145,12 +145,15 @@ export function replacedFields(toolName, toolInput, rules, request) {
   return { input: changes.length > 0 ? input : toolInput, changes };
 }
 
-/* 검사할 산문만 남긴 글입니다. 소스 파일에서는 주석 밖을, 문서에서는 인용 구간을 공백으로 바꾸고 어느 쪽이든 코드 블록과 인라인 코드도 공백으로 바꿉니다. 줄을 지우지 않으므로 줄 수는 그대로입니다. */
+/*
+ * 검사할 산문만 남긴 글입니다. 소스 파일에서는 주석 밖을, 문서에서는 인용 구간을 공백으로 바꾸고 어느 쪽이든 코드 블록도 공백으로 바꿉니다. 줄을 지우지 않으므로 줄 수는 그대로입니다.
+ * 인라인 코드는 남겨 두고 검사기(`checkText`)가 가리게 합니다. 검사기는 가리기 전의 글도 함께 보고 낱말이 첫머리에 있는지 판단합니다. 여기에서 미리 공백으로 바꾸면 검사기가 줄이나 문장의 첫머리에 쓴 인라인 코드 바로 뒤의 낱말을 첫머리로 잘못 봅니다.
+ */
 function proseLinesOf(text, target, path, rules) {
   const normalized = text.normalize('NFC');
-  if (target === 'comment') return stripCode(koreanCommentsOf(normalized, path)).split('\n');
+  if (target === 'comment') return stripFences(koreanCommentsOf(normalized, path)).split('\n');
   const prose = target === 'doc' ? blankQuoteRegions(normalized, rules.quoteMarker) : normalized;
-  return stripCode(prose).split('\n');
+  return stripFences(prose).split('\n');
 }
 
 /* 편집 전과 후의 글에서 앞에서부터 같은 줄과 뒤에서부터 같은 줄을 제외하고 남은 줄을 바뀐 줄로 봅니다. 들여쓰기나 줄 끝 공백만 다른 줄은 같은 줄로 봅니다. */
@@ -184,10 +187,11 @@ function generalReaderProse(lines, target, path, rules) {
 /*
  * 두 위반이 같은 위반인지 비교할 때 쓰는 키입니다. 규칙 이름과 설명에서 큰따옴표로 감싼 말(찾은 표현과 대신 쓸 말)만 씁니다.
  * 같은 위반이어도 검사한 범위에 따라 설명 끝에 붙거나 빠지는 문장이 있습니다. 처음 나온 음차에만 붙이는 안내가 그런 예입니다. 따라서 설명 전체는 쓰지 않습니다. 큰따옴표로 감싼 말이 없을 때만 설명 전체를 씁니다.
+ * 다만, 규칙이 비교할 값(`key`)을 따로 돌려주면 설명 대신 그 값을 씁니다. `colon` 규칙은 설명에 인라인 코드가 든 이름표를 보여 주므로 인라인 코드를 공백으로 바꾼 이름표를 따로 돌려줍니다.
  */
 function violationKey(v) {
   const quoted = v.detail.match(/"(?:[^"\\]|\\.)*"/g);
-  return `${v.rule}\n${quoted === null ? v.detail : quoted.join('\n')}`;
+  return `${v.rule}\n${v.key ?? (quoted === null ? v.detail : quoted.join('\n'))}`;
 }
 
 /* `found` 가운데 `known`에 없는 위반을 돌려줍니다. 키가 같은 위반이 여럿이면 개수까지 비교합니다. */
@@ -228,7 +232,8 @@ export function reviewNotes(before, after, rules, target, path) {
   const advisory = new Set(rules.advisoryRules ?? []);
   const pickWhole = (lines) => {
     if (target === 'comment') return [];
-    const text = lines.join('\n');
+    /* `checkText`를 거치지 않고 규칙 함수를 바로 호출하므로 인라인 코드를 여기에서 가립니다. */
+    const text = stripCode(lines.join('\n'));
     return [...wholeTextViolations(text, rules), ...punctuationViolations(text, rules).filter((v) => byFile(v.rule))].filter((v) => wanted.has(v.rule) && advisory.has(v.rule));
   };
   const whole = pickWhole(afterLines);

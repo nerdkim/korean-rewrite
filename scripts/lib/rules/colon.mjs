@@ -26,6 +26,9 @@ const TRAILER = /^(?:[A-Z][A-Za-z]*(?:-[A-Za-z]+)+|BREAKING[ -]CHANGE|Refs|Close
 const blank = (s) => s.replace(/[^\n]/gu, ' ');
 const bare = (s) => s.replace(/^\s*(?:(?:[-*+#]+|\d+[.)])\s+)*/u, '').replace(/[*_~]+/gu, '').trim();
 
+/* 줄의 `index` 자리에 있는 콜론 앞의 이름표입니다. 앞 문장과 앞 표 칸은 제외합니다. 닫히지 않은 괄호가 있으면 그 괄호 앞의 말도 제외합니다. */
+const labelBefore = (line, index) => bare(line.slice(0, index).split(/(?<=[.!?])\s+|\||\((?![^()]*\))/u).at(-1));
+
 /*
  * `raw`는 코드를 가리기 전의 글입니다. `labels`에는 사용자가 요청에 콜론을 붙여 쓴 이름표를 넘깁니다. 이 이름표 뒤의 콜론은 찾지 않습니다.
  * `comment`가 true이면 소스 주석으로 보고 `TODO:`처럼 한글 없이 쓴 이름표 뒤의 콜론도 찾지 않습니다.
@@ -35,6 +38,7 @@ export function findColons(text, rules, { raw = text, target = 'chat', comment =
   const prose = text.replace(/^---\n[\s\S]*?\n---(?=\n|$)/u, blank);
   const masked = NOTATIONS.reduce((out, re) => out.replace(re, blank), maskAddresses(stripQuoted(prose)));
   const rawLines = raw.split('\n');
+  const proseLines = prose.split('\n');
   const hits = [];
   let start = 0;
   masked.split('\n').forEach((line, i) => {
@@ -43,13 +47,13 @@ export function findColons(text, rules, { raw = text, target = 'chat', comment =
     if (!/[가-힣]/u.test(line) || /^\s*>/u.test(line)) return;
     for (const { index } of line.matchAll(COLON)) {
       const rawLine = rawLines[i] ?? line;
-      const label = bare(rawLine.slice(0, index).split(/(?<=[.!?])\s+|\||\((?![^()]*\))/u).at(-1));
+      const label = labelBefore(rawLine, index);
       const rest = bare(rawLine.slice(index + 1).split('|')[0]);
       const hangul = /[가-힣]/u.test(line.slice(0, index));
       if (labels.has(label) || (comment && !hangul)) continue;
       if ((target === 'commit' || target === 'post') && !hangul && ((i === 0 && COMMIT_TYPE.test(label)) || TRAILER.test(label))) continue;
       if (rules.colonExempt.includes(label) && !hasSentence(rest)) continue;
-      hits.push({ index: from + index, line: i + 1, label, sentence: SENTENCE_END.test(label), atEnd: rest.length === 0, heading: /^ {0,3}#{1,6}\s/u.test(rawLine) });
+      hits.push({ index: from + index, line: i + 1, label, proseLabel: labelBefore(proseLines[i], index), sentence: SENTENCE_END.test(label), atEnd: rest.length === 0, heading: /^ {0,3}#{1,6}\s/u.test(rawLine) });
     }
   });
   return hits;
@@ -70,11 +74,15 @@ function adviceFor(hits) {
   return '`검증: 통과`를 `검증을 통과했습니다`로 쓰는 것처럼 콜론 없이 문장으로 씁니다.';
 }
 
+const shorten = (label) => (label.length > MAX_SHOWN ? `…${label.slice(-MAX_SHOWN)}` : label);
+
 export function colonViolations(text, rules, options) {
   const byLine = new Map();
   for (const hit of findColons(text, rules, options)) byLine.set(hit.line, [...(byLine.get(hit.line) ?? []), hit]);
   return [...byLine].map(([line, hits]) => {
-    const labels = hits.map(({ label }) => JSON.stringify(label.length > MAX_SHOWN ? `…${label.slice(-MAX_SHOWN)}` : label)).join(', ');
-    return { rule: 'colon', detail: `${labels} 뒤에 콜론을 썼습니다. ${adviceFor(hits)}`, line };
+    const labels = hits.map(({ label }) => JSON.stringify(shorten(label))).join(', ');
+    /* PreToolUse hook은 이 값으로 편집 전에도 있던 위반인지 판단합니다. 인라인 코드가 든 이름표로 비교하면 명령이나 파일 이름만 변경해도 새 위반으로 보므로 인라인 코드를 공백으로 바꾼 이름표를 씁니다. 다만, 이름표 가운데에 든 인라인 코드의 길이가 달라지면 새 위반으로 봅니다. */
+    const key = hits.map(({ proseLabel }) => shorten(proseLabel)).join('\n');
+    return { rule: 'colon', detail: `${labels} 뒤에 콜론을 썼습니다. ${adviceFor(hits)}`, line, key };
   });
 }

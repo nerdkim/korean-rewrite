@@ -236,6 +236,40 @@ test('편집 전 파일에서 한 건도 나오지 않던 규칙의 오류는 �
   assert.deepEqual(found.map((v) => [v.rule, v.line]), [['banned-char', 4]]);
 });
 
+test('바뀐 줄이 인라인 코드로 시작하고 바로 뒤에 소문자 영어 낱말이 와도 그 낱말을 첫머리로 보지 않는다', () => {
+  /* 편집한 뒤의 파일에 오류가 하나라도 있으면 hook은 바뀐 줄만 다시 검사합니다. 이때 hook이 인라인 코드를 미리 공백으로 바꾸면 검사기가 바로 뒤의 낱말을 첫머리로 봅니다. 아래 문서와 소스 주석에 추가한 줄은 파일 전체를 검사하면 오류가 없으므로 바뀐 줄만 검사해도 오류가 없어야 합니다. */
+  const before = 'release를 준비합니다.\n\n- 첫 항목입니다.\n';
+  assert.deepEqual(newErrors(before, `${before}- \`korean-rewrite\` skill의 참고 파일은 세 개입니다.\n`, RULES, 'doc', 'docs/a.md'), []);
+  const source = '// release를 준비합니다.\nconst a = 1;\n';
+  assert.deepEqual(newErrors(source, source.replace('const', '// `korean-rewrite` skill을 호출합니다.\nconst'), RULES, 'comment', 'src/a.js'), []);
+  /* 바뀐 줄의 첫머리에 소문자로 쓴 영어 낱말은 차단합니다. */
+  const found = newErrors(before, `${before}- commit하기 전에 test를 실행합니다.\n`, RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['lowercase-start', 4]]);
+});
+
+test('이름표에 인라인 코드가 들어 있으면 콜론 오류를 한 건만 보고하고 이름표 전체를 보여 준다', () => {
+  const found = newErrors('설명입니다.\n', '설명입니다.\n\n`npm` 검증: 통과\n', RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 3]]);
+  assert.match(found[0].detail, /^"`npm` 검증" 뒤에 콜론/);
+});
+
+test('인라인 코드로만 쓴 이름표를 변경하거나 제목 속 인라인 코드를 변경해도 원래 있던 오류를 새로 발생한 오류로 보지 않는다', () => {
+  const before = '# 명령\n\n- `npm run install-to -- --target <경로>`: 파일 설치\n- `npm test`: Test 실행\n\n## `npm`으로 설치하기\n';
+  assert.deepEqual(newErrors(before, before.replaceAll('npm', 'pnpm'), RULES, 'doc', 'docs/a.md'), []);
+  /* 같은 형식의 줄을 새로 추가하면 차단합니다. */
+  const found = newErrors(before, before.replace('Test 실행\n', 'Test 실행\n- `npm run doctor`: 설치 상태 확인\n'), RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 5]]);
+});
+
+test('콜론으로 끝난 긴 문장의 앞부분만 변경하면 원래 있던 오류를 새로 발생한 오류로 보지 않는다', () => {
+  /* Hook은 이름표의 끝 30자만 비교합니다. 인라인 코드도 공백으로 바꾸어 길이에 포함합니다. */
+  const before = '이미 사용하는 프로젝트에 설치 명령을 실행하면 새로 생성되는 파일과 변경되는 파일은 다음과 같습니다:\n\n이미 설치한 프로젝트에서는 `node scripts/install.mjs --target <경로>`로 다시 설치합니다:\n';
+  assert.deepEqual(newErrors(before, before.replaceAll('이미', '현재'), RULES, 'doc', 'docs/a.md'), []);
+  /* 콜론 바로 앞의 말을 변경하면 차단합니다. */
+  const found = newErrors(before, before.replace('다음과 같습니다', '아래와 같습니다'), RULES, 'doc', 'docs/a.md');
+  assert.deepEqual(found.map((v) => [v.rule, v.line]), [['colon', 1]]);
+});
+
 /* 이번 편집으로 새로 발생한 오류가 없으면 파일 쓰기를 차단하지 않습니다. 새로 쓴 부분이 review-rules에 든 규칙에 걸리면 Claude에게만 알립니다. */
 
 test('새로 쓴 문서에 번역투로 보이는 곳이 있으면 쓰기를 차단하지 않고 Claude에게 알린다', () => {
@@ -371,6 +405,13 @@ test('기존 코드 블록 안에 쓴 글의 경고는 Claude에게 알리지 �
     old_string: '예시입니다.', new_string: '예시를 바꾸는 것이 가능합니다.',
   });
   assert.deepEqual(rulesOf(before, after), []);
+});
+
+test('글 전체를 보는 규칙으로 검사할 때도 인라인 코드 안에 쓴 글은 경고로 알리지 않는다', () => {
+  const after = '검사기는 `(즉, 기한이 지났습니다)`와 `(참고로, 접수는 금요일에 마감합니다)`를 찾습니다.\n';
+  assert.deepEqual(rulesOf('', after), []);
+  /* 인라인 코드로 감싸지 않으면 알립니다. */
+  assert.deepEqual(rulesOf('', after.replaceAll('`', '')), ['parenthetical-note']);
 });
 
 test('인용 구간 안에 옮겨 적은 글의 경고는 Claude에게 알리지 않는다', () => {

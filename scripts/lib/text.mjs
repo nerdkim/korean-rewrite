@@ -56,11 +56,7 @@ function fenceLines(lines) {
 
 /* 코드 블록과 인라인 코드를 공백으로 바꿉니다. */
 export function stripCode(text) {
-  const lines = text.split('\n');
-  const marks = fenceLines(lines);
-  return lines
-    .map((line, i) => (marks[i].kind === 'text' ? line : blank(line)))
-    .join('\n')
+  return stripFences(text)
     /* 한 줄 안에서 백틱 세 개로 감싼 코드입니다. */
     .replace(/```[^\n]*?```/g, blank)
     .replace(/`[^`\n]*`/g, blank);
