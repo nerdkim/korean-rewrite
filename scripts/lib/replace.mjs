@@ -1,6 +1,7 @@
 /* 규칙 문서에서 자동으로 바꾸기로 정한 낱말을 글에서 찾아 바꿉니다. `auto-replace-rules`에 적은 규칙은 검사기도 같은 함수로 찾습니다. 그래서 따옴표 안이나 주소처럼 바꾸지 않는 곳은 검사기도 이 규칙의 오류로 보고하지 않습니다. */
 import { koreanCommentsOf } from './comments.mjs';
 import { findVerbs, targetWord } from './conjugate.mjs';
+import { findClosingAdverbs } from './rules/closing.mjs';
 import { findColons, labelsIn } from './rules/colon.mjs';
 import { isSubject } from './rules/native.mjs';
 import { findTableWords, isSentenceStart } from './rules/terms.mjs';
@@ -14,6 +15,7 @@ export const REPLACE_TABLES = {
   transliteration: 'bannedTransliteration',
   'work-expression': 'workExpressions',
   'past-tense': 'pastTenseForms',
+  'closing-adverb': 'closingAdverbs',
   colon: 'colonExempt',
 };
 
@@ -332,6 +334,15 @@ function hitsOf(rule, text, masked, rules, target, options) {
     return findColons(masked, rules, { raw: text, target, labels: labelsIn(options.request, rules) }).filter(({ atEnd }) => atEnd)
       .map(({ index, sentence }) => ({ from: text[index], to: sentence ? '.' : '', index, label: [':', sentence ? '.' : ''] }));
   }
+  if (rule === 'closing-adverb') {
+    /* 규칙 문서에서 대신 쓸 말을 비운 부사만 삭제합니다. 뒤에 붙은 쉼표와 공백도 함께 삭제합니다. 문장 첫머리에서 삭제하면 이어지는 영어 낱말의 첫 글자를 대문자로 변경합니다. */
+    return findClosingAdverbs(masked, rules).filter(({ right }) => right.length === 0).map(({ word, index }) => {
+      const from = word + /^,?[ \t]*/u.exec(text.slice(index + word.length))[0];
+      const next = text[index + from.length] ?? '';
+      const shown = shownAt(text, index, next, rules);
+      return { from: shown === next ? from : from + next, to: shown === next ? '' : shown, index, label: [word, ''] };
+    });
+  }
   const table = rules[REPLACE_TABLES[rule]] ?? new Map();
   if (table.size === 0) return [];
   if (rule === 'transliteration') {
@@ -486,5 +497,5 @@ export function describeChanges(changes, where) {
     merged.set(key, { from, to, count: (merged.get(key)?.count ?? 0) + count });
   }
   const list = [...merged.values()].map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ');
-  return `Hook이 ${where}의 낱말을 규칙 문서에 정한 대로 변경했습니다(${list}). 도구는 변경한 글로 실행됩니다.`;
+  return `Hook이 ${where}의 표현을 규칙 문서에 정한 대로 변경했습니다(${list}). 도구는 변경한 글로 실행됩니다.`;
 }

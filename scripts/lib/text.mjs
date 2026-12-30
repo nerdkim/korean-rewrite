@@ -167,12 +167,16 @@ function isDecorationLine(trimmed) {
   return trimmed.length >= 3 && !/[\p{L}\p{N}]/u.test(trimmed);
 }
 
+/* 책과 논문의 제목을 적는 `「」`와 `『』` 안을 공백으로 바꿉니다. */
+export function maskTitles(text) {
+  return text.replace(/[「『][^」』\n]*[」』]/g, blank);
+}
+
 /* 따옴표 안을 공백으로 바꿉니다. */
 export function stripQuoted(text) {
-  return text
+  return maskTitles(text)
     .replace(/"[^"\n]*"/g, blank)
     .replace(/“[^”\n]*”/g, blank)
-    .replace(/[「『][^」』\n]*[」』]/g, blank)
     .replace(/'[^'\n]*'/g, (m) => (HANGUL_SYLLABLE.test(m) ? blank(m) : m));
 }
 
@@ -309,7 +313,7 @@ export function hangulLength(text) {
   return (text.match(/[가-힣]/gu) ?? []).length;
 }
 
-/* 밀도가 한도를 넘었는지 봅니다. 밀도 규칙 여섯 개가 함께 씁니다. */
+/* 밀도가 한도를 넘었는지 봅니다. 밀도를 확인하는 규칙이 함께 씁니다. */
 export function overDensity(count, size, limit, rules) {
   if (limit <= 0 || size <= 0) return null;
   if (count < rules.densityRuleFloor) return null;

@@ -166,7 +166,7 @@ test('`loanword-spelling`과 IT 용어 표가 같은 낱말을 서로 다르게 
 
 /* ---------------------------------------------------------------------------  번역투 목록  --------------------------------------------------------------------------- */
 
-test('정상 용법인 `~에 대한`, 경로를 뜻하는 `~을 통해`, 근거를 뜻하는 `~에 의해`, 모임을 치르는 `가지다`, `말해지다`는 잡지 않는다', () => {
+test('정상 용법인 `~에 대한`, 경로를 뜻하는 `~을 통해`, 근거를 뜻하는 `~에 의해`, `말해지다`는 잡지 않는다', () => {
   for (const text of [
     '요청에 대한 응답 형식입니다.',
     '기존 model ID에 대한 요청은 그대로 처리합니다.',
@@ -174,19 +174,46 @@ test('정상 용법인 `~에 대한`, 경로를 뜻하는 `~을 통해`, 근거�
     '로그인은 SSO를 통하여 처리합니다.',
     '개인정보는 법에 의해 보호받습니다.',
     '이 요청은 약관에 의하여 거절됩니다.',
-    '어제 간담회를 가졌습니다.',
-    '어제 설계 회의를 가졌습니다.',
     '생각이나 이야기 따위가 말해지다.',
   ]) {
     assert.deepEqual(caught(text, ['translationese', 'double-passive']), [], text);
   }
 });
 
-test('필요성을 말하는 `~할 필요가 있다`, 조건을 말하는 `~할 경우`, `에서의`도 정상 용법이므로 잡지 않는다', () => {
-  /* Skill이 고치지 말라고 한 표현입니다. 검사기가 이 표현에 경고를 내면 PreToolUse hook이 Claude에게 다시 살펴보라고 알립니다. */
-  for (const text of ['오류가 발생할 경우에는 API로 확인합니다.', '확인할 필요가 있습니다.', '운영 환경에서의 부하']) {
-    assert.deepEqual(caught(text, ['translationese']), [], text);
+test('업무 글에 더 알맞은 말이 있는 `~할 필요가 있다`, `에서의`, `~에 있어서`, 출처를 뜻하는 `~로부터`, 현재나 앞으로의 일을 말하는 `-게 되다`는 경고로 알린다', () => {
+  for (const [text, advice] of [
+    ['권한을 확인할 필요가 있습니다.', /`~해야 합니다`로 씁니다/],
+    ['매장에서의 판매가 증가했습니다.', /`매장 판매`로 쓰고/],
+    ['해외로의 진출을 준비합니다.', /`해외 진출`로 씁니다/],
+    ['설계에 있어서 비용이 중요합니다.', /"~에서", "~할 때" 가운데 문맥에 맞는 말로/],
+    ['API를 설계함에 있어 비용을 확인합니다.', /"~할 때"처럼/],
+    ['거래처로부터 받은 계약서를 확인합니다.', /보낸 사람은 `~에게서`로 쓰고 출처는 `~에서`로 씁니다/],
+    ['Server로부터 응답을 받습니다.', /출처는 `~에서`로 씁니다/],
+    ['비용이 증가하게 됩니다.', /`-게 되다`를 빼고 씁니다/],
+    ['설정을 변경하게 되면 알립니다.', /`-게 되다`를 빼고 씁니다/],
+  ]) {
+    const found = caught(text, ['translationese']);
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].severity, 'warning', text);
+    assert.match(found[0].detail, advice, text);
   }
+});
+
+test('필요한지를 묻는 `~할 필요가 있는지`, 조건을 말하는 `~할 경우`, 무엇이 있다는 뜻의 `있어서`, 기준점을 뜻하는 `~로부터`, `하다`와 `지다`가 아닌 동사에 붙은 `-게 되었다`는 알리지 않는다', () => {
+  for (const text of [
+    '재시작할 필요가 있는지 확인합니다.', '오류가 발생할 경우에는 API로 확인합니다.', '승인이 필요할 경우 연락합니다.', '재고가 창고에 있어서 바로 보냈습니다.',
+    '계약일로부터 7일 안에 반납합니다.', '수령일로부터 7일 내에 신고합니다.', '거래처에서 받은 계약서를 확인합니다.', 'v2로 옮기게 되었습니다.',
+  ]) assert.deepEqual(caught(text, ['translationese']), [], text);
+});
+
+test('모임을 치른다는 뜻으로 쓴 `가지다`는 경고로 알리고 물건을 지니거나 관심을 두는 `가지다`는 알리지 않는다', () => {
+  for (const text of ['어제 간담회를 가졌습니다.', '어제 설계 회의를 가졌습니다.', '오후에 간담회를 가집니다.']) {
+    const found = caught(text, ['literal-verb']);
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].severity, 'warning', text);
+    assert.match(found[0].detail, /"진행합니다"/, text);
+  }
+  for (const text of ['신분증을 가지고 오십시오.', '이 주제에 관심을 가졌습니다.', '어제 간담회를 진행했습니다.', '회의를 마쳤습니다.']) assert.deepEqual(caught(text, ['literal-verb', 'translationese']), [], text);
 });
 
 test('동작 명사에 붙은 `~을 통해`와 행위자를 붙인 `~에 의해`는 경고로 알린다', () => {
@@ -220,7 +247,7 @@ test('누가 했는지 밝히지 않은 `이루어지다`, 단정을 피하는 `
     assert.equal(found.length, 1, text);
     assert.equal(found[0].severity, 'warning', text);
   }
-  for (const text of ['두 회사의 합의가 이루어졌습니다.', '많은 분이 관심을 가지는 주제입니다.', '오후에 간담회를 가집니다.', '문학의 갈래를 설명합니다.', '담당자라고 합니다.']) assert.deepEqual(caught(text, ['translationese']), [], text);
+  for (const text of ['두 회사의 합의가 이루어졌습니다.', '많은 분이 관심을 가지는 주제입니다.', '문학의 갈래를 설명합니다.', '담당자라고 합니다.']) assert.deepEqual(caught(text, ['translationese']), [], text);
 });
 
 test('`translationese-patterns`의 한 항목에 여러 구절을 적으면 가장 앞에 나온 구절 하나만 알린다', () => {
@@ -243,6 +270,32 @@ test('영어 표현을 그대로 옮긴 구절은 활용형까지 찾아 경고�
     assert.equal(found[0].severity, 'warning', text);
     assert.ok(found[0].detail.includes(JSON.stringify(shown)), `${text}: ${found[0].detail}`);
   }
+});
+
+test('영어의 형용사와 명사를 낱말 그대로 옮긴 `강력한 근거` 같은 구절과, 앞의 낱말을 동사로 쓰면 되는 `수정을 진행하다`도 경고로 알린다', () => {
+  for (const [text, advice] of [
+    ['담당자가 강력한 근거를 제시했습니다.', '무엇을 근거로 하는지 씁니다'], ['견고한 증거를 확보했습니다.', '무엇을 근거로 하는지 씁니다'], ['두 시스템의 매끄러운 연결을 확인했습니다.', '실제 동작을 씁니다'],
+    ['비용과 품질의 섬세한 균형을 맞췄습니다.', '무엇을 고려했는지 씁니다'], ['이 장비는 업계의 게임 체인저입니다.', '무엇이 어떻게 달라졌는지 씁니다'], ['교육으로 역량을 키울 수 있었습니다.', '`~할 수 있었습니다`를 빼고'],
+    ['설정 수정을 진행했습니다.', '앞의 낱말을 동사로 씁니다'], ['단체 예약을 수행했습니다.', '`예약합니다`처럼 동사로 씁니다'], ['새 제도가 피해를 가져왔습니다.', '무엇이 어떻게 달라지는지 씁니다'], ['새 요금제는 고객에게 혜택을 선사합니다.', '제공합니다'],
+  ]) {
+    const found = caught(text, ['literal-verb']);
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].severity, 'warning', text);
+    assert.ok(found[0].detail.includes(advice), `${text}: ${found[0].detail}`);
+  }
+  for (const text of ['바람이 강력하게 불었습니다.', '근거를 제시했습니다.', '공사를 진행했습니다.', '회의를 진행했습니다.', '창문을 닫았습니다.', '설정을 수정했습니다.', '작업을 수행하는 agent입니다.']) assert.deepEqual(caught(text, ['literal-verb']), [], text);
+});
+
+test('겹쳐 쓴 조사, `~에 관하여`, 사물에 붙인 `-들`, `그것`과 `그녀`는 경고로 알리고 여러 사람을 가리키는 `-들`과 `앞으로의`는 알리지 않는다', () => {
+  for (const text of ['자동화로의 전환을 준비합니다.', '측정 결과들을 정리했습니다.', '그것은 설정 파일입니다.', '그녀는 담당자입니다.', '수출에 관하여 논의했습니다.']) assert.equal(caught(text, ['translationese']).length, 1, text);
+  for (const text of ['고객들에게 안내했습니다.', '학생들이 신청했습니다.', '앞으로의 일정을 공유합니다.', '경로의 권한을 확인합니다.', '측정 결과를 정리했습니다.']) assert.deepEqual(caught(text, ['translationese']), [], text);
+});
+
+test('원문 그대로 적어야 하는 책과 논문의 제목에서는 번역투와 직역 표현을 찾지 않는다', () => {
+  const rules = ['translationese', 'literal-verb'];
+  for (const text of ['「매장에서의 고객 응대」를 읽었습니다.', '『변화를 가져온 기업들』을 인용했습니다.']) assert.deepEqual(caught(text, rules), [], text);
+  assert.equal(caught('「매장에서의 고객 응대」에서 매장에서의 판매를 다룹니다.', rules).length, 1, '제목 밖에 쓴 말은 알립니다');
+  assert.equal(caught('"매장에서의 판매"라고 적었습니다.', rules).length, 1, '따옴표 안에 쓴 말은 알립니다');
 });
 
 test('같은 직역 표현이라도 함께 쓴 말에 어울리는 표현을 안내한다', () => {
@@ -310,8 +363,16 @@ test('병렬로 나눈 작업을 `갈래`로 부른 문장은 경고로 알리�
 });
 
 test('하나에서 갈라져 나간 부분을 뜻하는 `갈래`, 부사 `갈래갈래`, 인라인 코드 안의 `갈래`는 알리지 않는다', () => {
-  for (const text of ['원인이 두 갈래로 나뉩니다.', '미해결 issue는 네 갈래로 나눕니다.', '길이 세 갈래로 갈라집니다.', '갈래가 나뉜 뒤로 따로 관리합니다.', '글의 갈래를 나눠 정리했습니다.', '종이가 갈래갈래 찢어졌습니다.', '`갈래` 대신 subagent라고 씁니다.']) {
-    assert.deepEqual(caught(text, ['translationese']), [], text);
+  for (const text of ['길이 두 갈래로 나뉩니다.', '등산로는 네 갈래로 나뉩니다.', '미해결 issue는 네 갈래로 나눕니다.', '길이 세 갈래로 갈라집니다.', '갈래가 나뉜 뒤로 따로 관리합니다.', '글의 갈래를 나눠 정리했습니다.', '종이가 갈래갈래 찢어졌습니다.', '`갈래` 대신 subagent라고 씁니다.']) {
+    assert.deepEqual(caught(text, ['translationese', 'figurative']), [], text);
+  }
+});
+
+test('원인이나 의견의 수를 `갈래`로 말한 문장은 비유 표현으로 알린다', () => {
+  for (const text of ['원인이 두 갈래로 나뉩니다.', '의견이 세 갈래로 나뉩니다.']) {
+    const found = caught(text, ['figurative']);
+    assert.equal(found.length, 1, text);
+    assert.equal(found[0].severity, 'warning', text);
   }
 });
 

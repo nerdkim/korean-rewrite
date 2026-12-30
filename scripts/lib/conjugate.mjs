@@ -34,6 +34,75 @@ const AFTER = {
   noun: /^(?:이|가|을|를|은|는|의|에|도|만|과|와|으로|로|까지|부터|입니다|이며|이고|이나)?$/u,
 };
 
+/* 명사를 꾸미는 활용형을 찾을 동사의 어간입니다. `정보는`, `재고를`처럼 조사가 붙은 명사와 활용형이 같아지는 동사는 적지 않습니다. `만들다`는 `만드는`, `만든`으로 활용하므로 `만드`로 적습니다. */
+const MODIFIER_STEMS = [
+  '보내 나오 들어오 가져오 불러오 들어가 보이 생기 걸리 나타나 늘어나 일어나 벗어나 드러나 끝나 만드 줄어드 가리키 시키 쓰 바꾸 바뀌 고치 지우 옮기 남기 넘기 맡기 맞추 갖추 멈추 다루',
+  '적히 마치 거치 밝히 붙이 늘리 줄이 올리 내리 알리 열리 모이 모으 빌리 채우 비우 세우 이루 미치 이어지 달라지 높아지 낮아지 많아지 길어지 늦어지 떨어지 없어지 사라지 커지 받 맡 찾 얻 넣 놓 읽 않 있 없',
+].join(' ').split(' ');
+
+/* `보내는`, `보낸`, `보낼`과 `받는`, `받은`, `받을`처럼 명사를 꾸미는 활용형입니다. */
+const modifierForms = (stem) => [`${stem}는`, ...(syllable(stem.at(-1)).final === 0 ? [withLast(stem, { final: FINALS.n }), withLast(stem, { final: FINALS.l })] : [`${stem}은`, `${stem}을`])];
+
+/* 뒤에 오는 명사를 꾸미는 동사와 형용사의 활용형입니다. `목적은`, `의료진`처럼 끝 글자만 같은 말은 찾지 않습니다. */
+const MODIFIER = new RegExp(`(?:하는|되는|[높낮많]은|${MODIFIER_STEMS.flatMap(modifierForms).join('|')})$|^[남적]은$|[가-힣](?:된|될|할|던|한)$|[가-힣](?<![추사촉증부승매직지후선전행정돌약포개급료영구원재발수필연작])진$`, 'u');
+
+/* `제한`, `권한`, `역할`처럼 끝 글자만 같은 명사, `대한`, `위한`처럼 조사와 비슷하게 쓰는 말, `주된`, `오래된`처럼 굳어진 말입니다. */
+const NOT_MODIFIER = /^(?:제한|권한|기한|무한|최소한|최대한|또한|한한|북한|남한|상한|하한|시한|극한|주한|방한|역할|분할|관할|대한|관한|위한|통한|의한|인한|비롯한|포함한|제외한|주된|오래된|잘못된|귀하는|부하는|지하는|이하는)$/u;
+
+/* `접근권한`, `유통기한`처럼 붙여 쓴 합성어입니다. `이야기한`, `자동결제한`, `재구분할`처럼 끝 글자가 같은 활용형은 제외합니다. */
+const COMPOUND_NOUN = /[가-힣A-Za-z0-9]{2}(?:권한|(?<!이야)기한|역할|(?<![결삭해공면통배규억강복전자])제한|(?<![구배처충양세안])분할)$/u;
+
+/* 어절이 뒤에 오는 명사를 꾸미는 활용형인지 봅니다. */
+export const isModifier = (word) => MODIFIER.test(word) && !NOT_MODIFIER.test(word) && !COMPOUND_NOUN.test(word);
+
+/* 요청이나 인사를 끝맺는 말입니다. 명사형으로 변경하면 뜻이 달라지므로 변경하지 않습니다. */
+const REQUEST_ENDING = /(?:바랍|드립|부탁합|부탁해|감사합|감사해|고맙습|고마워|죄송합|죄송해|미안합|미안해)/u;
+
+/* 어미 앞에서 `ㄹ` 받침이 사라진 어간의 명사형입니다. `만듭니다`는 `만듦`으로 씁니다. */
+const RIEUL_NOUNS = { 듭: '듦', 엽: '엶', 풉: '풂', 겁: '걺', 답: '닮', 압: '앎', 돕: '돎', 팝: '팖', 늡: '늚', 깁: '긺', 멉: '멂', 밉: '밂' };
+
+/* 받침이 달라지는 어간의 명사형입니다. `짓습니다`는 `지음`으로 씁니다. */
+const IRREGULAR_NOUNS = { 짓: '지음', 잇: '이음', 낫: '나음', 붓: '부음', 긋: '그음', 듣: '들음', 걷: '걸음', 싣: '실음', 닫: '닫음' };
+
+/* 받침 `ㅂ`이 그대로 남는 어간입니다. 나머지는 `어렵습니다`를 `어려움`으로 쓰는 것처럼 받침이 사라집니다. */
+const REGULAR_B = '좁잡뽑씹접집입꼽업';
+
+/* `[끝부분, 명사형]` 목록입니다. 앞에 적은 항목부터 확인합니다. */
+const NOUN_ENDINGS = [
+  [/(?:하겠습니다|하겠어요|할게요)$/u, '할 예정임'],
+  [/(?:되겠습니다|되겠어요)$/u, '될 예정임'],
+  [/(?:하였습니다|했습니다|합니다|하였어요|했어요|해요|하였음|했음)$/u, '함'],
+  [/(?:되었습니다|됐습니다|됩니다|되었어요|됐어요|되어요|돼요|되었음|됐음)$/u, '됨'],
+  [/(?:아니에요|아니예요|아닙니다)$/u, '아님'],
+  [/(?:입니다|이에요|예요)$/u, '임'],
+];
+
+/*
+ * 합니다체나 해요체로 끝난 어절을 명사형으로 변경합니다. `수정하였습니다`는 `수정함`으로, `남았습니다`는 `남았음`으로 변경합니다.
+ * 변경할 끝부분(`from`)과 대신 쓸 말(`to`)을 돌려줍니다. 명사형으로 변경할 수 없는 어절이면 null입니다.
+ */
+export function nominalForm(word) {
+  if (REQUEST_ENDING.test(word)) return null;
+  for (const [ending, to] of NOUN_ENDINGS) {
+    const m = ending.exec(word);
+    if (m !== null) return { from: m[0], to };
+  }
+  const stem = /^(.*[가-힣])(?:습니다|[아어]요)$/u.exec(word)?.[1];
+  if (stem !== undefined) {
+    const last = stem.at(-1);
+    const { final } = syllable(last);
+    const from = word.slice(stem.length - 1);
+    if (final === 0 || '그렇이렇저렇어떻'.includes(stem.slice(-2))) return null;
+    if (IRREGULAR_NOUNS[last] !== undefined) return { from, to: IRREGULAR_NOUNS[last] };
+    if (final === FINALS.l) return { from, to: withLast(last, { final: FINALS.lm }) };
+    if (final === FINALS.b && !REGULAR_B.includes(last)) return { from, to: `${withLast(last, { final: 0 })}움` };
+    return { from: from.slice(1), to: '음' };
+  }
+  const plain = /([가-힣])니다$/u.exec(word)?.[1];
+  if (plain === undefined || syllable(plain).final !== FINALS.b) return null;
+  return { from: `${plain}니다`, to: RIEUL_NOUNS[plain] ?? withLast(plain, { final: FINALS.m }) };
+}
+
 /* 다음 어절이 `않다`인지 봅니다. */
 const NEXT_IS_NOT = /^\s+않/u;
 

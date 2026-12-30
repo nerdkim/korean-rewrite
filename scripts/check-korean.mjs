@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { isEntryPoint, nestedProject, projectRoot, rulesDocLabel, rulesDocPath, toolRoot } from './lib/paths.mjs';
 import { loadRules, projectRulesResolver, withRegister } from './lib/rules.mjs';
 import { autoReplace, checkFile, checkText, formatViolations, listCheckableFiles, blockingViolations } from './lib/check.mjs';
+import { usesNominalEnding } from './lib/commit.mjs';
 import { changeLabel } from './lib/replace.mjs';
 import { targetForPath, TARGETS, toProjectRelative } from './lib/targets.mjs';
 import { writeOut } from './lib/output.mjs';
@@ -19,14 +20,14 @@ export function rules() {
   return loadRules(rulesDocPath(PROJECT_ROOT));
 }
 
-/* 글 길이를 늘리려고 끼워 넣는 문장입니다. 밀도 한도에 더하는 여유(`density-margin`)를 확인하는 케이스에서 씁니다. */
-const FILLER = '상태를 다시 확인했습니다. ';
+/* 글 길이를 늘리려고 끼워 넣는 문단입니다. 밀도 한도에 더하는 여유(`density-margin`)를 확인하는 케이스에서 씁니다. 문장 길이가 모두 비슷하거나 같은 말로 끝난 문장이 네 개 이상 이어지면 다른 규칙에 걸립니다. 그래서 길이가 다른 문장 두 개만 씁니다. */
+const FILLER = '\n\n상태를 다시 확인했습니다. 결과가 지난주와 달라졌으므로 같은 조건에서 다시 실행하고 두 결과의 차이를 표로 정리했습니다.';
 
 /* 연결어미 뒤 쉼표가 네 번 나오는 글을 만듭니다. */
 const connectiveCommas = (gap) =>
-  ['값을 확인했고, 결과를 적었습니다.', 'Deploy를 마쳤고, 보고를 올렸습니다.', 'Log를 읽었고, 원인을 찾았습니다.', '문서를 고쳤고, 검사를 돌렸습니다.'].join(
-    ` ${FILLER.repeat(gap)}`,
-  );
+  ['값을 확인했고, 결과를 적었습니다.', 'Deploy를 마쳤고, 보고를 올렸습니다.', 'Log를 읽었고, 원인을 찾았습니다.', '문서를 고쳤고, 검사를 돌렸습니다.']
+    .map((sentence) => `${sentence}${FILLER.repeat(gap)}`)
+    .join('\n\n');
 
 /* 자체 검사 케이스입니다. */
 export const SELF_CHECK_CASES = [
@@ -36,7 +37,7 @@ export const SELF_CHECK_CASES = [
   ['해요체로 쓴 요청은 위반', '값을 직접 입력해 주세요.', true, 'chat'],
   ['같은 요청을 맞는 말투로 쓰면 통과', '값을 직접 입력해 주시기 바랍니다.', false, 'chat'],
   ['굳어진 인사말은 해요체여도 통과', '안녕하세요. 확인해 보겠습니다.', false, 'chat'],
-  /* 명령형과 요청형을 가르는 두 케이스입니다. */
+  /* 명령형과 요청형을 구분하는 두 케이스입니다. */
   ['`주다` 없는 명령형은 위반', '결과를 확인하십시오.', true, 'chat'],
   ['`주다`가 붙은 요청형은 통과', '값을 입력해 주십시오.', false, 'chat'],
   ['`~할 수 있습니다`로 권하는 문장은 통과', '스크린샷을 더 찍으실 수 있습니다.', false, 'chat'],
@@ -147,8 +148,8 @@ export const SELF_CHECK_CASES = [
   ['따옴표로 옮겨 적은 남의 말은 통과', '사용자가 "값을 직접 입력해 주세요"라고 하셨습니다.', false, 'chat'],
 
   /* --- 밀도 한도에 더하는 여유 ---  두 케이스 모두 연결어미 뒤 쉼표가 네 번 나옵니다. */
-  ['짧은 글에서는 적은 횟수도 잡는다', connectiveCommas(3), true, 'doc'],
-  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(12), false, 'doc'],
+  ['짧은 글에서는 적은 횟수도 잡는다', connectiveCommas(1), true, 'doc'],
+  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(3), false, 'doc'],
 
   /* 대조 구문 밀도를 보는 케이스입니다. `뿐만 아니라`처럼 내용을 덧붙이는 표현은 계산에 넣지 않습니다. */
   [
@@ -207,17 +208,23 @@ export const SELF_CHECK_CASES = [
   ['라고 생각되다의 활용형', '그것이 원인이라고 생각됩니다.', true, 'doc'],
   ['하지 않으면 안 되다의 활용형', '지금 반영하지 않으면 안 됩니다.', true, 'doc'],
   ['`위치하다` 대신 `있다`로 쓰면 통과', '이 값은 서울 region에 있습니다.', false, 'doc'],
-  /* 모임을 치른다는 뜻의 `가지다`는 정상 용법입니다. */
-  ['모임을 치른다는 뜻의 `회의를 가지다`는 통과', '어제 설계 회의를 가졌습니다.', false, 'doc'],
-  ['`간담회를 가지다`도 통과', '어제 간담회를 가졌습니다.', false, 'doc'],
+  /* 모임을 한다는 뜻의 `가지다`는 사전에 오른 정상 용법이지만 `회의를 했습니다`로 짧게 쓸 수 있으므로 경고로 알립니다. */
+  ['모임을 한다는 뜻의 `회의를 가지다`', '어제 설계 회의를 가졌습니다.', true, 'doc'],
+  ['`간담회를 가지다`', '어제 간담회를 가졌습니다.', true, 'doc'],
   ['회의를 여는 것은 통과', '다음 주에 설계 회의를 열겠습니다.', false, 'doc'],
+  ['`관심을 가지다`는 통과', '많은 고객이 새 상품에 관심을 가지고 문의했습니다.', false, 'doc'],
+  /* `it is necessary to`를 옮긴 말일 수 있고 `정해야 합니다`로 짧게 쓸 수 있으므로 경고입니다. */
+  ['~할 필요가 있다', '배송 기준을 다시 정할 필요가 있습니다.', true, 'doc'],
+  ['`필요가 있는지`는 통과', '배송 기준을 다시 정할 필요가 있는지 확인합니다.', false, 'doc'],
   /* `enable`을 직역한 표현입니다. */
   ['가능하게 하다', '이 도구는 대용량 파일의 처리를 가능하게 합니다.', true, 'doc'],
   ['할 수 있다로 쓰면 통과', '이 도구로 대용량 파일을 처리할 수 있습니다.', false, 'doc'],
   /* `allow`와 `ensure`를 직역한 표현입니다. */
   ['것을 허용하다', '이 기능은 사용자가 data를 내보내는 것을 허용합니다.', true, 'doc'],
   ['것을 보장하다', '해당 설정은 모든 요청이 기록되는 것을 보장합니다.', true, 'doc'],
-  ['`그것을 허용합니다`처럼 대명사를 쓴 문장은 통과', '예외 요청이 오면 그것을 허용합니다.', false, 'doc'],
+  ['`요청을 허용합니다`처럼 명사를 목적어로 쓴 문장은 통과', '예외 요청이 오면 그 요청을 허용합니다.', false, 'doc'],
+  /* 영어 `it`을 옮긴 `그것`은 경고입니다. */
+  ['앞의 명사를 가리키는 `그것을`', '예외 요청이 오면 그것을 기록합니다.', true, 'doc'],
   /* `cannot be overemphasized`를 직역한 표현입니다. */
   ['`아무리 강조해도 지나치지 않다`는 위반', 'test coverage의 중요성은 아무리 강조해도 지나치지 않습니다.', true, 'doc'],
   /* 번역투 목록에 넣을지 검토했지만 넣지 않은 표현입니다. */
@@ -256,7 +263,7 @@ export const SELF_CHECK_CASES = [
   ['짐작한다는 뜻의 `미루어 보아`는 통과', '이 결과로 미루어 보아 cache가 원인입니다.', false, 'doc'],
   /* 영어 `lane`이나 `track`을 옮겨 병렬로 나눈 작업을 `갈래`라고 부른 문장입니다. 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 잡지 않습니다. */
   ['병렬로 나눈 작업을 부르는 갈래', '관련 메모를 읽고 갈래 지시문을 씁니다.', true, 'doc'],
-  ['갈라져 나간 부분을 뜻하는 갈래는 통과', '원인이 두 갈래로 나뉩니다.', false, 'doc'],
+  ['갈라져 나간 길을 뜻하는 갈래는 통과', '이 길은 산 아래에서 두 갈래로 나뉩니다.', false, 'doc'],
 
   ['외래어 표기가 틀렸다', '메세지를 다시 확인했습니다.', true, 'doc'],
   ['옳은 외래어 표기는 통과', '메시지를 다시 확인했습니다.', false, 'doc'],
@@ -307,7 +314,9 @@ export const SELF_CHECK_CASES = [
 
   /* --- 격식 있는 문어체 --- */
   ['어려운 한자어', '금번 일정을 정리했습니다.', true, 'doc'],
-  ['업무 문서에서 흔히 쓰는 `향후`는 통과', '향후 일정을 정리했습니다.', false, 'doc'],
+  ['명사를 꾸미는 `향후`는 통과', '향후 일정을 정리했습니다.', false, 'doc'],
+  ['시점을 밝히지 않은 `향후`', '향후 지점을 추가할 예정입니다.', true, 'doc'],
+  ['기간을 밝힌 `향후`는 통과', '향후 3개월 동안 지점을 추가할 예정입니다.', false, 'doc'],
   ['문장 첫머리의 한자 관형사', '본 PR은 오류를 고칩니다.', true, 'doc'],
   ['관형사가 아닌 `본`은 통과', '앞에서 본 문서입니다. 본인 확인을 마쳤습니다.', false, 'doc'],
   ['구어 표현', '응답이 되게 빠릅니다.', true, 'doc'],
@@ -326,8 +335,18 @@ export const SELF_CHECK_CASES = [
   ['글자 그대로의 뜻으로 쓴 `맞물리다`는 통과', '톱니바퀴가 맞물려 돌아가지 않습니다.', false, 'doc'],
   ['상투적인 문장 틀', '핵심은 재고를 줄이는 것입니다.', true, 'doc'],
   ['명사를 꾸미는 `핵심`은 통과', '핵심 고객은 3곳입니다.', false, 'doc'],
+  ['글자 그대로의 뜻으로 쓴 `렌즈`는 통과', '카메라 렌즈를 교체했습니다.', false, 'doc'],
+  ['관점을 뜻하는 `렌즈`', '고객이라는 렌즈로 시장을 봅니다.', true, 'doc'],
   ['한 문단에서 두 번 쓴 `결국`', '결국 일정을 연기했습니다. 결국 비용도 증가했습니다.', true, 'doc'],
-  ['문단마다 한 번씩 쓴 `결국`은 통과', '결국 일정을 연기했습니다.\n\n결국 비용도 증가했습니다.', false, 'doc'],
+  ['문단을 나눠도 글 전체에서 두 번 쓴 `결국`', '결국 일정을 연기했습니다.\n\n결국 비용도 증가했습니다.', true, 'doc'],
+  ['문단마다 한 번씩 쓴 `다양한`은 통과', '다양한 상품을 판매합니다.\n\n다양한 색상을 준비했습니다.\n\n다양한 크기를 고를 수 있습니다.', false, 'doc'],
+
+  /* --- 글의 구성 ---  모두 경고입니다. */
+  ['조사 없이 이어 쓴 명사 여섯 개', '재고 관리 체계 개선 방안 검토를 요청했습니다.', true, 'doc'],
+  ['조사와 동사로 이은 문장은 통과', '재고 관리 체계를 개선할 방안을 검토해 달라고 요청했습니다.', false, 'doc'],
+  ['명사 하나를 겹겹이 꾸민 문장', '작성한 함수가 값을 쓰는 동작을 검증하는 test를 추가했습니다.', true, 'doc'],
+  ['꾸미는 말이 서로 다른 명사에 붙은 문장은 통과', '통관이 보류된 이유는 서류에 기재된 번호가 당사가 신고한 번호와 다르기 때문입니다.', false, 'doc'],
+  ['글의 순서만 알리는 제목', '## 결론\n\n비용이 감소했습니다.', true, 'doc'],
 
   /* --- 접속 부사 --- */
   ['이유 문장 바로 뒤의 그래서', 'Haiku 4.5 ID로 보낸 요청도 Sonnet 5로 호출합니다. 서울에는 Haiku model이 없기 때문입니다. 그래서 서비스는 model ID를 바꾸지 않아도 됩니다.', true, 'doc'],
@@ -373,8 +392,13 @@ export const SELF_CHECK_CASES = [
   ['빈 텍스트는 통과', '', false, 'chat'],
 
   /* Claude Code가 commit 메시지와 PR 설명 끝에 붙이는 생성 표시를 잡는지 확인하는 케이스입니다. */
-  ['commit 메시지의 Claude 공동 작성자 줄은 위반', '변경을 정리했습니다.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', true, 'commit'],
-  ['사용자가 정한 공동 작성자 줄은 통과', '변경을 정리했습니다.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>', false, 'commit'],
+  ['commit 메시지의 Claude 공동 작성자 줄은 위반', '변경을 정리함.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>', true, 'commit'],
+  ['사용자가 정한 공동 작성자 줄은 통과', '변경을 정리함.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>', false, 'commit'],
+
+  /* Commit 메시지 본문은 `~함`으로 끝냅니다. PR과 issue에 올리는 글에는 적용하지 않습니다. */
+  ['합니다체로 끝낸 commit 메시지 본문', 'fix: 설정 파일 검사 수정\n\n설정 값을 수정하였습니다.', true, 'commit'],
+  ['`~함`으로 끝낸 commit 메시지 본문은 통과', 'fix: 설정 파일 검사 수정\n\n설정 값을 수정함.', false, 'commit'],
+  ['PR 글은 합니다체로 써도 통과', '설정 값을 수정하였습니다.', false, 'post'],
 
   /* --- Bot의 글 ---  여섯째 값은 `checkText`에 넘기는 검사 option입니다. `{ bot: true }`를 넘긴 글에만 `self-reference`를 적용합니다. */
   ['Bot의 글에서 자기 자신을 부른 `제가`는 위반', '제가 내일 다시 확인하겠습니다.', true, 'chat', '합니다체', { bot: true }],
@@ -385,7 +409,7 @@ export const SELF_CHECK_CASES = [
   /* --- 말투를 바꿔 실행하는 케이스 ---  말투마다 걸려야 하는 문장과 걸리면 안 되는 문장을 하나 이상씩 둡니다. */
   ['해요체로 정하면 해요체 문장은 통과', '확인했어요. 곧 알려 드릴게요.', false, 'chat', '해요체'],
   ['해요체로 정하면 합니다체 문장은 위반', '확인했습니다. 곧 알려 드리겠습니다.', true, 'chat', '해요체'],
-  ['해요체로 정하면 `아니에요`도 통과', '그것은 아니에요.', false, 'chat', '해요체'],
+  ['해요체로 정하면 `아니에요`도 통과', '이 값은 오류가 아니에요.', false, 'chat', '해요체'],
   ['혼용으로 정하면 합니다체 문장도 통과', '확인했습니다.', false, 'chat', '혼용'],
   ['혼용으로 정하면 해요체 문장도 통과', '확인했어요.', false, 'chat', '혼용'],
   ['혼용으로 정해도 `주다` 없는 명령형은 위반', '값을 직접 입력하십시오.', true, 'chat', '혼용'],
@@ -467,8 +491,8 @@ function explain(name, { doc, docLabel }) {
 /* 규칙 문서를 못 읽었으면 위반이 없어도 통과라고 쓰지 않습니다. */
 const passLabel = (r) => (r.source === null ? '위반 없음' : '통과');
 
-/* 바꾼 낱말을 한 줄로 보여 줍니다. */
-const changedWords = (changes) => `변경한 낱말: ${changes.map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ')}`;
+/* 바꾼 표현을 한 줄로 보여 줍니다. */
+const changedWords = (changes) => `변경한 표현: ${changes.map((change) => `${changeLabel(change)} ${change.count}곳`).join(', ')}`;
 
 /* 파일에서 정해진 낱말을 바꿔 저장합니다. 바꾼 낱말이 없으면 파일을 다시 쓰지 않습니다. */
 function fixFile(path, r, root, forced) {
@@ -516,8 +540,9 @@ function main() {
     writeOut(`금지 어미: ${r.bannedRegisterEndings.join(', ') || '없음'}\n`);
     writeOut(`금지 문자: ${r.bannedChar.join(', ')}\n`);
     writeOut(
-      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}, 보고서 용어 ${r.businessTerms.size}, 비유 표현 ${r.figurativeWords.size}, 상투적인 표현 ${r.cliches.size}, 반복 표현 ${r.maxRepeatsPerUnit.size}\n`,
+      `목록별 항목 수: 외래어 표기 ${r.loanwordSpelling.size}, 음차 ${r.bannedTransliteration.size}, 일반 뜻도 있는 음차 ${r.ambiguousTransliteration.size}, 번역어 ${r.bannedTranslation.size}, 번역투 ${r.translationesePatterns.size}, 직역 동사 ${r.literalVerbs.size}, 이중피동 ${r.doublePassive.size}, 어려운 한자어 ${r.hanjaWords.size}, 구어 ${r.colloquialWords.size}, 수정할 낱말 ${r.formalWords.size}, 사건 낱말 ${r.nativeVerbSubjects.length}, 고유어 동사와 형용사 ${r.nativeVerbs.size}, 보고서 용어 ${r.businessTerms.size}, 비유 표현 ${r.figurativeWords.size}, 상투적인 표현 ${r.cliches.size}, 반복 표현 ${r.maxRepeatsPerUnit.size + r.maxRepeatsPer1k.size}\n`,
     );
+    writeOut(`Commit 메시지의 문장 끝: ${usesNominalEnding(r) ? '~함, ~됨, ~임' : r.register}\n`);
     process.exit(0);
   }
 
@@ -619,7 +644,7 @@ function main() {
   }
 
   process.stderr.write(
-    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit] [--bot] [--fix] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
+    '사용법: (--text <문장> | --stdin | --file <경로>) [--target chat|doc|comment|commit|post] [--bot] [--fix] [--strict] | --all [--strict] | --explain <규칙> | --rules | --self-check\n',
   );
   process.exit(2);
 }

@@ -32,8 +32,11 @@ const CONTRAST = {
   ko: /(?:(?<!뿐|만|다름)이|[가게])\s*아니라(?![가-힣])|라기보다/g,
 };
 
-/* 문단, 목록 항목, 표의 행 하나에서 `max-repeats-per-unit`에 적은 횟수보다 많이 쓴 표현을 찾습니다. `또한|아울러=2`처럼 여러 표현을 함께 적으면 횟수를 합산합니다. 제목과 따옴표 안에 쓴 표현, `exemptPhrases`에 적은 구절에 든 표현은 횟수에서 제외합니다. */
-function repeatedPhrases(text, table, exemptPhrases) {
+/*
+ * `max-repeats-per-unit` 같은 규칙에 적은 표현을 문단, 목록 항목, 표의 행마다 모읍니다. `또한|아울러=2`처럼 여러 표현을 함께 적은 항목은 하나로 모읍니다.
+ * 제목과 따옴표 안에 쓴 표현, `exemptPhrases`에 적은 구절에 든 표현은 제외합니다. 단위마다 항목별로 허용 횟수(`limit`)와 찾은 자리(`hits`)를 돌려줍니다.
+ */
+function phrasesByUnit(text, table, exemptPhrases) {
   if (table.size === 0) return [];
   const units = unitsOf(text).map((unit) => ({ from: unit.line, to: unit.line + unit.text.split('\n').length - 1, found: new Map() }));
   let line = 1;
@@ -46,15 +49,46 @@ function repeatedPhrases(text, table, exemptPhrases) {
     const unit = units.find(({ from, to }) => from <= line && line <= to);
     if (unit === undefined) continue;
     if (!unit.found.has(hit.key)) unit.found.set(hit.key, { limit: Number.parseInt(hit.right, 10), hits: [] });
-    unit.found.get(hit.key).hits.push({ shown: phraseIn(text, hit), line });
+    unit.found.get(hit.key).hits.push({ shown: phraseIn(text, hit), line, index: hit.index, end: hit.end });
   }
-  return units.flatMap(({ found }) => [...found.values()].filter(({ limit, hits }) => limit > 0 && hits.length > limit).map(({ limit, hits }) => {
-    const shown = [...new Set(hits.map((hit) => JSON.stringify(hit.shown)))];
-    return {
-      rule: 'repeated-phrase',
-      detail: `문단, 목록 항목, 표의 행 하나에 ${shown.join(', ')} 표현이 ${shown.length > 1 ? '합쳐서 ' : ''}${hits.length}번 나와 허용 횟수인 ${limit}번보다 많습니다. 뜻이 겹치는 문장은 합칩니다. 삭제해도 뜻이 같은 표현은 삭제합니다.`,
-      line: hits.at(-1).line,
-    };
+  return units.map(({ found }) => found);
+}
+
+const REPEAT_ADVICE = '뜻이 겹치는 문장은 합칩니다. 삭제해도 뜻이 같은 표현은 삭제합니다.';
+
+/* 찾은 표현을 `"또한", "아울러" 표현이 합쳐서 3번`처럼 보여 줍니다. */
+function shownPhrases(hits) {
+  const shown = [...new Set(hits.map((hit) => JSON.stringify(hit.shown)))];
+  return `${shown.join(', ')} 표현이 ${shown.length > 1 ? '합쳐서 ' : ''}${hits.length}번`;
+}
+
+/* 문단, 목록 항목, 표의 행 하나에서 `max-repeats-per-unit`에 적은 횟수보다 많이 쓴 항목을 찾습니다. */
+const crowdedPhrases = (text, rules) =>
+  phrasesByUnit(text, rules.maxRepeatsPerUnit ?? new Map(), rules.termExempt ?? [])
+    .flatMap((found) => [...found.values()].filter(({ limit, hits }) => limit > 0 && hits.length > limit));
+
+/*
+ * 글 전체에서 `max-repeats-per-1k`에 적은 횟수보다 많이 쓴 표현을 찾습니다. 한글 1,000자까지는 적은 횟수만큼, 그보다 긴 글에서는 길이에 비례해 허용합니다.
+ * 문단 하나에서 이미 알린 표현이면 다시 알리지 않습니다.
+ */
+export function repeatedInText(text, rules) {
+  const table = rules.maxRepeatsPer1k ?? new Map();
+  if (table.size === 0) return [];
+  const whole = new Map();
+  for (const found of phrasesByUnit(text, table, rules.termExempt ?? [])) {
+    for (const [key, { limit, hits }] of found) {
+      if (!whole.has(key)) whole.set(key, { limit, hits: [] });
+      whole.get(key).hits.push(...hits);
+    }
+  }
+  const scale = Math.max(1, hangulLength(text) / 1000);
+  const over = [...whole.values()].filter(({ limit, hits }) => limit > 0 && hits.length > limit * scale);
+  if (over.length === 0) return [];
+  const reported = crowdedPhrases(text, rules).flatMap(({ hits }) => hits);
+  return over.filter(({ hits }) => !hits.some((hit) => reported.some(({ index, end }) => index < hit.end && hit.index < end))).map(({ limit, hits }) => ({
+    rule: 'repeated-phrase',
+    detail: `글 전체에 ${shownPhrases(hits)} 나와 이 길이의 글에 허용한 ${Math.floor(limit * scale)}번보다 많습니다. ${REPEAT_ADVICE}`,
+    line: hits.at(-1).line,
   }));
 }
 
@@ -128,7 +162,13 @@ export function densityViolations(text, rules) {
   }
 
   /* 5) 문단, 목록 항목, 표의 행 하나에서 반복한 표현입니다. */
-  if (hasHangul) out.push(...repeatedPhrases(text, rules.maxRepeatsPerUnit ?? new Map(), rules.termExempt ?? []));
+  if (hasHangul) {
+    out.push(...crowdedPhrases(text, rules).map(({ limit, hits }) => ({
+      rule: 'repeated-phrase',
+      detail: `문단, 목록 항목, 표의 행 하나에 ${shownPhrases(hits)} 나와 허용 횟수인 ${limit}번보다 많습니다. ${REPEAT_ADVICE}`,
+      line: hits.at(-1).line,
+    })));
+  }
 
   out.sort((a, b) => a.line - b.line);
   return out;

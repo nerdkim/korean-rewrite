@@ -517,12 +517,12 @@ test('Skill, output style, 작성 agent, 검토 agent는 다 쓴 글을 한 문�
   assert.match(read('.claude/agents/korean-reviewer.md'), /\*\*답하지 않은 질문\.\*\*/);
 });
 
-test('Skill과 참고 파일은 허가나 승인을 직접 요청하고 꾸미는 범위가 둘로 읽히는 문장을 나누라고 지시한다', () => {
+test('Skill과 참고 파일은 허가나 승인을 직접 요청하라고 지시하고, 꾸미는 범위가 둘로 해석되는 문장을 나누라고 지시한다', () => {
   const wording = skillFile('references/wording.md');
   assert.match(skillFile('SKILL.md'), /`방화벽 예외 등록 및 VPN 계정 발급을 허가해 주십시오\.`처럼 직접 요청합니다/);
   assert.match(skillFile('SKILL.md'), /허가할 일과 결정할 일은 한곳에 모아 쓰고, 셋 이상이면 번호 목록에 하나씩 씁니다/);
   assert.match(wording, /^- 허가나 승인을 요청하면서 여부만 묻는 문장\./m);
-  assert.match(wording, /^- 꾸미는 범위가 둘로 읽히는 문장\./m);
+  assert.match(wording, /^- 꾸미는 범위가 둘로 해석되는 문장\./m);
 });
 
 test('Skill은 `alert`를 `알림`으로 쓰지 말고, 상대의 회신에는 `모니터링하다`를 쓰지 말라고 지시한다', () => {
@@ -562,11 +562,31 @@ test('Skill은 회사에서 실제로 쓰는 표현을 쓰라고 지시하고 �
   /* 이전 skill은 `향후`를 `앞으로`로, 앞에 꾸미는 말이 없는 `이외`를 `그 밖의`로 고치게 했습니다. 사용자는 회사에서는 `이외`와 `리스트업`을 쓴다고 알려 왔습니다. */
   const skill = skillFile('SKILL.md');
   assert.match(skill, /`이외 리스트업 하지 않은 이슈가 2건 더 존재합니다\.`/);
-  assert.match(skill, /\| `그 밖에`, `앞으로` \| `이외`, `향후` \|/);
+  assert.match(skill, /\| `그 밖에`, `앞으로의 일정` \| `이외`, `향후 일정` \|/);
   assert.match(skill, /`이슈`, `리스트업`, `리스크`, `케이스`, `체크`, `스펙`, `디벨롭`, `어레인지`, `니즈`는 사용해도 됩니다/);
   for (const text of [skillWithReferences(), readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8')]) {
     assert.doesNotMatch(text, /`향후` → `앞으로`|`그 밖의`로 (?:고칩|수정합)니다|꾸미는 말이 없으면 `그 밖의`/);
   }
+});
+
+test('Skill, output style, 작성 agent는 commit 메시지 본문을 `~함`으로 끝내라고 지시하고 검토 agent는 그런 문장을 지적하지 않는다', () => {
+  const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+  for (const [name, text] of [['SKILL.md', skillFile('SKILL.md')], ['wording.md', skillFile('references/wording.md')], ['output style', read('output-styles/korean-style.md')]]) {
+    assert.match(text, /commit 메시지 본문은 (?:`수정함`처럼 )?`~함`으로 끝냅니다/i, name);
+  }
+  assert.match(skillFile('references/genres.md'), /문장을 `~함`, `~됨`, `~임`으로 끝냅니다/);
+  assert.match(read('agents/korean-writer.md'), /Commit 메시지 본문은[^\n]*`~함`으로 끝냅니다/);
+  assert.match(read('.claude/agents/korean-reviewer.md'), /commit 메시지 본문에서 `수정함`, `완료됨`, `발생하지 않음`처럼 명사형으로 끝낸 문장은 지적하지 않습니다/);
+});
+
+test('Skill과 검토 agent는 할 일을 알리는 문장에 시점 없이 `향후`를 쓰지 말고 업무 글에 더 알맞은 말이 있는 번역투를 수정하라고 지시한다', () => {
+  const wording = skillFile('references/wording.md');
+  const reviewer = readFileSync(new URL('../.claude/agents/korean-reviewer.md', import.meta.url), 'utf8');
+  assert.match(skillFile('SKILL.md'), /할 일을 알릴 때 시점 없이 `향후`와 `앞으로`를 쓰지 않습니다/);
+  assert.match(wording, /`향후 일정`처럼 명사를 꾸미는 말, `향후 3개월`처럼 기간을 밝힌 말, 현재와 비교하는 문장은 수정하지 않습니다/);
+  assert.match(reviewer, /할 일을 알리는 문장에 시점 없이 쓴 `향후`와 `앞으로`도 찾습니다/);
+  assert.match(wording, /`거래처로부터 받은 계약서` → `거래처에서 받은 계약서`/);
+  assert.match(reviewer, /`권한을 확인할 필요가 있습니다`는 `권한을 확인해야 합니다`로/);
 });
 
 test('Skill 참고 파일에는 사용자가 알려 온 번역투를 고치라는 지시가 들어 있다', () => {
@@ -585,7 +605,8 @@ test('Skill 참고 파일에는 사전에 있는 낱말에 영어 낱말의 뜻�
   const wording = skillFile('references/wording.md');
   assert.match(wording, /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
   assert.match(wording, /`갈래 지시문을 씁니다` → `Subagent에게 줄 prompt를 씁니다`/);
-  assert.match(wording, /`원인이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 수정하지 않습니다/);
+  assert.match(wording, /`길이 두 갈래로 나뉩니다`처럼 하나에서 갈라져 나간 부분을 뜻하는 `갈래`는 수정하지 않습니다/);
+  assert.match(wording, /원인이나 방법의 수를 말할 때는 `원인은 두 가지입니다`처럼 씁니다/);
   assert.match(skillFile('references/examples.md'), /^- 사전에 있는 낱말에 영어 낱말의 뜻을 붙여 새 용어처럼 쓴 말\./m);
   assert.match(skillFile('SKILL.md'), /상대가 모르는 내부 이름과 새로 지은 용어/);
 });

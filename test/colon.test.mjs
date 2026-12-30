@@ -104,14 +104,16 @@ test('사용자에게 보내는 질문의 콜론은 알리고 agent에게 주는
   assert.equal(found('Agent', { prompt: '독자: 개발팀\n꼭 담을 내용: 변경한 규칙입니다.' }, 'doc'), 0);
 });
 
-test('답변과 commit 메시지에서 줄 끝의 콜론은 문장 뒤이면 마침표로 치환하고 이름표 뒤이면 삭제한다', () => {
+test('답변, commit 메시지, PR과 issue에 올리는 글에서 줄 끝의 콜론은 문장 뒤이면 마침표로 치환하고 이름표 뒤이면 삭제한다', () => {
   for (const [from, want] of [
     ['다음 항목을 확인해 주십시오:\n\n- 설정 파일', '다음 항목을 확인해 주십시오.\n\n- 설정 파일'],
     ['**수정한 파일:**\n\n- `a.mjs`', '**수정한 파일**\n\n- `a.mjs`'],
     ['### 남은 작업:\n\nPR을 merge합니다.', '### 남은 작업\n\nPR을 merge합니다.'],
   ]) {
     assert.equal(replaced(from), want);
-    assert.equal(replaced(from, 'commit'), want);
+    assert.equal(replaced(from, 'post'), want);
+    /* Commit 메시지에서는 문장 끝도 `~함`으로 변경합니다. */
+    assert.equal(replaced(from, 'commit'), want.replace('merge합니다.', 'merge함.'));
     assert.equal(replaced(from, 'doc'), from, '문서는 치환하지 않습니다');
   }
   for (const text of ['검증: 통과', '회의는 14:30에 시작합니다.', '```\n목록:\n```', '`설정:`']) assert.equal(replaced(text), text, text);

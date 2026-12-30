@@ -34,12 +34,12 @@ function main() {
   if (messageBody(raw).length === 0) process.exit(0);
 
   const rules = loadRules(RULES_DOC);
-  /* 정해진 낱말은 commit을 멈추지 않고 메시지 파일에서 바로 바꿉니다. `#`으로 시작하는 줄은 Git이 지우는 안내이므로 그대로 둡니다. */
+  /* 정해진 낱말과 문장 끝은 commit을 멈추지 않고 메시지 파일에서 바로 변경합니다. `#`으로 시작하는 줄은 Git이 삭제하는 안내이므로 변경하지 않습니다. */
   const comments = raw.split('\n').filter((line) => line.startsWith('#')).join('\n');
   const fixed = autoReplace(raw, rules, 'commit', { before: comments });
   if (fixed.changes.length > 0) {
     writeFileSync(path, fixed.text);
-    writeOut(`Commit 메시지의 낱말을 규칙 문서에 정한 대로 변경했습니다(${fixed.changes.map(changeLabel).join(', ')}).\n`, 2);
+    writeOut(`Commit 메시지의 낱말과 문장 끝을 규칙 문서에 정한 대로 변경했습니다(${fixed.changes.map(changeLabel).join(', ')}).\n`, 2);
   }
   const body = messageBody(fixed.text);
   const violations = blockingViolations(checkText(body, rules, 'commit'));

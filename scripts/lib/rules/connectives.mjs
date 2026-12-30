@@ -5,7 +5,7 @@ import { endsWithAny, escapeRe, unitsOf } from '../text.mjs';
 const SENTENCE_END = /[.!?]\*{0,2}\s+/gu;
 
 /* 문단 하나를 문장으로 나눕니다. 줄바꿈은 공백으로 보고 문장마다 문단 안에서 시작하는 위치를 함께 돌려줍니다. */
-function sentencesIn(unitText) {
+export function sentencesIn(unitText) {
   const flat = unitText.replace(/\n/g, ' ');
   const starts = [0, ...[...flat.matchAll(SENTENCE_END)].map((m) => m.index + m[0].length)];
   return starts

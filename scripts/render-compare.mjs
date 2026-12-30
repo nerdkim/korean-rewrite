@@ -156,7 +156,7 @@ const PHRASE_KEYS = new Set(['text', 'in']);
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /*
- * 비교 항목 파일의 내용을 검증하고 구절마다 답변에서의 위치를 찾습니다.
+ * 비교 항목 파일의 내용을 검증하고 구절마다 답변 안의 위치를 찾습니다.
  * 문제를 하나 찾아도 멈추지 않고 모두 모아 `errors`로 돌려줍니다. `errors`가 비어 있을 때만 `items`를 그릴 수 있습니다.
  */
 export function validateAnnotations(data, sources) {

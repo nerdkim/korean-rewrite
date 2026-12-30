@@ -1,13 +1,16 @@
-/* 검사 대상 종류입니다. */
+/* 검사할 글의 종류입니다. `commit`은 commit 메시지이고 `post`는 PR과 issue에 올리는 글입니다. */
 import { relative, resolve, sep } from 'node:path';
 
-export const TARGETS = ['chat', 'doc', 'comment', 'commit'];
+export const TARGETS = ['chat', 'doc', 'comment', 'commit', 'post'];
 
 /* 사람이 직접 읽으므로 말투 규칙뿐 아니라 높임 표현 규칙도 걸리는 종류입니다. */
 export const HUMAN_TARGETS = new Set(['chat']);
 
 /* 한국어 산문이 들어 있어서 한국어 문법 규칙이 걸리는 종류입니다. */
-export const KOREAN_TARGETS = new Set(['chat', 'doc', 'comment', 'commit']);
+export const KOREAN_TARGETS = new Set(['chat', 'doc', 'comment', 'commit', 'post']);
+
+/* 답변, commit 메시지, PR과 issue에 올리는 글입니다. 이 글에서는 `message-replace-rules`에 적은 규칙으로도 낱말을 변경합니다. */
+export const MESSAGE_TARGETS = new Set(['chat', 'commit', 'post']);
 
 /* Glob을 정규 표현식으로 바꿉니다. */
 export function globToRegExp(glob) {

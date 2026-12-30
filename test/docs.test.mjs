@@ -51,6 +51,22 @@ test('규칙 문서의 키 설명 표는 검사기가 읽는 키를 모두 설�
   assert.deepEqual(missingFrom(described, new Set(RULE_KEYS)), [], '검사기가 읽지 않는 키를 docs/rules.md의 키 설명 표에서 지워야 합니다');
 });
 
+test('규칙 블록의 키 하나에 같은 항목을 두 번 적지 않는다', () => {
+  /* 같은 항목을 두 번 적으면 뒤에 적은 값만 적용됩니다. */
+  const block = /```korean-style-rules\n([\s\S]*?)\n```/.exec(read('docs/rules.md'))[1];
+  const seen = new Set();
+  const repeated = [];
+  for (const [, key, values] of block.matchAll(/^([a-z0-9-]+):(.*)$/gm)) {
+    for (const value of values.split(',').map((item) => item.trim()).filter(Boolean)) {
+      const name = `${key}: ${value.split('=')[0].trim()}`;
+      if (seen.has(name)) repeated.push(name);
+      seen.add(name);
+    }
+  }
+  assert.ok(seen.size > 1000, '규칙 블록에서 항목을 읽지 못했습니다');
+  assert.deepEqual(repeated, []);
+});
+
 test('규칙 이름 표는 검사기가 보고하는 규칙을 모두 설명하고 없는 규칙은 설명하지 않는다', () => {
   const code = filesUnder(join(ROOT, 'scripts', 'lib'))
     .filter((rel) => rel.endsWith('.mjs'))

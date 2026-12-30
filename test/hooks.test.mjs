@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -297,7 +297,7 @@ test('오류가 있으면 경고는 알리지 않고 쓰기를 거부한다', ()
 
 test('commit 메시지와 사용자에게 보내는 질문에서 나온 경고는 Claude에게 알리지 않는다', () => {
   /* 알림은 도구가 실행된 뒤에 도착하므로 이미 끝난 commit이나 보낸 질문은 고칠 수 없습니다. */
-  assert.equal(runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: 'git commit -m "Log 분석 진행을 통해 원인을 찾았습니다"' } }), null);
+  assert.equal(runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: 'git commit -m "Log 분석 진행을 통해 원인을 찾음"' } }), null);
   assert.equal(runHook('pretooluse.mjs', {
     tool_name: 'AskUserQuestion',
     tool_input: { questions: [{ question: 'log 분석 진행을 통해 확인할까요?', header: '확인' }] },
@@ -332,14 +332,14 @@ test('MultiEdit로 문단을 옮겨도 원래 있던 경고는 다시 알리지 
   ] });
   assert.deepEqual(rulesOf(moved.before, moved.after), []);
   const added = edited('a.md', 'log를 보는 것이 가능합니다.\n', 'MultiEdit', { edits: [
-    { old_string: 'log를 보는 것이 가능합니다.\n', new_string: 'log를 보는 것이 가능합니다.\n\n여러 파일들을 확인했습니다.\n' },
+    { old_string: 'log를 보는 것이 가능합니다.\n', new_string: 'log를 보는 것이 가능합니다.\n\n여러 지점들을 확인했습니다.\n' },
   ] });
   assert.deepEqual(rulesOf(added.before, added.after), ['redundant-plural']);
 });
 
 test('Write로 기존 파일을 덮어쓰면 원래 있던 경고는 다시 알리지 않는다', () => {
   const before = 'log 분석 진행을 통해 원인을 찾았습니다.\n';
-  const notes = reviewNotes(before, `${before}\n여러 파일들을 봤습니다.\n`, RULES, 'doc', 'a.md');
+  const notes = reviewNotes(before, `${before}\n여러 지점들을 봤습니다.\n`, RULES, 'doc', 'a.md');
   assert.deepEqual(notes.map(v => [v.rule, v.line]), [['redundant-plural', 3]], '줄 번호는 파일 첫 줄부터 매긴 번호여야 합니다');
 });
 
@@ -466,10 +466,26 @@ test('규칙을 지킨 한국어 subagent prompt는 통과시킨다', () => {
 test('규칙을 어긴 commit 메시지를 거부한다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: 'git commit -m "Workflow를 정리했어요"' },
+    tool_input: { command: 'git commit -m "비멱등 요청을 재시도 대상에서 제외함"' },
   });
-  assert.ok(out !== null, '거부해야 합니다');
-  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('wrong-register'));
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(out.hookSpecificOutput.permissionDecisionReason.includes('calque'));
+});
+
+test('합니다체와 해요체로 쓴 commit 메시지는 거부하지 않고 문장 끝을 `~함`으로 변경해 commit한다', () => {
+  for (const [from, want] of [['Workflow를 정리했습니다', 'Workflow를 정리함'], ['Workflow를 정리했어요', 'Workflow를 정리함']]) {
+    const out = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command: `git commit -m "${from}"` } });
+    assert.equal(out?.hookSpecificOutput?.permissionDecision, undefined);
+    assert.equal(out.hookSpecificOutput.updatedInput.command, `git commit -m "${want}"`);
+    assert.match(out.hookSpecificOutput.additionalContext, /→ "함" 1곳/);
+  }
+});
+
+test('`gh pr merge`에 적은 제목과 본문은 commit 메시지로 보고 PR 설명과 comment는 합니다체를 유지한다', () => {
+  const commandOf = (command) => runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command } })?.hookSpecificOutput?.updatedInput?.command ?? command;
+  assert.equal(commandOf('gh pr merge 12 --squash --subject "fix: 재시도 추가" --body "재시도를 추가합니다."'), 'gh pr merge 12 --squash --subject "fix: 재시도 추가" --body "재시도를 추가함."');
+  assert.equal(commandOf('gh pr create --title "재시도 추가" --body "재시도를 추가합니다."'), 'gh pr create --title "재시도 추가" --body "재시도를 추가합니다."');
+  assert.equal(commandOf('gh pr comment 12 --body "재시도를 추가했습니다."'), 'gh pr comment 12 --body "재시도를 추가하였습니다."');
 });
 
 test('git commit이 아닌 Bash 명령은 보지 않는다', () => {
@@ -492,7 +508,7 @@ test('commit 메시지에 Claude Code 생성 표시가 있으면 거부한다', 
 test('사용자가 정한 공동 작성자 줄은 commit 메시지에 남겨도 된다', () => {
   const out = runHook('pretooluse.mjs', {
     tool_name: 'Bash',
-    tool_input: { command: HEREDOC_COMMIT('feat: login API에 rate limit 추가\n\n한도를 넘으면 429를 반환합니다.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>') },
+    tool_input: { command: HEREDOC_COMMIT('feat: login API에 rate limit 추가\n\n한도를 넘으면 429를 반환함.\n\nCo-Authored-By: mikdren <bot-sidekick@nerd.kim>') },
   });
   assert.equal(out, null);
 });
@@ -525,7 +541,9 @@ test('PR과 issue에 글을 쓰지 않는 명령에서는 아무것도 뽑지 �
 test('`create` 대신 `new`로 쓴 gh 명령에서도 글을 뽑고 merge commit 메시지와 표준 입력으로 넘긴 PR 설명도 뽑는다', () => {
   assert.deepEqual(pullRequestTextsIn('gh pr new --title "제목입니다" --body "본문입니다"'), ['제목입니다', '본문입니다']);
   assert.deepEqual(pullRequestTextsIn('gh issue new -t "제목입니다" -b "본문입니다"'), ['제목입니다', '본문입니다']);
-  assert.deepEqual(pullRequestTextsIn('gh pr merge 12 --squash --subject "merge 커밋 제목입니다" --body "merge 커밋 본문입니다"'), ['merge 커밋 제목입니다', 'merge 커밋 본문입니다']);
+  const merge = 'gh pr merge 12 --squash --subject "merge 커밋 제목입니다" --body "merge 커밋 본문입니다"';
+  assert.deepEqual(commitMessagesIn(merge), ['merge 커밋 제목입니다', 'merge 커밋 본문입니다']);
+  assert.deepEqual(pullRequestTextsIn(merge), [], 'merge commit의 메시지는 PR에 올리는 글로 보지 않습니다');
   assert.deepEqual(pullRequestTextsIn('gh pr comment 12 -b의견을남겼습니다'), ['의견을남겼습니다']);
   assert.deepEqual(pullRequestTextsIn("gh pr create --title \"제목입니다\" --body-file - <<'EOF'\n본문입니다.\nEOF"), ['제목입니다', '본문입니다.']);
 });
@@ -753,9 +771,17 @@ function runCommitMsg(body) {
 }
 
 test('commit-msg hook은 규칙을 어긴 메시지면 commit을 멈춘다', () => {
-  const r = runCommitMsg('fix: 워크플로우를 정리했어요\n\n# 안내\n');
+  const r = runCommitMsg('fix: 비멱등 요청 제외\n\n# 안내\n');
   assert.equal(r.status, 1, 'commit을 멈춰야 합니다');
-  assert.ok(r.stderr.includes('workflow'), '무엇으로 고칠지 말해야 합니다');
+  assert.ok(r.stderr.includes('멱등하지 않은'), '무엇으로 고칠지 말해야 합니다');
+});
+
+test('commit-msg hook은 합니다체로 쓴 본문의 문장 끝을 `~함`으로 변경하고 commit을 통과시킨다', () => {
+  const path = join(scratch(), 'COMMIT_EDITMSG');
+  writeFileSync(path, 'fix: 만료된 token 재사용 차단\n\nToken을 저장하기 전에 만료 시간을 확인합니다.\n\n# 이 줄은 commit되지 않습니다.\n', 'utf-8');
+  const r = spawnSync('node', [join(ROOT, 'scripts', 'hooks', 'commit-msg.mjs'), path], { encoding: 'utf-8', env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(path, 'utf-8'), 'fix: 만료된 token 재사용 차단\n\nToken을 저장하기 전에 만료 시간을 확인함.\n\n# 이 줄은 commit되지 않습니다.\n');
 });
 
 test('commit-msg hook은 규칙을 지킨 메시지를 통과시킨다', () => {

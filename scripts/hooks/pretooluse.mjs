@@ -10,6 +10,7 @@ import { isGeneralReaderPath, targetForPath, toProjectRelative } from '../lib/ta
 import { blankQuoteRegions, stripCode } from '../lib/text.mjs';
 import { lastUserPrompt, needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
 import { describeChanges, wordsIn } from '../lib/replace.mjs';
+import { wholeTextViolations } from '../lib/rules/composition.mjs';
 import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
@@ -103,12 +104,12 @@ export function replacedFileInput(toolName, toolInput, before, rules, target, pa
   return { input: changes.length > 0 ? input : toolInput, changes };
 }
 
-/* Commit 메시지, PR과 issue에 올릴 글이 든 명령에서 정해진 낱말을 바꿉니다. 바꾸기 전의 줄을 명령에서 글자 그대로 찾지 못하면 그 줄은 건너뜁니다. */
-export function replacedCommand(command, texts, rules) {
+/* Commit 메시지(`commit`)나 PR과 issue에 올릴 글(`post`)이 든 명령에서 정해진 낱말을 바꿉니다. Commit 메시지에서는 문장 끝도 `~함`으로 바꿉니다. 바꾸기 전의 줄을 명령에서 글자 그대로 찾지 못하면 그 줄은 건너뜁니다. */
+export function replacedCommand(command, texts, rules, target = 'commit') {
   const changes = [];
   let out = command;
   for (const text of texts) {
-    const lines = autoReplace(text, rules, 'commit').text.split('\n');
+    const lines = autoReplace(text, rules, target).text.split('\n');
     let start = 0;
     text.split('\n').forEach((line, i) => {
       const range = [start, start + line.length];
@@ -116,7 +117,7 @@ export function replacedCommand(command, texts, rules) {
       const at = line === lines[i] ? -1 : out.indexOf(line);
       if (at === -1) return;
       out = out.slice(0, at) + lines[i] + out.slice(at + line.length);
-      changes.push(...autoReplace(text, rules, 'commit', { range }).changes);
+      changes.push(...autoReplace(text, rules, target, { range }).changes);
     });
   }
   return { command: out, changes };
@@ -149,7 +150,7 @@ function proseLinesOf(text, target, path, rules) {
   return stripCode(prose).split('\n');
 }
 
-/* 편집 전과 후의 글에서 처음과 끝부터 같은 줄을 걷어 내고 남은 줄을 바뀐 줄로 봅니다. 들여쓰기나 줄 끝 공백만 다른 줄은 같은 줄로 봅니다. */
+/* 편집 전과 후의 글에서 앞에서부터 같은 줄과 뒤에서부터 같은 줄을 제외하고 남은 줄을 바뀐 줄로 봅니다. 들여쓰기나 줄 끝 공백만 다른 줄은 같은 줄로 봅니다. */
 function changedRange(beforeLines, afterLines) {
   const same = (i, j) => beforeLines[i].trim() === afterLines[j].trim();
   let head = 0;
@@ -204,6 +205,7 @@ function unmatched(found, known) {
  * 비교하기 전에 파일 전체에서 가릴 곳을 공백으로 바꿉니다. 소스 파일이면 주석 밖의 코드를, 문서면 인용 구간을 가리고 어느 쪽이든 코드 블록도 가립니다.
  * 그래서 고친 부분에 주석 표시나 코드 블록을 여닫는 줄이 없어도 주석 안의 글은 검사하고 코드 블록 안의 글은 건너뜁니다.
  * 같은 규칙에 걸린 같은 표현이 바뀌기 전 문단에도 있으면 알리지 않습니다.
+ * 문장 길이나 목록처럼 글 전체를 봐야 알 수 있는 규칙은 문서 파일 전체에 적용하고 소스 파일에는 적용하지 않습니다. 편집하기 전의 파일에서도 같은 규칙의 경고가 나왔으면 알리지 않습니다.
  */
 export function reviewNotes(before, after, rules, target, path) {
   const wanted = new Set(rules.reviewRules ?? []);
@@ -213,10 +215,16 @@ export function reviewNotes(before, after, rules, target, path) {
   const { head, beforeEnd, afterEnd } = changedRange(beforeLines, afterLines);
   /* 주석 밖의 코드와 코드 블록은 이미 가렸으므로 남은 글은 문서(`doc`) 규칙으로 검사합니다. */
   const pick = (lines, end) =>
-    checkText(paragraphsAround(lines, head, end), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment' })
+    checkText(paragraphsAround(lines, head, end), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment', part: true })
       .filter((v) => v.severity === 'warning' && wanted.has(v.rule));
   const added = pick(afterLines, afterEnd);
-  return added.length === 0 ? [] : unmatched(added, pick(beforeLines, beforeEnd));
+  const inParagraphs = added.length === 0 ? [] : unmatched(added, pick(beforeLines, beforeEnd));
+
+  const advisory = new Set(rules.advisoryRules ?? []);
+  const pickWhole = (lines) => (target === 'comment' ? [] : wholeTextViolations(lines.join('\n'), rules).filter((v) => wanted.has(v.rule) && advisory.has(v.rule)));
+  const whole = pickWhole(afterLines);
+  const known = new Set(whole.length === 0 ? [] : pickWhole(beforeLines).map((v) => v.rule));
+  return [...inParagraphs, ...whole.filter((v) => !known.has(v.rule))].sort((a, b) => a.line - b.line);
 }
 
 /* `lines`에서 `from`부터 `to` 앞까지의 줄 가운데 `others`에 없는 줄만 남기고 나머지 줄은 비웁니다. 내용이 같은 줄이 여럿이면 개수까지 비교합니다. 줄 번호는 파일 그대로입니다. */
@@ -251,7 +259,7 @@ export function newErrors(before, after, rules, target, path) {
   const { head, beforeEnd, afterEnd } = changedRange(beforeLines, afterLines);
   /* 주석 밖의 코드와 코드 블록은 이미 가렸으므로 남은 글은 문서(`doc`) 규칙으로 검사합니다. */
   const errorsIn = (lines, end, others) =>
-    blockingViolations(checkText(linesNotIn(lines, head, end, others), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment' }));
+    blockingViolations(checkText(linesNotIn(lines, head, end, others), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment', part: true }));
   const added = errorsIn(afterLines, afterEnd, beforeLines.slice(head, beforeEnd));
   const onChangedLines = added.length === 0 ? [] : unmatched(added, errorsIn(beforeLines, beforeEnd, afterLines.slice(head, afterEnd)));
 
@@ -394,21 +402,27 @@ function stdinBodies(segment) {
 /* `git commit` 명령입니다. `git -C <경로> commit`처럼 git 전역 option을 앞에 둔 형태도 봅니다. */
 const GIT_COMMIT = /^\s*(?:\w+=\S*\s+)*git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[A-Za-z]+))*\s+commit\b/;
 
-/* PR과 issue에 글을 올리는 `gh` 명령입니다. `new`는 `create`의 별칭입니다. `merge`는 merge commit의 제목과 본문을 받습니다. */
-const GH_POST = /^\s*(?:\w+=\S*\s+)*gh\s+(?:pr|issue)\s+(?:create|new|edit|comment|review|merge)\b/;
+/* PR과 issue에 글을 올리는 `gh` 명령입니다. `new`는 `create`의 별칭입니다. */
+const GH_POST = /^\s*(?:\w+=\S*\s+)*gh\s+(?:pr|issue)\s+(?:create|new|edit|comment|review)\b/;
 
-/* `git commit` 명령에서 메시지를 모두 뽑습니다. `-am`처럼 다른 option과 붙여 쓴 `-m`, `--trailer` 값, 표준 입력으로 넘긴 메시지도 봅니다. */
+/* PR을 merge하는 `gh` 명령입니다. 여기에 적은 제목과 본문은 merge할 때 만드는 commit의 메시지가 됩니다. */
+const GH_MERGE = /^\s*(?:\w+=\S*\s+)*gh\s+pr\s+merge\b/;
+
+/* `gh` 명령에 적은 제목과 본문입니다. `--body-file`로 넘긴 파일은 읽지 않습니다. */
+const ghTexts = (segment) => [...optionValues(segment, { short: '-[tb]', long: '--title|--body|--subject' }), ...stdinBodies(segment)];
+
+/* `git commit`과 `gh pr merge` 명령에서 commit 메시지를 모두 뽑습니다. `-am`처럼 다른 option과 붙여 쓴 `-m`, `--trailer` 값, 표준 입력으로 넘긴 메시지도 봅니다. */
 export function commitMessagesIn(command) {
-  return commandSegments(command)
-    .filter((segment) => GIT_COMMIT.test(segment))
-    .flatMap((segment) => [...optionValues(segment, { short: '-[A-Za-z]*m', long: '--message|--trailer' }), ...stdinBodies(segment)]);
+  return commandSegments(command).flatMap((segment) => {
+    if (GH_MERGE.test(segment)) return ghTexts(segment);
+    if (!GIT_COMMIT.test(segment)) return [];
+    return [...optionValues(segment, { short: '-[A-Za-z]*m', long: '--message|--trailer' }), ...stdinBodies(segment)];
+  });
 }
 
-/* `gh` 명령으로 PR이나 issue에 올리는 제목, 설명, comment를 뽑습니다. `--body-file`로 넘긴 파일은 읽지 않습니다. */
+/* `gh` 명령으로 PR이나 issue에 올리는 제목, 설명, comment를 뽑습니다. */
 export function pullRequestTextsIn(command) {
-  return commandSegments(command)
-    .filter((segment) => GH_POST.test(segment))
-    .flatMap((segment) => [...optionValues(segment, { short: '-[tb]', long: '--title|--body|--subject' }), ...stdinBodies(segment)]);
+  return commandSegments(command).filter((segment) => GH_POST.test(segment)).flatMap(ghTexts);
 }
 
 /* Heredoc 본문을 지웁니다. */
@@ -539,15 +553,18 @@ function run() {
     deny(formatToolViolations(problems, rules));
   }
 
-  /* 3) `git commit`으로 남기는 commit 메시지와 `gh`로 PR이나 issue에 올리는 글입니다. 새로 쓰는 글이므로 글 전체를 검사합니다. */
+  /* 3) `git commit`이나 `gh pr merge`로 남기는 commit 메시지와 `gh`로 PR이나 issue에 올리는 글입니다. 새로 쓰는 글이므로 글 전체를 검사합니다. */
   if (toolName === 'Bash') {
-    const fixed = replacedCommand(ti.command, [...commitMessagesIn(ti.command), ...pullRequestTextsIn(ti.command)], rules);
+    const asCommit = replacedCommand(ti.command, commitMessagesIn(ti.command), rules, 'commit');
+    const asPost = replacedCommand(asCommit.command, pullRequestTextsIn(asCommit.command), rules, 'post');
+    const fixed = { command: asPost.command, changes: [...asCommit.changes, ...asPost.changes] };
     const messages = commitMessagesIn(fixed.command);
     const posts = pullRequestTextsIn(fixed.command);
     const posted = [...messages, ...posts].join('\n');
     requireSkill(posted, messages.length > 0 ? '다시 commit하십시오.' : '명령을 다시 실행하십시오.', posted);
-    for (const [texts, where] of [[messages, 'commit 메시지'], [posts, 'PR이나 issue에 올릴 글']]) {
-      const problems = texts.flatMap((text) => blockingViolations(checkText(text, rules, 'commit')));
+    const written = [[messages, 'commit', 'commit 메시지'], [posts, 'post', 'PR이나 issue에 올릴 글']].filter(([texts]) => texts.length > 0);
+    for (const [texts, target, where] of written) {
+      const problems = texts.flatMap((text) => blockingViolations(checkText(text, rules, target)));
       if (problems.length > 0) deny(formatViolations(problems, rules, where));
     }
 
@@ -564,7 +581,7 @@ function run() {
             : '\n규칙 문서를 따로 둔 하위 프로젝트의 파일은 그 하위 프로젝트의 규칙 문서에 적힌 경로 pattern으로 검사할지 정합니다.'),
       );
     }
-    pass(changed(fixed, { ...ti, command: fixed.command }, messages.length > 0 ? 'commit 메시지' : 'PR이나 issue에 올릴 글'));
+    pass(changed(fixed, { ...ti, command: fixed.command }, written.map(([, , where]) => where).join('와 ')));
   }
 
   /* 4) 파일 쓰기입니다. */

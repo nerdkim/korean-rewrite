@@ -68,7 +68,7 @@ const LIST_KEYS = {
   'banned-attribution': 'bannedAttribution',
   /* 일반 독자가 읽는 글로 볼 경로 pattern입니다. 이 경로의 파일에는 IT 용어 표 규칙을 적용하지 않습니다. */
   'general-reader-globs': 'generalReaderGlobs',
-  /* IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `business-terms`, `figurative-words`, `cliches`, `max-repeats-per-unit`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. `푸시 알림`처럼 적습니다. */
+  /* IT 용어 표, `hanja-words`, `colloquial-words`, `formal-words`, `business-terms`, `figurative-words`, `cliches`, `max-repeats-per-unit`, `max-repeats-per-1k`, `closing-adverbs`, `native-verbs`에 적은 말이 들어 있어도 잡지 않을 구절입니다. `푸시 알림`처럼 적습니다. */
   'term-exempt': 'termExempt',
   /* `translationese-patterns`에 적은 구절이 들어 있어도 번역투로 보지 않을 구절입니다. 근거를 뜻하는 `법에 의해` 같은 구절을 적습니다. */
   'translationese-exempt': 'translationeseExempt',
@@ -90,6 +90,26 @@ const LIST_KEYS = {
   'native-verb-noun-forms': 'nativeVerbNounForms',
   /* `native-verb-noun-forms`의 활용형은 바로 뒤에 이 목록의 어절이 올 때만 동사로 봅니다. `수`, `때`, `것-`처럼 적습니다. */
   'native-verb-bound-nouns': 'nativeVerbBoundNouns',
+  /* 앞으로 할 일을 알리는 문장으로 볼 종결 표현입니다. `closing-adverbs`의 부사는 이 표현이 있는 문장에서만 찾습니다. */
+  'future-endings': 'futureEndings',
+  /* 지금과 비교한 문장인지 판단할 말입니다. 같은 문장이나 바로 앞 문장에 이 말이 있으면 `closing-adverbs`의 부사를 찾지 않습니다. */
+  'closing-adverb-exempt': 'closingAdverbExempt',
+  /* 해야 할 일을 말하는 문장으로 볼 종결 표현입니다. `해야 합니다`, `필요합니다`처럼 적습니다. */
+  'obligation-endings': 'obligationEndings',
+  /* 문단의 길이가 비슷한 글인지 판단할 문장 수입니다. 모든 문단의 문장 수가 여기에 적은 값 가운데 하나이면 알립니다. */
+  'uniform-paragraph-sentences': 'uniformParagraphSentences',
+  /* 문장으로 나열할 때 순서를 나타내는 낱말입니다. */
+  'inline-number-words': 'inlineNumberWords',
+  /* 글의 순서만 알리는 제목입니다. */
+  'schematic-headings': 'schematicHeadings',
+  /* 문장으로 볼 제목의 종결 표현입니다. */
+  'sentence-heading-endings': 'sentenceHeadingEndings',
+  /* 문단 첫머리에서 찾을 접속 부사와 순서를 나타내는 말입니다. */
+  'paragraph-openers': 'paragraphOpeners',
+  /* 괄호 설명의 첫머리에서 찾을 말입니다. */
+  'parenthetical-openers': 'parentheticalOpeners',
+  /* 조사 없이 이어 쓴 명사의 수를 계산할 때 낱말 하나로 볼 구절입니다. `검토 결과 공유`처럼 굳은 말을 적습니다. */
+  'noun-chain-exempt': 'nounChainExempt',
 };
 
 /* 찾을 표현과 대신 쓸 후보를 짝지은 매핑 키입니다. */
@@ -126,6 +146,14 @@ const MAP_KEYS = {
   cliches: 'cliches',
   /* 문단, 목록 항목, 표의 행 하나에 쓸 수 있는 횟수를 정한 표현입니다. `결국=1`처럼 적습니다. */
   'max-repeats-per-unit': 'maxRepeatsPerUnit',
+  /* 글 전체에 쓸 수 있는 횟수를 정한 표현입니다. 횟수는 한글 1,000자를 기준으로 적습니다. */
+  'max-repeats-per-1k': 'maxRepeatsPer1k',
+  /* 비유 표현으로 적은 말을 글자 그대로의 뜻으로 썼는지 판단할 낱말입니다. `렌즈=카메라|안경`처럼 적으면 `카메라`나 `안경`이 있는 문장의 `렌즈`는 알리지 않습니다. */
+  'literal-contexts': 'literalContexts',
+  /* 시점을 밝히지 않고 쓰면 알릴 부사입니다. `향후=`처럼 대신 쓸 말을 비운 부사는 답변, commit 메시지, PR과 issue에 올리는 글에서 삭제합니다. */
+  'closing-adverbs': 'closingAdverbs',
+  /* Commit 메시지의 문장 끝에서 짧게 줄일 표현입니다. `개선|수정>을 진행함=함`처럼 앞말과 함께 적습니다. */
+  'commit-phrases': 'commitPhrases',
   /* 격식 있는 문어체에서 다른 말로 수정할 고유어 동사와 형용사의 활용형과 대신 쓸 말입니다. 검사기는 `@subject:`를 붙인 항목을 `native-verb-subjects`의 낱말이 주어일 때만 잡습니다. */
   'native-verbs': 'nativeVerbs',
   /* 실무 표현으로 바꿀 낱말입니다. 동사는 `고치다=수정하다`처럼 기본형으로 적고, `그 밖에`처럼 활용하지 않는 말은 글자 그대로 적습니다. */
@@ -184,6 +212,32 @@ const NUMBER_KEYS = {
   'reviewer-timeout': 'reviewerTimeout',
   /* 한글이 이 수를 넘는 문단은 Claude에게 수정하게 하지 않고 정해진 낱말만 바꿉니다. */
   'answer-rewrite-max-hangul': 'answerRewriteMaxHangul',
+  /* `~해야 합니다`처럼 해야 할 일을 말하는 문장으로 끝낼 수 있는 문단의 수입니다. 한글 1,000자를 기준으로 적습니다. */
+  'max-obligation-per-1k': 'maxObligationPer1k',
+  /* 글 전체의 문장 길이, 절을 이은 문장의 비율, 쉼표를 쓴 문장의 비율을 확인하기 시작할 문장 수입니다. */
+  'min-composition-sentences': 'minCompositionSentences',
+  /* 가장 긴 문장과 가장 짧은 문장의 글자 수 차이가 이 값 이하이면 문장의 길이가 비슷하다고 알립니다. */
+  'uniform-sentence-gap': 'uniformSentenceGap',
+  'min-uniform-paragraphs': 'minUniformParagraphs',
+  'min-linked-sentence-ratio': 'minLinkedSentenceRatio',
+  'max-comma-sentence-ratio': 'maxCommaSentenceRatio',
+  /* 한 문단에서 같은 말로 끝내며 이어 쓸 수 있는 문장 수입니다. */
+  'max-same-endings': 'maxSameEndings',
+  'max-inline-numbers': 'maxInlineNumbers',
+  /* 문단 없이 이어 쓸 수 있는 목록의 수입니다. */
+  'max-list-run': 'maxListRun',
+  'max-sentence-headings': 'maxSentenceHeadings',
+  'max-opener-run': 'maxOpenerRun',
+  /* 강조하려고 따옴표를 붙일 수 있는 말의 수입니다. 한글 1,000자를 기준으로 적습니다. */
+  'max-quoted-emphasis': 'maxQuotedEmphasis',
+  /* `'소유'에서 '공유'로`처럼 따옴표로 대비할 수 있는 횟수입니다. */
+  'max-quoted-shifts': 'maxQuotedShifts',
+  'max-parenthetical-notes': 'maxParentheticalNotes',
+  /* 조사 없이 이어 쓸 수 있는 명사의 수입니다. */
+  'max-noun-chain': 'maxNounChain',
+  /* 한 절에서 겹쳐 쓸 수 있는 꾸미는 말의 수입니다. */
+  'max-nested-modifiers': 'maxNestedModifiers',
+  'max-abstract-suffix-per-1k': 'maxAbstractSuffixPer1k',
 };
 
 /* 언어마다 숫자를 따로 두는 키입니다. */
@@ -204,7 +258,12 @@ const STRING_KEYS = {
   'answer-gate': 'answerGate',
   /* 문서에서 `<!-- 이 값 -->` 줄과 `<!-- /이 값 -->` 줄 사이는 다른 글을 그대로 옮긴 인용으로 보고 검사하지 않습니다. */
   'quote-marker': 'quoteMarker',
+  /* Commit 메시지의 문장을 끝낼 말입니다. `함`이면 `수정하였습니다`를 `수정함`으로 변경합니다. 비워 두면 프로젝트의 말투를 따릅니다. */
+  'commit-ending': 'commitEnding',
 };
+
+/* 값을 비워 적으면 빈 문자열로 읽을 키입니다. 비우면 그 기능을 사용하지 않습니다. 나머지 문자열 키는 값을 비우면 기본값을 사용합니다. */
+const EMPTY_STRING_KEYS = new Set(['writing-skill', 'writer-agent', 'reviewer-model', 'quote-marker', 'commit-ending']);
 
 /* 도구 입력 필드를 지정하는 키입니다. */
 const TOOL_FIELD_KEYS = {
@@ -302,6 +361,16 @@ const FALLBACK = {
   nativeVerbSubjects: [],
   nativeVerbNounForms: [],
   nativeVerbBoundNouns: [],
+  futureEndings: [],
+  closingAdverbExempt: [],
+  obligationEndings: [],
+  uniformParagraphSentences: [],
+  inlineNumberWords: [],
+  schematicHeadings: [],
+  sentenceHeadingEndings: [],
+  paragraphOpeners: [],
+  parentheticalOpeners: [],
+  nounChainExempt: [],
   bannedTransliteration: new Map(),
   ambiguousTransliteration: new Map(),
   bannedTranslation: new Map(),
@@ -320,6 +389,10 @@ const FALLBACK = {
   figurativeWords: new Map(),
   cliches: new Map(),
   maxRepeatsPerUnit: new Map(),
+  maxRepeatsPer1k: new Map(),
+  literalContexts: new Map(),
+  closingAdverbs: new Map(),
+  commitPhrases: new Map(),
   nativeVerbs: new Map(),
   workExpressions: new Map(),
   workExpressionContexts: new Map(),
@@ -372,6 +445,26 @@ const FALLBACK = {
   reviewerTimeout: 90,
   answerGate: 'rewrite',
   answerRewriteMaxHangul: 1500,
+  /* 글의 구성을 확인하는 한도는 모두 0입니다. 그래서 키가 없는 예전 규칙에서는 글의 구성을 검사하지 않습니다. */
+  maxObligationPer1k: 0,
+  minCompositionSentences: 0,
+  uniformSentenceGap: 0,
+  minUniformParagraphs: 0,
+  minLinkedSentenceRatio: 0,
+  maxCommaSentenceRatio: 0,
+  maxSameEndings: 0,
+  maxInlineNumbers: 0,
+  maxListRun: 0,
+  maxSentenceHeadings: 0,
+  maxOpenerRun: 0,
+  maxQuotedEmphasis: 0,
+  maxQuotedShifts: 0,
+  maxParentheticalNotes: 0,
+  maxNounChain: 0,
+  maxNestedModifiers: 0,
+  maxAbstractSuffixPer1k: 0,
+  /* 키가 없는 예전 규칙에서는 commit 메시지도 프로젝트의 말투를 따릅니다. */
+  commitEnding: '',
 };
 
 /* 목록과 표를 새로 만들어 돌려줍니다. */
@@ -432,6 +525,16 @@ function freshRules() {
     nativeVerbSubjects: [],
     nativeVerbNounForms: [],
     nativeVerbBoundNouns: [],
+    futureEndings: [],
+    closingAdverbExempt: [],
+    obligationEndings: [],
+    uniformParagraphSentences: [],
+    inlineNumberWords: [],
+    schematicHeadings: [],
+    sentenceHeadingEndings: [],
+    paragraphOpeners: [],
+    parentheticalOpeners: [],
+    nounChainExempt: [],
     bannedTransliteration: new Map(),
     ambiguousTransliteration: new Map(),
     bannedTranslation: new Map(),
@@ -450,6 +553,10 @@ function freshRules() {
     figurativeWords: new Map(),
     cliches: new Map(),
     maxRepeatsPerUnit: new Map(),
+    maxRepeatsPer1k: new Map(),
+    literalContexts: new Map(),
+    closingAdverbs: new Map(),
+    commitPhrases: new Map(),
     nativeVerbs: new Map(),
     workExpressions: new Map(),
     workExpressionContexts: new Map(),
@@ -489,8 +596,7 @@ export function parseRuleBlock(body) {
       .filter((v) => v.length > 0);
 
     if (STRING_KEYS[key] !== undefined) {
-      /* `writing-skill:`이나 `writer-agent:`처럼 값을 비우면 요구하지 않고 `reviewer-model:`을 비우면 검토하지 않습니다. `quote-marker:`처럼 비우면 인용 구간을 두지 않습니다. */
-      if (values[0] !== undefined || key === 'writing-skill' || key === 'writer-agent' || key === 'reviewer-model' || key === 'quote-marker') rules[STRING_KEYS[key]] = values[0] ?? '';
+      if (values[0] !== undefined || EMPTY_STRING_KEYS.has(key)) rules[STRING_KEYS[key]] = values[0] ?? '';
       continue;
     }
     if (LIST_KEYS[key] !== undefined) {
@@ -588,7 +694,7 @@ export function checksTermSpelling(rules) {
   return rules.bannedTransliteration.size + rules.ambiguousTransliteration.size + rules.bannedTranslation.size > 0;
 }
 
-/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 수정할 낱말, 비유 표현, 상투적인 표현, 반복 표현, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식, 콜론 규칙도 적용하지 않습니다. */
+/* 코드 블록 안쪽을 다시 볼 때 쓰는 규칙입니다. 코드 블록에는 명령 출력과 예시 답변처럼 옮겨 적은 글이 많습니다. 코드 블록 안의 `#` 줄은 shell script나 설정 파일의 주석이거나 Markdown 예시의 제목입니다. 따라서 IT 용어 표, 한자어, 구어 낱말, 격식 있는 문어체에서 다른 말로 수정할 낱말, 비유 표현, 상투적인 표현, 반복 표현, 접속 부사, 첫머리의 영어 소문자, 금액 표기, 제목 형식, 콜론 규칙도 적용하지 않습니다. 글의 구성도 확인하지 않습니다. 사용자가 복사해 쓸 글을 담은 코드 블록의 commit 종결 표현은 본문과 함께 이미 확인했으므로 여기서는 확인하지 않습니다. */
 export function fenceRules(rules) {
   return {
     ...rules,
@@ -616,6 +722,14 @@ export function fenceRules(rules) {
     figurativeWords: new Map(),
     cliches: new Map(),
     maxRepeatsPerUnit: new Map(),
+    maxRepeatsPer1k: new Map(),
+    closingAdverbs: new Map(),
+    commitEnding: '',
+    obligationEndings: [],
+    inlineNumberWords: [],
+    schematicHeadings: [],
+    paragraphOpeners: [],
+    parentheticalOpeners: [],
     nativeVerbs: new Map(),
     reasonEndings: [],
     resultAdverbs: [],
@@ -649,6 +763,17 @@ export function fenceRules(rules) {
     maxSuffixJeokPer1k: 0,
     maxParticleUiPer1k: 0,
     maxContrastPer1k: {},
+    minCompositionSentences: 0,
+    minUniformParagraphs: 0,
+    maxSameEndings: 0,
+    maxInlineNumbers: 0,
+    maxListRun: 0,
+    maxSentenceHeadings: 0,
+    maxQuotedEmphasis: 0,
+    maxQuotedShifts: 0,
+    maxNounChain: 0,
+    maxNestedModifiers: 0,
+    maxAbstractSuffixPer1k: 0,
     koreanRequiredMinChars: 0,
   };
 }

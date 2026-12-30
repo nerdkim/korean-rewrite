@@ -100,7 +100,7 @@ Claude Code를 재시작한 뒤에는 평소처럼 한국어로 요청하면 됩
 - 답변은 문단 단위로 표시되며, 오류가 있는 문단은 Claude가 수정한 뒤에 표시됩니다.
 - 파일, commit 메시지, PR과 issue에 올리는 글에 오류가 있으면 hook이 작업을 차단하고 Claude에게 수정하게 합니다. 기존 파일에서는 이번 편집으로 새로 발생한 오류만 차단합니다. 이런 글에 한글을 한 번에 200자 이상 쓸 때는 작성 agent가 씁니다.
 - Claude가 요청 처리를 마치면 검토 model이 background에서 글을 다시 읽고 어색한 표현을 지적합니다. 답변에 대한 지적은 다음 답변부터 반영됩니다.
-- 사람이 직접 commit할 때도 Git의 `commit-msg` hook이 메시지를 검사합니다. 정해진 낱말과 과거형은 자동으로 변경하고, 오류가 있으면 commit을 중단합니다.
+- 사람이 직접 commit할 때도 Git의 `commit-msg` hook이 메시지를 검사합니다. 정해진 낱말을 변경하고 문장 끝을 `수정함`처럼 `~함`으로 변경합니다. 오류가 있으면 commit을 중단합니다.
 
 작성 agent가 글을 쓸 때, Claude가 답변의 문단을 수정할 때, 검토 model이 글을 다시 읽을 때마다 Claude Code 계정의 사용량이 증가합니다. 세 기능을 끄는 방법은 [규칙 변경](#규칙-변경)에 있습니다.
 
@@ -121,8 +121,8 @@ node .korean-style/scripts/check-korean.mjs --file docs/guide.md
 | `--file <경로>` | 파일 하나를 검사합니다. |
 | `--text <문장>`, `--stdin` | 문장이나 표준 입력을 검사합니다. |
 | `--all` | 프로젝트의 문서와 소스 주석을 모두 검사합니다. |
-| `--fix` | 규칙 문서에 정한 낱말을 변경합니다. `--file`과 함께 쓰면 파일에 저장합니다. |
-| `--target <종류>` | 글의 종류를 `chat`, `doc`, `comment`, `commit` 가운데 하나로 정합니다. `--text`와 `--stdin`의 기본값은 `chat`입니다. |
+| `--fix` | 규칙 문서에 정한 낱말을 변경합니다. `--target commit`과 함께 쓰면 문장 끝도 변경합니다. `--file`과 함께 쓰면 파일에 저장합니다. |
+| `--target <종류>` | 글의 종류를 `chat`, `doc`, `comment`, `commit`, `post` 가운데 하나로 정합니다. `post`는 PR과 issue에 올리는 글입니다. `--text`와 `--stdin`의 기본값은 `chat`입니다. |
 | `--strict` | 경고만 있어도 종료 코드 1로 끝납니다. |
 | `--explain <규칙>` | 규칙 문서에서 그 규칙의 설명을 찾아 보여 줍니다. |
 
@@ -143,10 +143,13 @@ cp .korean-style/docs/defaults.md .korean-style/rules.md
 | 키 | 용도 | 값의 예 |
 | --- | --- | --- |
 | `required-spelling` | 자동으로 변경할 팀 표기 | `홈페이지=웹사이트` |
-| `past-tense-forms` | 답변과 메시지에서 변경할 과거형 | `했=하였`. `=` 뒤를 비운 말은 변경하지 않습니다. |
+| `past-tense-forms` | 답변과 PR, issue 글에서 변경할 과거형 | `했=하였`. `=` 뒤를 비운 말은 변경하지 않습니다. |
+| `commit-ending` | Commit 메시지의 문장을 끝낼 말 | `함`. 값을 비우면 문장 끝을 `~함`으로 변경하지 않습니다. |
+| `closing-adverbs` | 할 일을 알리는 문장에서 시점을 밝히지 않고 쓰면 경고할 부사 | `향후=`. `=` 뒤를 비운 말은 답변, commit 메시지, PR과 issue에 올리는 글에서 삭제합니다. |
 | `business-terms` | 보고서에 쓰지 않을 일상어 | `배상할 돈=손해배상금` |
 | `figurative-words` | 업무 글에 쓰지 않을 비유 표현 | `버팀목이 되다=도움이 되다` |
 | `cliches` | 새 정보 없이 습관처럼 쓰는 표현 | `놀랍게도=`. `=` 뒤를 비우면 대신 쓸 말 없이 알립니다. |
+| `max-list-run` | 문단 없이 이어 쓸 수 있는 목록의 수 | `2`. `0`이면 검사하지 않습니다. |
 | `colon-exempt` | 콜론을 붙여도 되는 항목 이름 | `일시` |
 | `advisory-rules` | 차단하지 않고 경고만 할 규칙 | 검사 결과에 나온 규칙 이름 |
 | `skip-globs` | 검사하지 않을 파일 | `drafts/**` |
@@ -156,6 +159,8 @@ cp .korean-style/docs/defaults.md .korean-style/rules.md
 | `writer-agent` | 작성 agent | 값을 비우면 사용하지 않습니다. |
 
 IT 용어를 한글로 쓰게 하려면 `banned-transliteration`, `ambiguous-transliteration`, `banned-translation`으로 시작하는 줄을 모두 삭제하고, 프로젝트의 `CLAUDE.md`에도 IT 용어를 한글로 적으라는 지시를 추가합니다. 규칙을 수정해도 skill의 지시는 변경되지 않기 때문입니다. 작성 agent는 `CLAUDE.md`를 읽지 않도록 설정되어 있습니다. 따라서 `CLAUDE.md`에는 이 agent에게 넘기는 메모에도 같은 지시를 적으라는 내용을 함께 추가합니다.
+
+Commit 메시지도 프로젝트의 말투로 쓰게 하려면 `commit-ending`의 값을 비우고 `CLAUDE.md`에도 지시를 추가합니다. 추가할 내용은 [검사 규칙](rules.md#commit-메시지의-종결-표현)에 있습니다.
 
 일반 독자가 읽는 파일에서는 IT 용어 표기, 보고서 용어, 콜론을 검사하지 않습니다. 문서 하나만 지정하려면 그 문서에 `<!-- korean-style: general-reader -->` 줄을 넣습니다. 그대로 인용한 글은 `<!-- korean-style-quote -->` 줄과 `<!-- /korean-style-quote -->` 줄 사이에 넣으면 검사하지 않습니다.
 

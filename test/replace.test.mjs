@@ -166,7 +166,7 @@ test('Edit와 MultiEdit로 코드 블록 안이나 소스 코드의 문자열을
 
 test('Commit 메시지와 PR 설명이 포함된 명령에서도 낱말을 치환한다', () => {
   const commit = preToolUse('Bash', { command: 'git commit -m "docs: 스크린숏 추가" -m "화면 스크린숏을 추가했습니다."', description: 'Commit' });
-  assert.equal(commit.updatedInput.command, 'git commit -m "docs: 스크린샷 추가" -m "화면 스크린샷을 추가하였습니다."');
+  assert.equal(commit.updatedInput.command, 'git commit -m "docs: 스크린샷 추가" -m "화면 스크린샷을 추가함."');
   assert.equal(commit.updatedInput.description, 'Commit');
   assert.match(commit.additionalContext, /commit 메시지/);
   const pr = preToolUse('Bash', { command: "gh pr create --title '스크린숏 추가' --body '화면 스크린숏을 추가했습니다.'" });
@@ -189,7 +189,7 @@ test('Git의 commit-msg hook은 `#`으로 시작하는 안내 줄을 유지한 �
   writeFileSync(file, 'docs: 스크린숏 추가\n\n화면 스크린숏을 추가했습니다.\n# 스크린숏 안내 줄입니다.\n');
   const r = run('hooks/commit-msg.mjs', [file], { project });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(file, 'utf-8'), 'docs: 스크린샷 추가\n\n화면 스크린샷을 추가하였습니다.\n# 스크린숏 안내 줄입니다.\n');
+  assert.equal(readFileSync(file, 'utf-8'), 'docs: 스크린샷 추가\n\n화면 스크린샷을 추가함.\n# 스크린숏 안내 줄입니다.\n');
   assert.match(r.stderr, /"스크린숏" → "스크린샷"/);
 });
 
@@ -239,15 +239,17 @@ test('치환할 낱말이 없으면 도구 입력을 변경하지 않는다', ()
   assert.equal(preToolUse('Bash', { command: 'git commit -m "docs: 설명 추가"' }), null);
 });
 
-test('답변과 commit 메시지에서는 `고치다`, `바꾸다` 같은 동사를 활용형까지 찾아 실무에서 쓰는 동사로 치환한다', () => {
-  for (const [from, want] of [
-    ['설정을 고쳤습니다.', '설정을 수정하였습니다.'], ['설정을 고친 뒤 확인합니다.', '설정을 수정한 뒤 확인합니다.'], ['설정을 고쳐야 합니다.', '설정을 수정해야 합니다.'],
-    ['오류가 고쳐졌습니다.', '오류가 수정되었습니다.'], ['설정을 바꾸지 않았습니다.', '설정을 변경하지 않았습니다.'], ['설정을 바꿔 주십시오.', '설정을 변경해 주십시오.'],
-    ['설정이 바뀌면 알립니다.', '설정이 변경되면 알립니다.'], ['설정이 바뀌었습니다.', '설정이 변경되었습니다.'], ['파일을 지울 수 있습니다.', '파일을 삭제할 수 있습니다.'],
-    ['파일을 지웁니다.', '파일을 삭제합니다.'], ['책임자를 바꿨습니다.', '책임자를 변경하였습니다.'], ['그 밖에 남은 일은 없습니다.', '그 외에 남은 일은 없습니다.'],
+test('답변, commit 메시지, PR과 issue에 올리는 글에서는 `고치다`, `바꾸다` 같은 동사를 활용형까지 찾아 실무에서 쓰는 동사로 치환한다', () => {
+  /* 셋째 값은 commit 메시지입니다. Commit 메시지에서는 문장 끝도 `~함`으로 변경합니다. */
+  for (const [from, want, committed] of [
+    ['설정을 고쳤습니다.', '설정을 수정하였습니다.', '설정을 수정함.'], ['설정을 고친 뒤 확인합니다.', '설정을 수정한 뒤 확인합니다.', '설정을 수정한 뒤 확인함.'], ['설정을 고쳐야 합니다.', '설정을 수정해야 합니다.', '설정을 수정해야 함.'],
+    ['오류가 고쳐졌습니다.', '오류가 수정되었습니다.', '오류가 수정됨.'], ['설정을 바꾸지 않았습니다.', '설정을 변경하지 않았습니다.', '설정을 변경하지 않았음.'], ['설정을 바꿔 주십시오.', '설정을 변경해 주십시오.', '설정을 변경해 주십시오.'],
+    ['설정이 바뀌면 알립니다.', '설정이 변경되면 알립니다.', '설정이 변경되면 알림.'], ['설정이 바뀌었습니다.', '설정이 변경되었습니다.', '설정이 변경됨.'], ['파일을 지울 수 있습니다.', '파일을 삭제할 수 있습니다.', '파일을 삭제할 수 있음.'],
+    ['파일을 지웁니다.', '파일을 삭제합니다.', '파일을 삭제함.'], ['책임자를 바꿨습니다.', '책임자를 변경하였습니다.', '책임자를 변경함.'], ['그 밖에 남은 일은 없습니다.', '그 외에 남은 일은 없습니다.', '그 외에 남은 일은 없음.'],
   ]) {
     assert.equal(replaced(from), want);
-    assert.equal(replaced(from, 'commit'), want);
+    assert.equal(replaced(from, 'post'), want);
+    assert.equal(replaced(from, 'commit'), committed);
   }
   assert.equal(replaced('설정을 고쳤습니다.', 'doc'), '설정을 고쳤습니다.');
   assert.deepEqual(verbForms('고르다', '선택하다').filter(([form]) => form.startsWith('골')).map(([form, to]) => `${form}=${to}`), ['골라서=선택하여', '골랐=선택했', '골라=선택해', '골랐=선택하였']);
@@ -388,7 +390,7 @@ test('함께 쓴 말에 따라 같은 낱말을 다른 표현으로 치환한다
   }
 });
 
-test('대신 쓸 말을 정해 둔 낱말과 비유 표현은 답변과 commit 메시지에서 치환하고 문서에서는 치환하지 않는다', () => {
+test('대신 쓸 말을 정해 둔 낱말과 비유 표현은 답변, commit 메시지, PR과 issue에 올리는 글에서 치환하고 문서에서는 치환하지 않는다', () => {
   for (const [from, want] of [
     ['안내 문구를 손보았습니다.', '안내 문구를 수정하였습니다.'], ['승인 절차를 손봤습니다.', '승인 절차를 수정하였습니다.'], ['같은 실수가 되풀이됩니다.', '같은 실수가 반복됩니다.'], ['이런 까닭으로 일정을 연기합니다.', '이런 이유로 일정을 연기합니다.'], ['업무에 보탬이 됩니다.', '업무에 도움이 됩니다.'],
     ['구조를 도해했습니다.', '구조를 그림으로 설명하였습니다.'], ['같은 잣대로 심사합니다.', '같은 기준으로 심사합니다.'], ['물음을 정리합니다.', '질문을 정리합니다.'], ['궁극적인 목표를 정합니다.', '최종 목표를 정합니다.'],
@@ -399,9 +401,13 @@ test('대신 쓸 말을 정해 둔 낱말과 비유 표현은 답변과 commit �
     ['이 순서로 가겠습니다.', '이 순서로 진행하겠습니다.'], ['설정 파일이 만들어집니다.', '설정 파일이 생성됩니다.'],
   ]) {
     assert.equal(replaced(from), want);
-    assert.equal(replaced(from, 'commit'), want);
+    assert.equal(replaced(from, 'post'), want);
     assert.equal(replaced(from, 'doc'), from, '문서는 치환하지 않습니다');
   }
+  /* Commit 메시지에서는 낱말을 치환한 뒤 문장 끝을 `~함`으로 변경합니다. */
+  for (const [from, want] of [
+    ['승인 절차를 손봤습니다.', '승인 절차를 수정함.'], ['같은 실수가 되풀이됩니다.', '같은 실수가 반복됨.'], ['비용 증가의 주범은 장비입니다.', '비용 증가의 원인은 장비임.'], ['오류율이 튀었습니다.', '오류율이 급증함.'],
+  ]) assert.equal(replaced(from, 'commit'), want);
 });
 
 test('비유 표현과 글자가 같아도 글자 그대로의 뜻이나 다른 뜻으로 쓴 낱말은 치환하지 않는다', () => {
@@ -480,8 +486,9 @@ test('기본 규칙의 `work-expressions`에는 어간이 한 글자인 동사�
 test('치환한 낱말을 알릴 때는 실제로 치환한 횟수를 낱말마다 합쳐 한 번만 적는다', () => {
   const messages = ['fix: 설정을 고침', '설정을 고쳤습니다.\n명령에 없는 줄에서도 고쳤습니다.'];
   const { command, changes } = replacedCommand('git commit -m "fix: 설정을 고침" -m "설정을 고쳤습니다."', messages, RULES);
-  assert.equal(command, 'git commit -m "fix: 설정을 수정" -m "설정을 수정하였습니다."');
+  assert.equal(command, 'git commit -m "fix: 설정을 수정" -m "설정을 수정함."');
   assert.equal(describeChanges(changes, 'commit 메시지').match(/"고치다" → "수정하다" 2곳/g)?.length, 1);
+  assert.match(describeChanges(changes, 'commit 메시지'), /"했습니다" → "함" 1곳/);
 });
 
 test('답변에 쓴 IT 용어의 한글 음차는 영어 원어로 치환하고 문장 첫머리에서는 첫 글자를 대문자로 쓴다', () => {
@@ -539,9 +546,28 @@ test('답변의 합니다체 문장에서는 과거형 `했`과 `됐`을 `하였
     ['규칙 문서를 삭제했으므로\n이 안내는 표시되지 않습니다.', '규칙 문서를 삭제하였으므로\n이 안내는 표시되지 않습니다.'], ['**설정을 수정했습니다.** 확인해 주십시오.', '**설정을 수정하였습니다.** 확인해 주십시오.'],
     ['저장소에 커밋했습니다.', '저장소에 commit하였습니다.'], ['`가격`을 확인했습니다.', '`가격`을 확인하였습니다.'], ['문구를 고쳤고 가격도 확인했습니다.', '문구를 수정하였고 가격도 확인하였습니다.'],
   ]) assert.equal(answered(from), want);
-  assert.equal(autoReplace('설정을 수정했습니다.', RULES, 'commit').text, '설정을 수정하였습니다.');
+  assert.equal(autoReplace('설정을 수정했습니다.', RULES, 'post').text, '설정을 수정하였습니다.');
+  assert.equal(autoReplace('설정을 수정했습니다.', RULES, 'commit').text, '설정을 수정함.', 'commit 메시지에서는 과거형을 풀어 쓰지 않고 `~함`으로 변경합니다');
   const out = preToolUse('AskUserQuestion', { questions: [{ question: '가격은 유지했습니다. 이대로 보낼까요?' }] });
   assert.equal(out.updatedInput.questions[0].question, '가격은 유지하였습니다. 이대로 보낼까요?');
+});
+
+test('할 일을 알리는 문장에 시점 없이 쓴 `향후`와 `앞으로`는 답변, commit 메시지, PR과 issue에 올리는 글에서 삭제하고 문서에서는 삭제하지 않는다', () => {
+  for (const [from, want] of [
+    ['향후 개선할 예정입니다.', '개선할 예정입니다.'], ['앞으로 지점을 더 열 계획입니다.', '지점을 더 열 계획입니다.'], ['보고서는 향후 자동으로 작성하겠습니다.', '보고서는 자동으로 작성하겠습니다.'], ['향후 5개 지점을 추가할 예정입니다.', '5개 지점을 추가할 예정입니다.'],
+    /* `향후`를 삭제해 문장 첫머리로 온 영어 용어는 첫 글자를 대문자로 씁니다. */
+    ['향후 서버를 교체할 예정입니다.', 'Server를 교체할 예정입니다.'], ['향후, server를 교체할 예정입니다.', 'Server를 교체할 예정입니다.'],
+  ]) {
+    assert.equal(replaced(from), want);
+    assert.equal(replaced(from, 'post'), want);
+    assert.equal(replaced(from, 'doc'), from, '문서는 치환하지 않습니다');
+  }
+  assert.equal(replaced('향후 삭제할 예정입니다.', 'commit'), '삭제할 예정임.');
+  /* 명사를 꾸미거나, 기간을 밝히거나, 지금과 비교하거나, 받는 사람과 방향을 나타내는 말은 삭제하면 뜻이 달라집니다. */
+  for (const text of [
+    '향후 일정을 공유합니다.', '앞으로의 일정을 공유합니다.', '앞으로 할 일을 공유합니다.', '향후 3개월 동안 지점을 추가할 예정입니다.', '앞으로 두 번 더 점검합니다.', '향후 발생하는 오류는 담당자가 처리할 예정입니다.', '향후 번역할 문서는 담당자가 정할 예정입니다.', '향후 삭제한 파일은 복구할 예정입니다.',
+    '현재는 지점이 두 곳이며 향후 다섯 곳으로 확대할 예정입니다.', '고객 앞으로 발송할 예정입니다.', '앞으로는 신청서를 받지 않습니다.', '`향후`는 삭제할 예정입니다.',
+  ]) assert.equal(replaced(text), text);
 });
 
 test('해요체와 해라체 문장, 인용한 말, 파일에 쓴 과거형은 치환하지 않는다', () => {

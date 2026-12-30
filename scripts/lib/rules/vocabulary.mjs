@@ -1,7 +1,7 @@
 /* 낱말 선택을 봅니다. */
 import { escapeRe, lineOf, stripQuoted } from '../text.mjs';
 import { findReplacements } from '../replace.mjs';
-import { findTableWords, phraseIn, quoteChoices, reportFirstPerEntry, tableCatchesWord } from './terms.mjs';
+import { findTableWords, literalUse, phraseIn, quoteChoices, reportFirstPerEntry, tableCatchesWord } from './terms.mjs';
 
 /* 한국어로 용어를 정의하거나 풀이하는 표현입니다. */
 const KOREAN_DEFINING = /(이란|란\s|뜻|가리킵니다|가리키는|말합니다|의미합니다|이라고 부르|라고 부르|풀어 쓰면|즉)/u;
@@ -14,7 +14,7 @@ export function hasGlossNear(text, index, termLength) {
   return KOREAN_DEFINING.test(win);
 }
 
-/* 찾을 표현과 대신 쓸 표현을 짝지은 규칙들을 같은 방식으로 글에 적용합니다. 찾을 표현이 글에 있으면 대신 쓸 표현으로 바꾸라고 알립니다. `skip`이 true를 돌려주는 항목은 건너뜁니다. */
+/* 찾을 표현과 대신 쓸 표현을 짝지은 규칙을 모두 같은 방식으로 글에 적용합니다. 찾을 표현이 글에 있으면 대신 쓸 표현으로 바꾸라고 알립니다. `skip`이 true를 돌려주는 항목은 건너뜁니다. */
 function substitutionViolations(text, map, rule, describe, skip = () => false) {
   const out = [];
   for (const [wrong, right] of map) {
@@ -137,11 +137,10 @@ export function vocabularyViolations(text, rules, target, options = {}) {
     { map: rules.figurativeWords ?? new Map(), rule: 'figurative', verbs: true },
     { map: rules.cliches ?? new Map(), rule: 'cliche', verbs: true },
   ];
-  out.push(
-    ...reportFirstPerEntry(text, findTableWords(text, styleTables, rules.termExempt ?? []), (hit) =>
-      TABLE_DETAIL[hit.rule](SHOW_WHOLE_PHRASE.has(hit.rule) ? phraseIn(text, hit) : hit.form, hit.right),
-    ),
-  );
+  /* 비유 표현으로 적은 말이라도 `카메라의 두 렌즈`처럼 글자 그대로의 뜻으로 썼으면 알리지 않습니다. */
+  const isLiteral = literalUse(text, rules.literalContexts);
+  const styleHits = findTableWords(text, styleTables, rules.termExempt ?? []).filter((hit) => hit.rule !== 'figurative' || !isLiteral(hit));
+  out.push(...reportFirstPerEntry(text, styleHits, (hit) => TABLE_DETAIL[hit.rule](SHOW_WHOLE_PHRASE.has(hit.rule) ? phraseIn(text, hit) : hit.form, hit.right)));
 
   /* 5) 낱말이 아닌 철자입니다. */
   out.push(

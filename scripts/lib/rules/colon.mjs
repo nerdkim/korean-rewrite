@@ -19,7 +19,7 @@ const SENTENCE_END = /(?:니다|니까|십시오|세요|[아어해예에네군�
 /* 이름표 뒤의 글에 마침표로 끝난 문장이 있는지 봅니다. 메일 제목은 `요금이 변경됩니다`처럼 마침표 없이 문장으로 쓰기도 하므로 마침표가 없으면 값으로 봅니다. */
 const hasSentence = (value) => value.split(/(?<=\.)\s+/u).some((part) => part.endsWith('.') && SENTENCE_END.test(part.replace(/\.+$/u, '')));
 
-/* Commit 제목의 종류 이름과 `Reviewed-by` 같은 trailer입니다. */
+/* Commit 제목의 종류 이름과 `Reviewed-by` 같은 trailer입니다. PR의 제목과 본문에도 같은 형식을 사용합니다. */
 const COMMIT_TYPE = /^[a-z]+(?:\([^)\n]*\))?!?$/u;
 const TRAILER = /^(?:[A-Z][A-Za-z]*(?:-[A-Za-z]+)+|BREAKING[ -]CHANGE|Refs|Closes|Fixes|Resolves)$/u;
 
@@ -47,7 +47,7 @@ export function findColons(text, rules, { raw = text, target = 'chat', comment =
       const rest = bare(rawLine.slice(index + 1).split('|')[0]);
       const hangul = /[가-힣]/u.test(line.slice(0, index));
       if (labels.has(label) || (comment && !hangul)) continue;
-      if (target === 'commit' && !hangul && ((i === 0 && COMMIT_TYPE.test(label)) || TRAILER.test(label))) continue;
+      if ((target === 'commit' || target === 'post') && !hangul && ((i === 0 && COMMIT_TYPE.test(label)) || TRAILER.test(label))) continue;
       if (rules.colonExempt.includes(label) && !hasSentence(rest)) continue;
       hits.push({ index: from + index, line: i + 1, label, sentence: SENTENCE_END.test(label), atEnd: rest.length === 0, heading: /^ {0,3}#{1,6}\s/u.test(rawLine) });
     }

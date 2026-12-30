@@ -7,7 +7,7 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 
 - 처음부터 한국어로 생각합니다. 계획, 메모, 추론도 한국어로 하고 영어로 떠올린 문장을 한국어로 옮기지 않습니다.
 - Model이 읽는 지시문(output style, skill, 말투별 문구, `korean-writer`와 `korean-reviewer` agent, 검토 hook이 검토 model에게 주는 지시, 이 파일)도 한국어로 씁니다. 사람이 읽는 문서, 메시지, commit 메시지, release note도 한국어로 씁니다.
-- 답변을 포함한 모든 글을 업무 문서처럼 격식 있는 문어체로 씁니다. 말투는 합니다체이며 서술은 `~합니다`, 요청은 `~해 주십시오`로 끝냅니다. 답변, commit 메시지, PR과 issue에 올리는 글의 과거형은 `수정하였습니다`처럼 줄이지 않고 씁니다. 파일에서는 그 파일에 쓰던 꼴을 따르고 새 파일에서는 한 가지 꼴로 통일합니다.
+- 답변을 포함한 모든 글을 업무 문서처럼 격식 있는 문어체로 씁니다. 말투는 합니다체이며 서술은 `~합니다`, 요청은 `~해 주십시오`로 끝냅니다. 답변, PR과 issue에 올리는 글의 과거형은 `수정하였습니다`처럼 줄이지 않고 씁니다. Commit 메시지 본문은 `수정함`처럼 `~함`으로 끝냅니다. 파일에서는 그 파일에 쓰던 꼴을 따르고 새 파일에서는 한 가지 꼴로 통일합니다.
 - 목표는 뜻을 지키는 자연스러운 한국어입니다. 문체 취향을 문법 오류처럼 다루지 않습니다.
 - 글을 쓰기 전에 상대가 확인하려는 질문을 정하고 결론, 사유, 예외, 다음 조치 순서로 씁니다. 작업 경위, 계산 과정, 당연히 지킨 조건처럼 없어도 상대의 판단이나 행동이 달라지지 않는 내용은 쓰지 않습니다. 다만, 실패한 결과와 완료하지 못한 일은 반드시 씁니다. 다 쓴 뒤에는 한 문장씩 읽으며 상대가 이어서 물을 질문에 답했는지 확인합니다. 자세한 순서는 skill의 '작성 순서' 절에 있습니다.
 - 글의 종류와 분야에 맞는 용어를 씁니다. 보고서와 검토 의견에는 `배상할 돈`이 아니라 `손해배상금`처럼 그 분야의 계약서와 법령에 나오는 용어를 쓰고, 개발 문서에는 개발팀이 쓰는 용어를 씁니다. 메모에 대화체로 적힌 단어는 그대로 옮기지 않으며, `고치다`, `바꾸다`, `막다`보다 `수정하다`, `변경하다`, `차단하다`처럼 회사에서 실제로 쓰는 표현을 씁니다. 자세한 규칙은 skill의 '상황에 맞는 용어' 절과 '실무 표현' 절에 있습니다.
@@ -15,7 +15,7 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 - Claude Code에서는 session에서 처음 한국어를 쓰기 전에 skill을 호출합니다. 대화를 압축한 뒤 context에 skill 본문이 없으면 한국어를 쓰기 전에 다시 호출합니다. Skill을 거치지 않은 한국어 파일과 commit은 hook이 차단합니다. 다른 agent는 한국어를 쓰기 전에 skill 파일을 읽습니다.
 - Claude Code에서는 파일, commit 메시지, PR과 issue에 올리는 글에 한글을 한 번에 200자 이상 쓰려면 그 글을 직접 쓰지 않고 `korean-writer` agent(`agents/korean-writer.md`)에게 맡깁니다. 맡길 때는 독자, 글 종류와 분야, 말투, 상대가 확인하려는 질문과 답, 꼭 담을 내용, 참고할 사실을 적은 메모를 넘깁니다. 꼭 담을 내용에는 상대가 알아야 할 것만 적고 작업 경위와 계산 과정은 적지 않습니다. 같은 요청에서 이 agent를 호출하지 않고 쓴 글도 hook이 차단합니다. Claude Code가 아닌 agent는 글을 맡기지 않고 skill 파일을 읽은 뒤 직접 씁니다.
 - Claude Code에서는 요청을 마칠 때 검토 hook이 그 요청에서 쓴 한국어를 검토 model(기본값 Sonnet)에게 다시 읽혀 지적을 돌려줍니다. 파일에 대한 지적이 맞고 수정해도 뜻이 달라지지 않으면 그 줄을 수정합니다. Commit 메시지는 push하기 전에만 수정합니다. 답변에 대한 지적은 다음 답변부터 반영하고 앞 답변을 수정해 다시 보여 주지 않습니다. 다른 agent에는 이 hook이 적용되지 않습니다.
-- 번역투는 외국어 원문의 낱말, 문장 구조, 표현 방식을 그대로 따라 쓴 표현입니다. 같은 뜻의 자연스러운 한국어 표현이 있는데도 원문의 흔적이 드러납니다. 번역투는 쓰지 않습니다. 사전에 오른 정상 용법(`요청에 대한 응답`, `VPN을 통해 사내망에 접속합니다`)은 번역투로 보지 않으며 이런 표현을 피하려고 명사를 나열하지 않습니다.
+- 번역투는 외국어 원문의 낱말, 문장 구조, 표현 방식을 그대로 따라 쓴 표현입니다. 같은 뜻의 자연스러운 한국어 표현이 있는데도 원문의 흔적이 드러납니다. 번역투는 쓰지 않습니다. 사전에 오른 정상 용법(`요청에 대한 응답`, `VPN을 통해 사내망에 접속합니다`)은 번역투로 보지 않으며 이런 표현을 피하려고 명사를 나열하지 않습니다. 다만, `~할 필요가 있다`, `회의를 가지다`, `에서의`처럼 업무 글에 더 알맞은 말이 있는 표현은 사전에 있어도 쓰지 않습니다.
 - 영어를 낱말 단위로 옮기지 않습니다. 내가 영어로 한 생각과 프로젝트 개념의 영어 이름도 마찬가지입니다. 누가 무엇을 하는지 드러나게 쓰고 내부 동작의 이름 대신 독자가 화면에서 보는 것을 설명합니다. 다 쓴 문장을 영어로 되옮겨 낱말 단위로 맞아떨어지면 다시 씁니다.
 - 제목은 `설치 방법`, `사용 방법`, `재설치`, `기여 방법`처럼 업무 문서식 명사구로 씁니다. 동사에 `-기`를 붙인 꼴, `-는 법`, `-ㄴ 것`, `-ㄹ 것`, `-ㄹ 때`, `-ㄴ 일`, `-ㄹ 일`처럼 동사를 명사처럼 쓴 꼴로 끝내지 않습니다. `Quick start`, `Contributing` 같은 영어 문서의 관례 제목도 낱말 단위로 옮기지 않습니다. README, 문서, 블로그 글, 보고서, PR과 issue에 올리는 글, 답변에 모두 적용합니다. `korean-writer` agent에게 넘기는 메모에 제목을 정해 넣을 때도 같습니다. 자세한 규칙은 `skill/korean-rewrite/references/wording.md`의 '제목' 절에 있습니다.
 - 알고 있는 사실을 한 문장에 모두 이어 붙이지 않습니다. 직접 이유가 아니거나 독자가 모르는 중간 단계를 뺀 사실을 `~으므로`로 잇지 않습니다. 서로 관계없는 사실은 `~고`, `~며`로 잇지 않고 문장을 나눕니다. 독자가 모르는 내부 용어는 처음 나올 때 설명합니다. 측정 결과는 결과 수치 앞에 측정 조건을 쓰고 결과를 해석하는 데 필요한 단서를 그 수치 앞이나 바로 옆에 둡니다. 자세한 규칙은 `skill/korean-rewrite/references/wording.md`의 '문장' 절과 `skill/korean-rewrite/references/genres.md`의 '측정 결과 보고서' 절에 있습니다.
@@ -27,13 +27,15 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 
 - Claude Code hook은 파일, commit 메시지, PR과 issue에 올리는 글을 저장하거나 올리기 전에 검사합니다. 답변은 화면에 표시되기 전에 `plugin/korean-answer/`의 답변 확인 mod가 문단마다 확인합니다. 이 mod가 동작하지 않는 session에서는 답변이 표시된 뒤에 Stop hook이 검사합니다. 답변 확인 방식은 규칙 문서의 `answer-gate`로 정합니다. 다른 agent에서는 hook과 mod가 실행되지 않으므로 일을 마치기 전에 `node scripts/check-korean.mjs --file <경로>`나 `--stdin`으로 한국어를 확인합니다. Git의 `commit-msg` hook은 `npm run doctor -- --install-commit-hook`으로 설치하면 어느 agent로 commit하든 실행됩니다.
 - 검사 규칙과 그 가운데 무엇을 차단할지는 `docs/rules.md`에서 정합니다. 정책 값을 코드에 숨기지 않습니다.
-- 뜻이 하나로 정해진 낱말은 코드가 자동으로 변경합니다. 파일에도 적용할 규칙은 `auto-replace-rules`에, 답변, commit 메시지, PR과 issue에 올리는 글에만 적용할 규칙은 `message-replace-rules`에 추가합니다. 함께 쓴 말에 따라 대신 쓸 표현이 달라지는 낱말은 `work-expression-contexts`에 그 말과 함께 적습니다. 함께 쓴 말로도 뜻을 정할 수 없는 낱말은 자동으로 변경하지 않고 경고로만 알립니다.
+- 뜻이 하나로 정해진 낱말은 코드가 자동으로 변경합니다. 파일에도 적용할 규칙은 `auto-replace-rules`에, 답변, commit 메시지, PR과 issue에 올리는 글에만 적용할 규칙은 `message-replace-rules`에 추가합니다. 함께 쓴 말에 따라 대신 쓸 표현이 달라지는 낱말은 `work-expression-contexts`에 그 말과 함께 적습니다. 함께 쓴 말로도 뜻을 정할 수 없는 낱말은 자동으로 변경하지 않고 경고로만 알립니다. Commit 메시지의 문장 끝은 `commit-ending`으로 정합니다.
 - Hook은 오류만 차단하고 답변을 다시 쓰라는 요구는 한 번만 합니다.
 - 동작을 변경하면 회귀 test를 추가하고 `npm run gate`를 통과시킵니다. 회귀 test에는 검사기가 잡으면 안 되는 문장도 넣습니다.
 
 ## 설치와 release
 
-- 자동 업데이트를 사용하는 프로젝트에는 새 release가 자동으로 설치됩니다. 따라서 tag를 push하면 사용자가 확인하지 않아도 이런 프로젝트에 모두 적용됩니다. Release하기 전에 GitHub Actions의 gate를 통과시키고, release한 뒤 임시 프로젝트에서 설치와 업데이트를 확인합니다.
+자동 업데이트를 사용하는 프로젝트에는 새 release가 자동으로 설치됩니다. 따라서 tag를 push하면 사용자가 확인하지 않아도 이런 프로젝트에 모두 적용됩니다.
+
+- Release하기 전에 GitHub Actions의 gate를 통과시키고, release한 뒤 임시 프로젝트에서 설치와 업데이트를 확인합니다.
 - Tag 이름은 `package.json`의 `version` 앞에 `v`를 붙인 값과 같아야 합니다. `SessionStart` hook은 `v1.2.3` 형식의 tag 가운데 버전이 가장 높은 tag를 최신 release로 보며, tag와 `version`의 버전이 다르면 그 release를 설치하지 않습니다.
 - 프로젝트마다 commit된 `SessionStart` hook 명령(`scripts/lib/setup.mjs`의 `SESSION_START_COMMAND`)은 새 release가 나와도 변경되지 않습니다. 따라서 이 명령이 사용하는 `scripts/hooks/sessionstart.mjs`의 위치와 `~/.cache/korean-rewrite/current`의 형식은 변경하지 않습니다.
 - 새 release를 사용해도 되는지는 각 컴퓨터에 있는 이전 버전의 `scripts/lib/update.mjs`가 확인합니다. 확인에 실패하면 새 release가 설치되지 않습니다. 따라서 이 코드가 사용하는 `scripts/check-korean.mjs --self-check`, `scripts/lib/update.mjs`의 위치, `.korean-style/version`의 형식은 변경하지 않습니다. 이 코드는 `scripts/hooks/`의 script를 모두 import해 오류가 없는지도 확인합니다. 따라서 이 script는 import만 했을 때는 실행되지 않도록 `isEntryPoint`를 확인하게 작성합니다.
@@ -53,7 +55,9 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 
 ## Commit
 
-- Commit 메시지와 release note도 문서와 같은 한국어 규칙을 따릅니다. 제목은 짧은 명사구로 쓰고 본문은 목록까지 완결된 합니다체 문장으로 씁니다. 서술어 없는 조각, 괄호 약식, 형식이 섞인 목록을 남기지 않습니다.
+Commit 메시지와 release note도 문서와 같은 한국어 규칙을 따릅니다.
+
+- Commit 제목은 짧은 명사구로 쓰고 본문은 목록 항목까지 `~함`, `~됨`, `~임`, `~음`으로 끝나는 문장으로 씁니다. Release note는 합니다체로 씁니다. 두 글 모두 서술어 없는 조각, 괄호 약식, 형식이 섞인 목록을 남기지 않습니다.
 - Commit과 PR에 `Co-Authored-By: Claude`나 `Generated with [Claude Code]` 같은 생성 표시를 넣지 않습니다.
 - 한국어 산문(문서, 메시지, 주석, test 제목, release note)을 새로 쓰거나 수정했으면 commit하기 전에 `korean-reviewer` agent로 diff와 commit 메시지를 검토합니다. 지적은 모두 반영합니다. `.claude/agents`를 쓰지 못하는 agent는 `.claude/agents/korean-reviewer.md`의 점검 목록으로 직접 검토합니다.
 

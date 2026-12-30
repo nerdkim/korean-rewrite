@@ -5,7 +5,8 @@ import { join, relative } from 'node:path';
 import { fenceRules, RULE_FENCE } from './rules.mjs';
 import { blankQuoteRegions, onlyFenced, stripCode } from './text.mjs';
 import { koreanCommentsOf } from './comments.mjs';
-import { isDocPath, isGeneralReaderPath, isSourcePath, TARGETS, targetForPath, toProjectRelative } from './targets.mjs';
+import { isDocPath, isGeneralReaderPath, isSourcePath, MESSAGE_TARGETS, TARGETS, targetForPath, toProjectRelative } from './targets.mjs';
+import { commitEndingViolations, commitRules, nominalizeCommit, usesNominalEnding } from './commit.mjs';
 import { charViolations } from './rules/chars.mjs';
 import { registerViolations } from './rules/register.mjs';
 import { punctuationViolations } from './rules/punctuation.mjs';
@@ -15,6 +16,7 @@ import { vocabularyViolations } from './rules/vocabulary.mjs';
 import { connectiveViolations } from './rules/connectives.mjs';
 import { densityViolations } from './rules/density.mjs';
 import { attributionViolations } from './rules/attribution.mjs';
+import { passageViolations, wholeTextViolations } from './rules/composition.mjs';
 import { notationViolations } from './rules/notation.mjs';
 import { habitViolations } from './rules/habits.mjs';
 import { nativeVerbViolations } from './rules/native.mjs';
@@ -42,10 +44,12 @@ function isGeneralReader(text, target, path, rules) {
  * `options.labels`는 사용자가 요청에 콜론을 붙여 쓴 이름표의 집합입니다. 이 이름표 뒤의 콜론은 위반으로 보고하지 않습니다.
  * `options.anyColon`이 true이면 콜론을 검사하지 않습니다.
  * `options.bot`이 true이면 bot이 쓴 글로 봅니다. 이때만 bot이 자기 자신을 1인칭으로 부른 곳을 찾는 `self-reference` 규칙을 적용합니다.
+ * `options.part`가 true이면 글의 일부로 보고 글 전체를 봐야 알 수 있는 구성은 검사하지 않습니다.
  */
-export function checkText(input, rules, target = 'chat', options = {}) {
+export function checkText(input, projectRules, target = 'chat', options = {}) {
   if (typeof input !== 'string' || input.trim().length === 0) return [];
   if (!TARGETS.includes(target)) throw new Error(`알 수 없는 검사 종류입니다: ${target}`);
+  const rules = target === 'commit' ? commitRules(projectRules) : projectRules;
 
   /* 한글 자모를 완성형 음절로 합칩니다. 인용 구간은 문서에서만 건너뜁니다. 답변이나 commit 메시지를 인용 표시로 감싸 검사를 피하지 못하게 합니다. */
   const normalized = input.normalize('NFC');
@@ -89,6 +93,10 @@ export function checkText(input, rules, target = 'chat', options = {}) {
     ...attributionViolations(text, rules),
     ...notationViolations(text, rules, rawText),
     ...readabilityViolations(text, rules, target),
+    ...passageViolations(text, rules, { comment: options.comment }),
+    /* 소스 주석은 파일 여러 곳에 나눠 쓴 글이므로 전체를 글 하나로 보지 않습니다. */
+    ...(options.part === true || options.comment === true ? [] : wholeTextViolations(text, rules)),
+    ...(target === 'commit' && !inFence ? commitEndingViolations(rawText, rules) : []),
     /* Agent에게 주는 prompt와 일반 독자용 글에서는 콜론을 검사하지 않습니다. */
     ...(generalReader || options.anyColon === true || (toolInput && target === 'doc') ? [] : colonViolations(text, rules, { raw: rawText, target, comment: options.comment, labels: options.labels })),
     ...(options.bot === true ? selfReferenceViolations(text, rules) : []),
@@ -129,18 +137,36 @@ export const answerOptions = (request, rules, recent = request) => ({
   labels: labelsIn(request, rules),
 });
 
-/* 글에서 정해진 낱말을 바꿉니다. 답변과 commit 메시지에서는 `message-replace-rules`에 든 규칙도 적용합니다. 글을 다듬어 달라는 요청의 답변처럼 부탁받은 글이 든 답변에서는 이 가운데 실무 표현과 과거형만 적용하고 Claude의 작업 보고에 쓴 말만 치환합니다. 문서와 소스 주석에서 IT 용어 표에 걸리는 낱말은 검사기가 영어 원어로 쓰라고 알리므로 외래어 표기를 바꾸지 않습니다. `options.request`는 사용자의 요청이고 나머지는 `checkText`와 `applyReplacements`에 넘기는 값과 같습니다. */
+/*
+ * 글에서 정해진 낱말을 바꿉니다. 답변, commit 메시지, PR과 issue에 올리는 글에서는 `message-replace-rules`에 든 규칙도 적용합니다. 글을 다듬어 달라는 요청에 대한 답변처럼 부탁받은 글이 든 답변에서는 이 가운데 실무 표현과 과거형 규칙만 적용하고, Claude의 작업 보고에 쓴 말만 치환합니다.
+ * 문서와 소스 주석에서 IT 용어 표에 걸리는 낱말은 검사기가 영어 원어로 쓰라고 알리므로 외래어 표기를 바꾸지 않습니다.
+ * `향후`를 먼저 삭제하고 낱말을 바꿉니다. 그래야 `향후 서버를`에서 문장 첫머리에 온 `server`의 첫 글자를 대문자로 씁니다. Commit 메시지는 마지막에 문장 끝을 명사형으로 변경하므로 과거형을 `수정하였습니다`처럼 풀어 쓰지 않습니다.
+ * `options.request`는 사용자의 요청이고 나머지는 `checkText`와 `applyReplacements`에 넘기는 값과 같습니다.
+ */
 export function autoReplace(text, rules, target = 'chat', options = {}) {
   if (typeof text !== 'string' || text.length === 0) return { text, changes: [] };
   const general = options.generalReader ?? isGeneralReader(text, target, options.path, rules);
-  const message = (target === 'chat' || target === 'commit') && !general ? rules.messageReplaceRules ?? [] : [];
+  const message = MESSAGE_TARGETS.has(target) && !general ? rules.messageReplaceRules ?? [] : [];
   const reportsOnly = asksForWording(options.request, rules);
-  const tables = options.tables ?? [...(rules.autoReplaceRules ?? []), ...message.filter((rule) => !reportsOnly || REPORT_RULES.includes(rule))];
+  const nominal = target === 'commit' && usesNominalEnding(rules);
+  const tables = (options.tables ?? [...(rules.autoReplaceRules ?? []), ...message.filter((rule) => !reportsOnly || REPORT_RULES.includes(rule))]).filter((rule) => !(nominal && rule === 'past-tense'));
   const blocks = target !== 'chat' && options.toolInput !== true && !(rules.advisoryRules ?? []).includes('transliteration');
   const terms = !general && blocks && rules.bannedTransliteration.size > 0 && !tables.includes('transliteration');
   const table = [{ map: rules.bannedTransliteration, rule: 'transliteration' }];
-  const keep = options.keep ?? wordsIn(options.request, rules);
-  return applyReplacements(text, rules, target, { ...options, tables, keep, reportsOnly, skip: (word, rule) => terms && rule === 'loanword-spelling' && tableCatchesWord(word, table) });
+  const common = { ...options, keep: options.keep ?? wordsIn(options.request, rules), reportsOnly, skip: (word, rule) => terms && rule === 'loanword-spelling' && tableCatchesWord(word, table) };
+  const isAdverb = (rule) => rule === 'closing-adverb';
+  const steps = [
+    (now, range) => applyReplacements(now, rules, target, { ...common, range, tables: tables.filter(isAdverb) }),
+    (now, range) => applyReplacements(now, rules, target, { ...common, range, tables: tables.filter((rule) => !isAdverb(rule)) }),
+    ...(nominal ? [(now, range) => nominalizeCommit(now, rules, { range, before: options.before })] : []),
+  ];
+  /* 앞 단계에서 글자 수가 달라지면 이번에 수정한 부분(`options.range`)의 끝도 그만큼 옮깁니다. */
+  let { range } = options;
+  return steps.reduce(({ text: now, changes }, step) => {
+    const next = step(now, range);
+    if (range !== undefined) range = [range[0], range[1] + next.text.length - now.length];
+    return { text: next.text, changes: [...changes, ...next.changes] };
+  }, { text, changes: [] });
 }
 
 /* 도구 호출 하나에서 검사할 필드 값을 경로와 함께 모읍니다. */

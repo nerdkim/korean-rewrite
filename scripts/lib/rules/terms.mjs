@@ -1,6 +1,6 @@
 /* 낱말 표에 적은 말을 글에서 찾는 도구입니다. `vocabulary.mjs`의 낱말 규칙, `density.mjs`의 반복 표현 규칙, `replace.mjs`의 음차 치환에서 사용합니다. */
 import { verbHead, verbSource } from '../conjugate.mjs';
-import { escapeRe, lazy, lineOf, stripQuoted } from '../text.mjs';
+import { escapeRe, lazy, lineOf, sentencesOf, stripQuoted } from '../text.mjs';
 
 /* 낱말 바로 뒤에 붙는 접미사입니다. `test용`, `server별`, `token화`처럼 씁니다. */
 const SUFFIX = '(?:들|용|별|상|간|내|중|시|화)';
@@ -265,6 +265,52 @@ export function findTableWords(text, tables, exemptPhrases = []) {
   const open = new Set(['verb', 'stem', 'start-stem', 'open-ending']);
   const exempt = (hit) => (hit.parts ?? [[hit.index, open.has(hit.kind) ? hit.index + 1 : hit.end]]).some(([from, to]) => spans.some(([start, end]) => start <= from && to <= end));
   return hits.filter((hit) => !exempt(hit)).sort((a, b) => a.index - b.index);
+}
+
+/* 문맥 낱말 하나를 찾는 정규 표현식 pattern입니다. `배`를 `배포`에서 찾지 않도록 한글 낱말은 뒤에 조사나 어미만 이어진 자리에서 찾습니다. */
+function contextSource(word) {
+  const literal = escapeRe(word);
+  if (/^[가-힣]/u.test(word)) return `(?<![가-힣])${literal}(?=${WORD_REST}(?![가-힣]))`;
+  return /^[A-Za-z]/u.test(word) ? `(?<![A-Za-z_])${literal}(?![A-Za-z])` : literal;
+}
+
+/* `literal-contexts`의 항목을 찾기 쉬운 형태로 변환한 결과입니다. 같은 표는 한 번만 변환합니다. */
+const contextTables = new WeakMap();
+function contextsOf(map) {
+  if (!contextTables.has(map)) {
+    const parts = (side) => side.split('|').map((part) => part.trim()).filter((part) => part.length > 0);
+    contextTables.set(map, [...map].filter(([, right]) => parts(right).length > 0).map(([key, right]) => ({ words: parts(key), near: lazy(() => new RegExp(parts(right).map(contextSource).join('|'), 'iu')) })));
+  }
+  return contextTables.get(map);
+}
+
+/*
+ * 찾은 말을 글자 그대로의 뜻으로 썼는지 보는 함수를 돌려줍니다. `literal-contexts`에 `렌즈=카메라|안경`처럼 적었으면 `카메라`나 `안경`이 같은 문장에 있을 때 `렌즈`를 글자 그대로의 뜻으로 봅니다.
+ * 찾은 말 안에 든 낱말은 문맥 낱말로 보지 않습니다. 그래야 `굴리=공|바퀴`를 적어도 `굴리는 두 바퀴`를 비유 표현으로 알립니다.
+ * 제목은 문장으로 나누지 않으므로 그 줄 전체에서 문맥 낱말을 찾습니다.
+ */
+export function literalUse(text, map) {
+  const contexts = contextsOf(map ?? new Map());
+  const sentences = lazy(() => sentencesOf(text));
+  const around = (index) => {
+    const found = sentences().find((sentence) => sentence.index <= index && index < sentence.index + sentence.text.length);
+    if (found !== undefined) return [found.index, found.index + found.text.length];
+    const end = text.indexOf('\n', index);
+    return [text.lastIndexOf('\n', index - 1) + 1, end === -1 ? text.length : end];
+  };
+  return (hit) => {
+    const shown = `${hit.form} ${text.slice(hit.index, hit.end)}`;
+    const wanted = contexts.filter(({ words }) => words.some((word) => shown.includes(word)));
+    if (wanted.length === 0) return false;
+    let [from, to] = around(hit.index);
+    let rest = '';
+    for (const [start, end] of hit.parts ?? [[hit.index, hit.end]]) {
+      rest += `${text.slice(from, start)} / `;
+      from = end;
+    }
+    rest += text.slice(from, Math.max(from, to));
+    return wanted.some(({ near }) => near().test(rest));
+  };
 }
 
 /* 대신 쓸 말이 여럿이면 `또는`으로 나눠 따로 인용합니다. */

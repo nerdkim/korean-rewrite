@@ -1,6 +1,6 @@
 /* 번역투를 찾는 규칙입니다. */
 import { verbHead, verbSource } from '../conjugate.mjs';
-import { lazy, lineOf } from '../text.mjs';
+import { lazy, lineOf, maskTitles } from '../text.mjs';
 import { quoteChoices } from './terms.mjs';
 
 /* `@latin:` 규칙에서 목적어로 보는 영어 낱말입니다. */
@@ -98,10 +98,13 @@ function exemptSpans(text, phrases) {
   return spans;
 }
 
-/* 구절이 나온 자리 가운데 예외 구절 안에서 시작하지 않은 첫 자리를 돌려줍니다. 없으면 -1입니다. 예외에 `관심을 가`처럼 앞부분만 적으면 `관심을 가집니다`와 `관심을 가지는`은 둘 다 찾지 않습니다. */
+/*
+ * 구절이 나온 자리 가운데 예외 구절과 겹치지 않은 첫 자리를 돌려줍니다. 없으면 -1입니다.
+ * 예외에 `관심을 가`처럼 앞부분만 적으면 `관심을 가집니다`와 `관심을 가지는`은 둘 다 찾지 않습니다. `에 있어야`처럼 뒷부분만 적으면 `이 문제에 있어야`를 찾지 않습니다.
+ */
 function firstOutside(text, wrong, spans) {
   for (let at = text.indexOf(wrong); at !== -1; at = text.indexOf(wrong, at + 1)) {
-    if (!spans.some(([from, to]) => from <= at && at < to)) return at;
+    if (!spans.some(([from, to]) => from < at + wrong.length && at < to)) return at;
   }
   return -1;
 }
@@ -155,10 +158,12 @@ function adviseNames(right) {
   return ` 그 절이나 항목에 담은 내용이 드러나게 ${like}수정할 수도 있습니다.`;
 }
 
-export function translationeseViolations(text, rules) {
+export function translationeseViolations(source, rules) {
+  /* 책과 논문의 제목은 원문 그대로 적어야 하므로 검사하지 않습니다. */
+  const text = maskTitles(source);
   const out = [];
 
-  /* 1) 번역투 구절입니다. `translationese-exempt`에 적은 구절 안에서 시작한 자리는 건너뜁니다. 그래서 근거를 뜻하는 `법에 의해`는 잡지 않습니다. */
+  /* 1) 번역투 구절입니다. `translationese-exempt`에 적은 구절과 겹친 자리는 건너뜁니다. 그래서 근거를 뜻하는 `법에 의해`는 잡지 않습니다. */
   const spans = exemptSpans(text, rules.translationeseExempt);
   for (const { phrases, right } of compile(rules.translationesePatterns, phrasesOf)) {
     /* 한 항목에 여러 구절을 적었으면 가장 앞에 나온 구절 하나만 알립니다. */

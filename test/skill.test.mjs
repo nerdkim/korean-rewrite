@@ -311,7 +311,7 @@ test('영어 문서와 프로젝트 밖의 파일은 skill 없이도 쓸 수 있
 });
 
 test('Skill을 호출하지 않고 한국어 commit 메시지로 commit하면 차단한다', () => {
-  const command = `git commit -m "docs: 설치 안내 정리" -m "${KOREAN}"`;
+  const command = `git commit -m "docs: 설치 안내 정리" -m "${KOREAN.replace('적용됩니다', '적용됨')}"`;
   const denied = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command }, transcript_path: transcript([prompt('커밋해 주십시오')]) });
   assert.ok(denied.hookSpecificOutput.permissionDecisionReason.includes('다시 commit하십시오'));
   const allowed = runHook('pretooluse.mjs', { tool_name: 'Bash', tool_input: { command }, transcript_path: transcript([prompt('커밋해 주십시오'), ...SKILL_CALL]) });

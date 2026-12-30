@@ -226,7 +226,7 @@ test('설치된 commit-msg hook이 규칙을 어긴 메시지를 차단한다', 
   const target = gitScratch();
   install(target);
   const msg = join(target, 'MSG');
-  writeFileSync(msg, '확인했어요\n', 'utf-8');
+  writeFileSync(msg, '비멱등 요청 제외\n', 'utf-8');
   const hook = join(target, '.git', 'hooks', 'commit-msg');
   const run = (env) => spawnSync(hook, [msg], { encoding: 'utf-8', cwd: target, env });
   assert.notEqual(run(envFor(target)).status, 0, '규칙을 어긴 메시지를 차단해야 합니다');
@@ -1153,8 +1153,9 @@ test('core.hooksPath를 따로 지정해도 실제 git commit을 검사하고 �
   assert.equal(install(target).status, 0);
   assert.ok(existsSync(join(target, 'hooks with spaces/commit-msg')));
   assert.equal(doctor(target).status, 0);
-  assert.notEqual(git(target, ['commit', '--allow-empty', '-m', '확인했어요.']).status, 0);
-  assert.equal(git(target, ['commit', '--allow-empty', '-m', '확인했습니다.']).status, 0);
+  assert.notEqual(git(target, ['commit', '--allow-empty', '-m', '비멱등 요청 제외']).status, 0);
+  assert.equal(git(target, ['commit', '--allow-empty', '-m', '중복 요청을 제외했습니다.']).status, 0);
+  assert.equal(git(target, ['log', '-1', '--format=%B']).stdout.trim(), '중복 요청을 제외함.', '합니다체로 쓴 메시지는 `~함`으로 변경해 commit합니다');
   const path = join(target, 'hooks with spaces/commit-msg');
   const mine = '#!/bin/sh\nexit 0\n';
   writeFileSync(path, mine);
@@ -1171,9 +1172,12 @@ test('worktree끼리 같이 쓰는 hook은 commit하는 worktree의 규칙을 �
   assert.equal(added.status, 0, added.stderr);
   assert.equal(install(target).status, 0);
   assert.equal(install(worktree, ['--register', '해요체']).status, 0);
+  /* Worktree에서만 `비멱등`을 오류에서 제외하고 commit 메시지의 문장 끝을 변경하지 않게 합니다. */
+  writeFileSync(rulesDocPath(worktree), readFileSync(rulesDocPath(worktree), 'utf8').replace('calques: 비멱등=멱등하지 않은, ', 'calques: ').replace(/^commit-ending: 함$/m, 'commit-ending:'));
   assert.equal(doctor(worktree).status, 0);
-  assert.equal(git(worktree, ['commit', '--allow-empty', '-m', '확인했어요.']).status, 0);
-  assert.notEqual(git(target, ['commit', '--allow-empty', '-m', '확인했어요.']).status, 0);
+  assert.equal(git(worktree, ['commit', '--allow-empty', '-m', '비멱등 요청을 제외했어요.']).status, 0);
+  assert.equal(git(worktree, ['log', '-1', '--format=%B']).stdout.trim(), '비멱등 요청을 제외했어요.');
+  assert.notEqual(git(target, ['commit', '--allow-empty', '-m', '비멱등 요청을 제외했어요.']).status, 0);
   saveJson(join(target, '.claude/settings.local.json'), { disableAllHooks: true });
   assert.equal(doctor(worktree).status, 1);
 });
@@ -1343,7 +1347,7 @@ test('doctor는 규칙에 review-rules가 빠져 있으면 주의를 출력하�
   const target = scratch();
   install(target);
   assert.doesNotMatch(doctor(target).stdout, /review-rules/);
-  const path = ownRules(target, (body) => body.replace(/^review-rules:.*\n/m, ''));
+  const path = ownRules(target, (body) => body.replace(/^review-rules:.*\n/gm, ''));
   const r = doctor(target);
   assert.equal(r.status, 0, '알림이 꺼진 것은 설치 실패가 아닙니다');
   assert.match(r.stdout, /주의 {2}review-rules가 없거나 비어 있어/);

@@ -553,7 +553,7 @@ function main() {
   const inRepository = isInRepository(root);
   const hasGit = existsSync(join(root, '.git'));
   const ignore = inRepository ? mergeGitignore(ignoreBefore) : { text: ignoreBefore, added: false };
-  /* Git에서 제외한 설치 파일은 새 worktree에 생기지 않습니다. 같은 줄을 .worktreeinclude에도 적어 두면 `claude --worktree`로 worktree를 만들 때 Claude Code가 이 파일들을 복사합니다. */
+  /* Git에서 제외한 설치 파일은 새 worktree에 생기지 않습니다. `.gitignore`에 추가한 줄을 `.worktreeinclude`에도 적어 두면 `claude --worktree`로 worktree를 만들 때 Claude Code가 이 파일을 복사합니다. */
   const includePath = join(root, WORKTREE_INCLUDE);
   const includeBefore = readIfExists(includePath) ?? '';
   const include = hasGit ? mergeGitignore(includeBefore) : { text: includeBefore, added: false };
