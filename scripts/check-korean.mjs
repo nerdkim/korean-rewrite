@@ -149,7 +149,7 @@ export const SELF_CHECK_CASES = [
 
   /* --- 밀도 한도에 더하는 여유 ---  두 케이스 모두 연결어미 뒤 쉼표가 네 번 나옵니다. */
   ['짧은 글에서는 적은 횟수도 잡는다', connectiveCommas(1), true, 'doc'],
-  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(3), false, 'doc'],
+  ['긴 글에서는 똑같이 네 번 나와도 위반으로 보지 않는다', connectiveCommas(6), false, 'doc'],
 
   /* 대조 구문 밀도를 보는 케이스입니다. `뿐만 아니라`처럼 내용을 덧붙이는 표현은 계산에 넣지 않습니다. */
   [

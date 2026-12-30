@@ -11,6 +11,7 @@ import { blankQuoteRegions, stripCode } from '../lib/text.mjs';
 import { lastUserPrompt, needsSkill, needsWriter, skillRequest, writerRequest } from '../lib/skill.mjs';
 import { describeChanges, wordsIn } from '../lib/replace.mjs';
 import { wholeTextViolations } from '../lib/rules/composition.mjs';
+import { punctuationViolations } from '../lib/rules/punctuation.mjs';
 import { writeOut } from '../lib/output.mjs';
 
 const PROJECT_ROOT = projectRoot();
@@ -104,17 +105,19 @@ export function replacedFileInput(toolName, toolInput, before, rules, target, pa
   return { input: changes.length > 0 ? input : toolInput, changes };
 }
 
-/* Commit 메시지(`commit`)나 PR과 issue에 올릴 글(`post`)이 든 명령에서 정해진 낱말을 바꿉니다. Commit 메시지에서는 문장 끝도 `~함`으로 바꿉니다. 바꾸기 전의 줄을 명령에서 글자 그대로 찾지 못하면 그 줄은 건너뜁니다. */
+/* Commit 메시지(`commit`)나 PR과 issue에 올릴 글(`post`)이 든 명령에서 정해진 낱말을 바꿉니다. Commit 메시지에서는 문장 끝도 `~함`으로 바꿉니다. 바꾸기 전의 줄을 명령에서 글자 그대로 찾지 못하면 그 줄은 건너뜁니다. 바꾼 글의 줄 수가 바꾸기 전과 다르면 명령의 어느 자리를 바꿔야 하는지 알 수 없으므로 그 글은 바꾸지 않습니다. 줄을 잘못 짝지으면 메시지의 일부가 따옴표 밖으로 나가 shell 명령으로 실행될 수 있기 때문입니다. */
 export function replacedCommand(command, texts, rules, target = 'commit') {
   const changes = [];
   let out = command;
   for (const text of texts) {
+    const before = text.split('\n');
     const lines = autoReplace(text, rules, target).text.split('\n');
+    if (lines.length !== before.length) continue;
     let start = 0;
-    text.split('\n').forEach((line, i) => {
+    before.forEach((line, i) => {
       const range = [start, start + line.length];
       start = range[1] + 1;
-      const at = line === lines[i] ? -1 : out.indexOf(line);
+      const at = line.trim() === '' || line === lines[i] ? -1 : out.indexOf(line);
       if (at === -1) return;
       out = out.slice(0, at) + lines[i] + out.slice(at + line.length);
       changes.push(...autoReplace(text, rules, target, { range }).changes);
@@ -206,22 +209,28 @@ function unmatched(found, known) {
  * 그래서 고친 부분에 주석 표시나 코드 블록을 여닫는 줄이 없어도 주석 안의 글은 검사하고 코드 블록 안의 글은 건너뜁니다.
  * 같은 규칙에 걸린 같은 표현이 바뀌기 전 문단에도 있으면 알리지 않습니다.
  * 문장 길이나 목록처럼 글 전체를 봐야 알 수 있는 규칙은 문서 파일 전체에 적용하고 소스 파일에는 적용하지 않습니다. 편집하기 전의 파일에서도 같은 규칙의 경고가 나왔으면 알리지 않습니다.
+ * `comma-after-connective`는 연결 어미 뒤에 찍은 쉼표의 빈도를 계산하는 규칙입니다. 문단만 떼어 계산하면 파일 전체에서는 한도를 넘지 않는 글도 경고하므로 문서에서는 파일 전체로 계산합니다. 소스 파일에서는 바뀐 주석만 계산합니다.
  */
 export function reviewNotes(before, after, rules, target, path) {
   const wanted = new Set(rules.reviewRules ?? []);
   if (wanted.size === 0) return [];
+  const byFile = (rule) => target !== 'comment' && rule === 'comma-after-connective';
   const beforeLines = proseLinesOf(before, target, path, rules);
   const afterLines = proseLinesOf(after, target, path, rules);
   const { head, beforeEnd, afterEnd } = changedRange(beforeLines, afterLines);
   /* 주석 밖의 코드와 코드 블록은 이미 가렸으므로 남은 글은 문서(`doc`) 규칙으로 검사합니다. */
   const pick = (lines, end) =>
     checkText(paragraphsAround(lines, head, end), rules, 'doc', { generalReader: generalReaderProse(lines, target, path, rules), comment: target === 'comment', part: true })
-      .filter((v) => v.severity === 'warning' && wanted.has(v.rule));
+      .filter((v) => v.severity === 'warning' && wanted.has(v.rule) && !byFile(v.rule));
   const added = pick(afterLines, afterEnd);
   const inParagraphs = added.length === 0 ? [] : unmatched(added, pick(beforeLines, beforeEnd));
 
   const advisory = new Set(rules.advisoryRules ?? []);
-  const pickWhole = (lines) => (target === 'comment' ? [] : wholeTextViolations(lines.join('\n'), rules).filter((v) => wanted.has(v.rule) && advisory.has(v.rule)));
+  const pickWhole = (lines) => {
+    if (target === 'comment') return [];
+    const text = lines.join('\n');
+    return [...wholeTextViolations(text, rules), ...punctuationViolations(text, rules).filter((v) => byFile(v.rule))].filter((v) => wanted.has(v.rule) && advisory.has(v.rule));
+  };
   const whole = pickWhole(afterLines);
   const known = new Set(whole.length === 0 ? [] : pickWhole(beforeLines).map((v) => v.rule));
   return [...inParagraphs, ...whole.filter((v) => !known.has(v.rule))].sort((a, b) => a.line - b.line);

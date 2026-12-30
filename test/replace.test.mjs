@@ -491,6 +491,21 @@ test('치환한 낱말을 알릴 때는 실제로 치환한 횟수를 낱말마�
   assert.match(describeChanges(changes, 'commit 메시지'), /"했습니다" → "함" 1곳/);
 });
 
+test('Commit 메시지를 변경해도 명령의 따옴표와 줄은 달라지지 않는다', () => {
+  /* 제목과 본문을 한 줄로 합쳐 본문이 따옴표 밖으로 나간 적이 있습니다. 그대로 실행하면 본문이 shell 명령으로 실행됩니다. */
+  for (const [from, want] of [
+    ['작업을 완료하였습니다.', '작업을 완료함.'], ['작업을 진행함.', '작업을 진행함.'], ['작업 진행 상황을 표시했습니다.', '작업 진행 상황을 표시함.'],
+  ]) {
+    const message = `fix: 설정 변경\n\n${from}\n설정 값을 확인했습니다.`;
+    assert.equal(replacedCommand(`git commit -m "${message}"`, [message], RULES).command, `git commit -m "fix: 설정 변경\n\n${want}\n설정 값을 확인함."`);
+  }
+  /* 치환한 글의 줄 수가 달라지면 명령을 변경하지 않습니다. */
+  const split = { ...RULES, bannedTransliteration: new Map([['커밋', 'com\nmit']]) };
+  const command = 'git commit -m "커밋 메시지 검사\n\n설정 값을 확인함."';
+  assert.notEqual(autoReplace('커밋 메시지 검사', split, 'commit').text, '커밋 메시지 검사');
+  assert.deepEqual(replacedCommand(command, ['커밋 메시지 검사\n\n설정 값을 확인함.'], split), { command, changes: [] });
+});
+
 test('답변에 쓴 IT 용어의 한글 음차는 영어 원어로 치환하고 문장 첫머리에서는 첫 글자를 대문자로 쓴다', () => {
   assert.equal(replaced('서버를 재시작하고 커밋했습니다.'), 'Server를 재시작하고 commit했습니다.');
   assert.equal(replaced('요금은 서버리스가 더 높습니다. 캐시는 그대로입니다.'), '요금은 serverless가 더 높습니다. Cache는 그대로입니다.');

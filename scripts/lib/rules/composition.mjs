@@ -1,9 +1,9 @@
 /* 언어 model이 쓴 글에 자주 나오는 구성을 찾습니다. 문장 하나를 보는 규칙과 문단이나 글 전체를 보는 규칙이 있습니다. 글의 종류에 따라 자연스러운 구성일 수 있으므로 기본 규칙에서는 모두 경고로 알립니다. */
 import { isModifier } from '../conjugate.mjs';
 import { endsWithAny, escapeRe, hangulLength, isKoreanProse, LIST_MARK, lineOf, maskCommaAsides, overDensity, proseLength, sentencesOf, stripQuoted, unitsOf } from '../text.mjs';
-import { closingAdverbViolations } from './closing.mjs';
+import { closingAdverbViolations, tailAdverbViolations } from './closing.mjs';
 import { sentencesIn } from './connectives.mjs';
-import { repeatedInText } from './density.mjs';
+import { crowdedGlosses, repeatedInText } from './density.mjs';
 import { headingsOf } from './notation.mjs';
 
 /* 문서 맨 앞의 frontmatter를 공백으로 바꿉니다. */
@@ -157,8 +157,18 @@ function openerRuns(paragraphs, rules) {
   return out;
 }
 
+/* `1)과 2)에 따라`, `1)안보다`처럼 번호에 조사나 `항`, `호`, `안`을 붙인 말입니다. 다른 곳에 적은 항목을 가리키므로 나열로 보지 않습니다. */
+const PARTICLE = '(?:(?:에서|에|까지|부터|으로|로|보다)(?:는|도|만)?|과|와|의|을|를|은|는|이|가|도|만|이나|나)';
+const REFERENCE = `(?!(?:(?:번|항|호|목|안)${PARTICLE}?|${PARTICLE})(?:[\\s,.]|$))`;
+
 /* 문장 안에 쓴 번호입니다. `1)`, `(1)`, `①`을 찾습니다. */
-const INLINE_NUMBER = /(?:^|[\s,])\(?(\d{1,2})\)(?=\s*[가-힣A-Za-z])|([①-⑳])/gu;
+const INLINE_NUMBER = new RegExp(`(?:^|[\\s,])\\(?(\\d{1,2})\\)(?=\\s*[가-힣A-Za-z])${REFERENCE}|([①-⑳])${REFERENCE}`, 'gu');
+
+/* 번호 `1`과 `2`가 모두 있는지 봅니다. */
+const startsCount = (numbers) => (numbers.includes('1') && numbers.includes('2')) || (numbers.includes('①') && numbers.includes('②'));
+
+/* 줄 첫머리이거나 목록 표시, 인용 표시 바로 뒤인지 봅니다. 줄마다 번호를 하나씩 붙인 글은 이미 목록이므로 이런 자리의 번호는 문장에 이어 쓴 번호로 보지 않습니다. */
+const opensLine = (text, index) => /^[\s*_>]*(?:[-*+]\s+)?$/u.test(text.slice(text.lastIndexOf('\n', index - 1) + 1, index));
 
 /* 6) 목록으로 쓸 내용을 문장 안에 번호나 순서를 붙여 나열한 곳입니다. */
 function inlineNumbers(text, rules) {
@@ -174,10 +184,22 @@ function inlineNumbers(text, rules) {
       out.push({ rule: 'inline-numbering', detail: `한 문단에 ${found.map((word) => JSON.stringify(word)).join(', ')}처럼 순서를 붙여 나열했습니다. 번호 목록으로 씁니다.`, line: unit.line });
     }
   }
+  const reported = [];
   for (const sentence of sentencesOf(text)) {
     const found = [...new Set([...sentence.text.matchAll(INLINE_NUMBER)].map((m) => m[1] ?? m[2]))];
-    if (!(found.includes('1') && found.includes('2')) && !(found.includes('①') && found.includes('②'))) continue;
-    out.push({ rule: 'inline-numbering', detail: `한 문장 안에 ${found.join(', ')}처럼 번호를 붙여 나열했습니다. 번호 목록으로 씁니다.`, line: lineOf(text, sentence.index) });
+    if (!startsCount(found)) continue;
+    const line = lineOf(text, sentence.index);
+    reported.push(line);
+    out.push({ rule: 'inline-numbering', detail: `한 문장 안에 ${found.join(', ')}처럼 번호를 붙여 나열했습니다. 번호 목록으로 씁니다.`, line });
+  }
+  /* `1) 비용이 낮습니다. 2) 관리가 쉽습니다.`처럼 문장마다 번호를 하나씩 붙이고 줄을 바꾸지 않은 문단입니다. 표의 행은 칸마다 번호를 적을 수 있으므로 제외합니다. */
+  for (const unit of unitsOf(text)) {
+    const last = unit.line + unit.text.split('\n').length - 1;
+    if (/^\s*\|/u.test(unit.text) || reported.some((line) => unit.line <= line && line <= last)) continue;
+    const marks = [...unit.text.matchAll(INLINE_NUMBER)].map((m) => ({ number: m[1] ?? m[2], at: m.index + m[0].search(/[(\d①-⑳]/u) }));
+    const found = [...new Set(marks.map(({ number }) => number))];
+    if (!startsCount(found) || marks.every(({ at }) => opensLine(unit.text, at))) continue;
+    out.push({ rule: 'inline-numbering', detail: `한 문단에서 문장마다 ${found.join(', ')}처럼 번호를 붙여 이어 썼습니다. 번호 목록으로 씁니다.`, line: unit.line });
   }
   return out;
 }
@@ -233,8 +255,8 @@ function headingWording(text, rules) {
   return out;
 }
 
-/* 따옴표를 붙인 짧은 말 뒤에 조사가 이어진 곳입니다. 문장을 인용한 곳은 제외합니다. */
-const QUOTED_WORD = /(?<![A-Za-z0-9가-힣])(?:'([^'\n]{1,12})'|"([^"\n]{1,12})"|‘([^’\n]{1,12})’|“([^”\n]{1,12})”)(?=[가-힣])/gu;
+/* 따옴표를 붙인 짧은 말 뒤에 조사나 쉼표가 이어진 곳입니다. 문장을 인용한 곳은 제외합니다. */
+const QUOTED_WORD = /(?<![A-Za-z0-9가-힣])(?:'([^'\n]{1,12})'|"([^"\n]{1,12})"|‘([^’\n]{1,12})’|“([^”\n]{1,12})”)(?=[가-힣,])/gu;
 
 const QUOTED = '[\'"‘“][^\'"‘’“”\\n]{1,20}[\'"’”]';
 const QUOTED_SHIFT = new RegExp(`${QUOTED}\\s?(?:에서|(?:을|를) 넘어)[^.!?\\n]{0,6}\\s?${QUOTED}\\s?으?로`, 'gu');
@@ -247,9 +269,15 @@ function quoteEmphasis(text, rules) {
   const out = [];
   const max = rules.maxQuotedEmphasis ?? 0;
   if (max > 0) {
-    const hits = [...text.matchAll(QUOTED_WORD)].map((m) => ({ word: m[1] ?? m[2] ?? m[3] ?? m[4], index: m.index })).filter(({ word }) => /[가-힣]/u.test(word) && !/[.!?]/u.test(word));
-    /* 제품 이름처럼 같은 말에 여러 번 붙인 따옴표는 하나로 계산합니다. */
-    const words = [...new Set(hits.map(({ word }) => word))];
+    const hits = [...text.matchAll(QUOTED_WORD)].map((m) => ({ word: m[1] ?? m[2] ?? m[3] ?? m[4], index: m.index, end: m.index + m[0].length })).filter(({ word }) => /[가-힣]/u.test(word) && !/[.!?]/u.test(word));
+    /* 제품 이름처럼 같은 말에 여러 번 붙인 따옴표는 하나로 계산합니다. `'대기', '진행', '완료'`처럼 쉼표로 이어 쓴 말은 값을 나열한 것이므로 묶어서 하나로 계산합니다. */
+    const words = [];
+    const seen = new Set();
+    hits.forEach(({ word, index }, i) => {
+      const listed = i > 0 && /^\s*,\s*$/u.test(text.slice(hits[i - 1].end, index));
+      if (!listed && !seen.has(word)) words.push(word);
+      seen.add(word);
+    });
     const allowed = max * scaleOf(text);
     if (words.length > allowed) {
       out.push({
@@ -416,6 +444,79 @@ function abstractSuffixes(text, rules) {
   }];
 }
 
+/* 문장의 마지막 어절에서 괄호와 부호를 뗍니다. `회사마다 3~5%`처럼 숫자나 영어로 끝난 문장이면 빈 문자열을 돌려줍니다. */
+function bareEndOf(sentence) {
+  const end = sentence.replace(/\([^()]*\)[^가-힣A-Za-z0-9]*$/u, '').replace(/[^가-힣A-Za-z0-9]+$/u, '').split(/\s+/u).at(-1);
+  return /[가-힣]$/u.test(end) ? end : '';
+}
+
+/* 합니다체나 해요체로 끝낸 문장입니다. `필요`, `소요`처럼 끝 글자만 같은 명사는 제외합니다. */
+const isPolite = (end) => (/(?:니다|니까|십시오)$/u.test(end) && !/아니다$/u.test(end)) || /(?<![필중수주강개소동민])요$|죠$/u.test(end);
+
+/* `증가했다`, `아니다`처럼 해라체로 끝낸 문장입니다. `회사마다`, `작년보다`처럼 조사로 끝난 말과 `캐나다`, `바다` 같은 명사는 제외합니다. */
+const isPlain = (end) => /아니다$|(?<!니)다$/u.test(end) && !/(?:마다|보다|캐나다|바다|소다|베란다|르완다|우간다)$/u.test(end);
+
+/* 받침의 번호입니다. `했`의 받침 `ㅆ`은 20이고 `할`의 받침 `ㄹ`은 8입니다. */
+const finalOf = (ch) => (ch.charCodeAt(0) - 0xac00) % 28;
+
+/* `길게`, `힘들게`처럼 `ㄹ` 받침 뒤에 `게`가 오지만 약속하는 말이 아닌 부사어입니다. */
+const NOT_PROMISE = /(?:길|멀|달|글|늘|힘들|거칠)게$/u;
+
+/* `도와줘`, `확인했어`, `보낼게`처럼 반말로 끝낸 문장입니다. `이해`, `올해` 같은 명사와 구별할 수 없는 `해`는 찾지 않습니다. */
+const isCasual = (end) =>
+  /(?:줘|할래|거야|잖아|없어|같아)$/u.test(end) ||
+  (/[가-힣]어$/u.test(end) && finalOf(end.at(-2)) === 20) ||
+  (/[가-힣]게$/u.test(end) && finalOf(end.at(-2)) === 8 && !NOT_PROMISE.test(end));
+
+/* 14) 합니다체나 해요체 문장과 해라체 문장을 섞어 쓴 글입니다. 반말은 한 문장만 섞어 써도 알립니다. 따옴표로 인용한 말은 원문의 말투를 유지해야 하므로 집계하지 않습니다. */
+function mixedRegister(paragraphs, rules) {
+  const min = rules.minMixedRegisterSentences ?? 0;
+  if (min <= 0) return [];
+  const ends = paragraphs.flatMap(({ sentences }) => sentences).map(({ text, line }) => ({ end: bareEndOf(text), line }));
+  const polite = ends.filter(({ end }) => isPolite(end));
+  const plain = ends.filter(({ end }) => isPlain(end));
+  const [casual] = ends.filter(({ end }) => isCasual(end));
+  if (casual !== undefined && polite.length >= min) {
+    return [{ rule: 'mixed-register', detail: `합니다체나 해요체로 쓴 글에 반말로 끝낸 문장을 섞어 썼습니다: ${JSON.stringify(`~${casual.end.slice(-4)}`)}. 한 가지 말투로 통일합니다.`, line: casual.line }];
+  }
+  if (Math.min(polite.length, plain.length) < min) return [];
+  const [fewer] = plain.length <= polite.length ? plain : polite;
+  return [{
+    rule: 'mixed-register',
+    detail: `한 글에 합니다체나 해요체로 끝낸 문장 ${polite.length}개와 해라체로 끝낸 문장 ${plain.length}개를 섞어 썼습니다: ${JSON.stringify(`~${fewer.end.slice(-4)}`)}. 한 가지 말투로 통일합니다.`,
+    line: fewer.line,
+  }];
+}
+
+/* 낱말이 네 개 이상인 영어 문장입니다. 화면 이름이나 제품 이름처럼 짧은 영어는 찾지 않습니다. */
+const ENGLISH_SENTENCE = "[A-Za-z][A-Za-z'’-]*(?:[ ,;:.!?]+[A-Za-z0-9][A-Za-z0-9'’%-]*){3,}[.!?]?";
+const KOREAN_NOTE = '(?=[^()\\n]*[가-힣]{2})[^()\\n]*';
+const OPEN_QUOTE = '["“\'‘]';
+const CLOSE_QUOTE = '["”\'’]';
+
+/* 영어 문장을 인용하고 번역을 함께 적은 곳입니다. `"Done is better than perfect"(완벽보다 완료가 낫다)`처럼 괄호로 덧붙인 꼴, 한국어 인용 뒤에 영어 원문을 덧붙인 꼴, 다음 문장에서 `이는 ~라는 뜻입니다`로 옮긴 꼴을 찾습니다. */
+const TRANSLATED_QUOTE = new RegExp(
+  [
+    `${OPEN_QUOTE}${ENGLISH_SENTENCE}${CLOSE_QUOTE}\\s?[(（]${KOREAN_NOTE}[)）]`,
+    `${OPEN_QUOTE}(?=[^"“”'‘’\\n]*[가-힣]{2})[^"“”'‘’\\n]*${CLOSE_QUOTE}\\s?[(（]${OPEN_QUOTE}?${ENGLISH_SENTENCE}${CLOSE_QUOTE}?[)）]`,
+    `${OPEN_QUOTE}${ENGLISH_SENTENCE}${CLOSE_QUOTE}[가-힣][^.!?\\n]*[.!?]\\s+(?:이는|이 말은|즉|다시 말해|번역하면|우리말로)[\\s,][^.!?\\n]*(?:뜻|의미)`,
+  ].join('|'),
+  'gu',
+);
+
+/* 15) 영어 문장과 번역을 함께 적은 인용입니다. */
+function translatedQuotes(text, rules) {
+  const max = rules.maxTranslatedQuotes ?? 0;
+  if (max <= 0) return [];
+  const hits = [...text.matchAll(TRANSLATED_QUOTE)];
+  if (hits.length <= max) return [];
+  return [{
+    rule: 'translated-quote',
+    detail: `영어 문장과 번역을 함께 적은 인용이 ${hits.length}개로 기준 ${max}개보다 많습니다: ${JSON.stringify(hits[0][0].slice(0, 40))}. 원문의 표현을 보여 줄 이유가 없으면 한국어로 옮기고 출처만 밝힙니다.`,
+    line: lineOf(text, hits[0].index),
+  }];
+}
+
 /* 문장이나 문단 하나만 봐도 알 수 있는 구성입니다. 편집한 문단이나 소스 주석만 검사할 때도 적용합니다. 소스 주석(`options.comment`)은 짧은 메모이므로 문장 끝의 반복은 보지 않습니다. */
 export function passageViolations(source, rules, options = {}) {
   if (hangulLength(source) === 0) return [];
@@ -428,11 +529,12 @@ export function passageViolations(source, rules, options = {}) {
   ];
 }
 
-/* 글 전체를 봐야 알 수 있는 구성입니다. 글의 일부만 검사할 때는 적용하지 않습니다. */
-export function wholeTextViolations(source, rules) {
+/* 글 전체를 봐야 알 수 있는 구성입니다. 글의 일부만 검사할 때는 적용하지 않습니다. 사용자가 답변의 말투를 정했으면(`options.anyRegister`) 말투를 섞어 쓴 글은 찾지 않습니다. */
+export function wholeTextViolations(source, rules, options = {}) {
   if (hangulLength(source) === 0) return [];
   const text = withoutFrontmatter(source);
   const paragraphs = paragraphsOf(text, rules);
+  const unquoted = paragraphsOf(stripQuoted(text), rules);
   return [
     ...sentenceShape(paragraphs, rules),
     ...paragraphShape(paragraphs, rules),
@@ -443,6 +545,11 @@ export function wholeTextViolations(source, rules) {
     ...quoteEmphasis(text, rules),
     ...parentheticalNotes(text, rules),
     ...abstractSuffixes(text, rules),
+    /* `final-endings`에는 반말 어미가 없으므로 이 규칙에서는 어떤 말로 끝난 문장이든 봅니다. */
+    ...(options.anyRegister === true ? [] : mixedRegister(paragraphsOf(stripQuoted(text), { ...rules, finalEndings: [] }), rules)),
+    ...translatedQuotes(text, rules),
+    ...tailAdverbViolations(unquoted.flatMap(({ sentences }) => sentences), rules),
+    ...crowdedGlosses(text, rules),
     ...repeatedInText(text, rules),
   ];
 }

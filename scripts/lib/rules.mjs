@@ -238,6 +238,14 @@ const NUMBER_KEYS = {
   /* 한 절에서 겹쳐 쓸 수 있는 꾸미는 말의 수입니다. */
   'max-nested-modifiers': 'maxNestedModifiers',
   'max-abstract-suffix-per-1k': 'maxAbstractSuffixPer1k',
+  /* 괄호 안에 영어를 덧붙일 수 있는 용어의 수입니다. 한글 1,000자를 기준으로 적습니다. */
+  'max-english-gloss-per-1k': 'maxEnglishGlossPer1k',
+  /* `closing-adverbs`의 부사로 시작한 문장을 찾을 글 뒷부분의 비율입니다. 0.3이면 마지막 30%의 문장에서 찾습니다. */
+  'closing-adverb-tail-ratio': 'closingAdverbTailRatio',
+  /* 합니다체나 해요체 문장과 해라체 문장이 각각 이 수 이상이면 말투를 섞어 썼다고 알립니다. */
+  'min-mixed-register-sentences': 'minMixedRegisterSentences',
+  /* 영어 문장과 번역을 함께 적을 수 있는 인용의 수입니다. */
+  'max-translated-quotes': 'maxTranslatedQuotes',
 };
 
 /* 언어마다 숫자를 따로 두는 키입니다. */
@@ -754,6 +762,7 @@ export function fenceRules(rules) {
     maxSentenceChars: 0,
     maxBoundEnglishPerSentence: 0,
     maxRepeatedEnglishGloss: 0,
+    maxEnglishGlossPer1k: 0,
     maxBoldPerUnit: 0,
     maxFiguresPerSentence: 0,
     maxParenthesisChars: 0,
@@ -774,6 +783,8 @@ export function fenceRules(rules) {
     maxNounChain: 0,
     maxNestedModifiers: 0,
     maxAbstractSuffixPer1k: 0,
+    minMixedRegisterSentences: 0,
+    maxTranslatedQuotes: 0,
     koreanRequiredMinChars: 0,
   };
 }

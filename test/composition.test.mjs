@@ -48,6 +48,8 @@ const SAMPLES = [
   ['nested-modifier', '지난주에 요청한 자료를 받은 담당자가 작성한 보고서를 검토했습니다.', { maxNestedModifiers: 0 }],
   ['abstract-suffix-density', '안정성과 확장성을 확보하고 효율성을 높입니다. 체계적이고 전략적인 최적화로 생산성을 개선하며 유연성과 전문성, 차별성을 확보합니다. 표준화와 자동화로 신뢰성과 투명성을 높입니다.', { maxAbstractSuffixPer1k: 0 }],
   ['closing-adverb', '향후 개선할 예정입니다.', { closingAdverbs: new Map() }],
+  ['mixed-register', '비용을 확인했습니다. 일정이 늦어졌다. 품질은 유지했다. 계획을 변경했습니다.', { minMixedRegisterSentences: 0 }],
+  ['translated-quote', '창업자는 "Done is better than perfect"(완벽보다 완료가 낫다)라고 말했습니다. 책에는 "Make it work before you make it fast"(먼저 동작하게 만든다)라고 적었습니다.', { maxTranslatedQuotes: 0 }],
 ];
 const NAMES = SAMPLES.map(([rule]) => rule);
 
@@ -117,6 +119,12 @@ test('문장 안에 번호를 둘 이상 붙여 나열하면 알리고, 번호�
   passes('inline-numbering', ['첫째, 재고를 확인합니다. 둘째, 견적을 받습니다. 셋째, 일정을 정합니다.', '재고 확인(1)은 끝났고 3) 항목은 남았습니다.', '1. 재고를 확인합니다.\n2. 견적을 받습니다.\n3. 일정을 정합니다.\n4. 결과를 공유합니다.']);
 });
 
+test('문장마다 번호를 하나씩 붙이고 줄을 바꾸지 않은 문단을 알리고, 줄마다 번호를 붙인 글과 다른 항목을 가리키는 번호는 알리지 않는다', () => {
+  for (const text of ['1) 비용이 낮습니다. 2) 관리가 쉽습니다. 3) 속도가 빠릅니다.', '점검 순서는 다음과 같습니다. ① 전원을 끕니다. ② 덮개를 엽니다.']) assert.equal(caught(text, 'inline-numbering').length, 1, text);
+  passes('inline-numbering', ['1) 비용이 낮습니다.\n2) 관리가 쉽습니다.', '1)과 2)에 따라 결정했습니다. 3)은 제외했습니다.', '규정의 1)항을 확인했습니다. 2)항은 삭제했습니다.', '| 순서 | 내용 |\n| --- | --- |\n| 1) 재고 | 2) 비용 |']);
+  passes('inline-numbering', ['문항 1)에는 이름을, 2)에는 연락처를 적습니다.', '1)안보다 2)안이 저렴합니다.', '1)로 정하고 2)도 검토합니다.', '> ① 신청서를 작성합니다.\n> ② 신청서를 제출합니다.', '**①** 신청서를 작성합니다.\n**②** 신청서를 제출합니다.']);
+});
+
 test('목록 앞에 무엇을 나열하는지 알리는 문장이 있는 글과 항목 사이를 빈 줄로 띄운 목록 하나는 목록만 이어진 글로 보지 않는다', () => {
   passes('list-run', [LISTS.replace('## 일정\n\n', '## 일정\n\n납품은 두 번으로 나눕니다.\n\n'), '- 재고\n\n- 비용\n\n- 일정\n\n- 담당', '- 재고\n  창고 두 곳의 수량입니다.\n- 비용']);
 });
@@ -135,6 +143,9 @@ test('강조하거나 대비하려고 쓴 따옴표를 알리고, 이름 하나�
     '서울에서 대전으로, 대전에서 부산으로 이동합니다.',
     "'소유'에서 '공유'로 달라졌습니다.",
   ]);
+  /* 쉼표를 붙인 따옴표도 강조로 봅니다. 다만, 값을 쉼표로 나열한 따옴표는 묶어서 하나로 계산합니다. */
+  assert.equal(caught("이번 개편은 '속도'와 '품질', 그리고 '신뢰', 다음으로 '비용'과 '협업'을 봅니다.", 'quote-emphasis').length, 1);
+  passes('quote-emphasis', ["상태 값은 '대기', '진행', '완료', '취소', '보류'입니다. '대기'는 처음 값이고 '완료'는 마지막 값입니다."]);
 });
 
 test('조사 없이 이은 명사가 네 개 이하이면 알리지 않고, `검토 결과 공유`처럼 정해진 구절은 낱말 하나로 계산한다', () => {
@@ -168,6 +179,85 @@ test('할 일을 알리는 문장에 시점 없이 쓴 부사만 알리고, 명�
   ]);
 });
 
+/* 문장이 일곱 개인 글입니다. 뒤에 한 문장을 추가하면 글의 뒷부분에서 전망을 말한 문장을 찾습니다. */
+const COURSE = '온라인 강의 시장이 커지고 있습니다. 작년에는 이용자가 두 배로 늘었습니다. 강의 수도 함께 늘었지만 수강을 마친 사람은 적었습니다. 업체는 할인 행사로 이용자를 모았습니다. 할인이 끝나면 이용자가 줄었습니다. 강사의 수입도 줄었습니다. 일부 업체는 상담 기능을 추가했습니다.';
+
+test('글의 뒷부분에서 시점이나 조건 없이 전망을 말한 문장을 알리고, 기간이나 조건을 밝힌 문장, 지금과 비교한 문장, 요청하는 문장, 글의 앞부분에 쓴 문장은 알리지 않는다', () => {
+  const body = COURSE;
+  for (const last of ['향후 경쟁의 핵심은 강의 수가 아니라 품질에 있습니다.', '중장기적으로는 상담 기능이 경쟁력이 됩니다.', '앞으로 강의 품질이 더 중요해집니다.', '향후 화면 구성이 경쟁력이 됩니다.', '향후 비용 측면 부담이 커집니다.', '향후 강의 시장은 더 커질 것이다.']) {
+    assert.equal(caught(`${body} ${last}`, 'closing-adverb').length, 1, last);
+    assert.deepEqual(caught(`${body} ${last}`, 'closing-adverb', { ...RULES, closingAdverbTailRatio: 0 }), [], last);
+  }
+  passes('closing-adverb', [
+    ...['향후 일정은 표에 있습니다.', '향후 3개월 동안 할인을 중단합니다.', '향후 이용자가 증가하면 강의를 추가합니다.', '앞으로 자료를 함께 보내 주십시오.', '현재는 두 곳이지만 향후 다섯 곳이 됩니다.'].map((last) => `${body} ${last}`),
+    `향후 경쟁의 핵심은 강의 수가 아니라 품질에 있습니다. ${body}`,
+    /* 바로 앞 문장에 `현재`가 있으면 지금과 비교한 문장입니다. */
+    `${body} 현재는 강의 수로 경쟁합니다. 향후 경쟁의 핵심은 품질입니다.`,
+  ]);
+});
+
+test('절차를 알리는 문장, 시점을 밝힌 문장, 부사가 명사를 꾸미는 문장은 전망으로 보지 않고, 할 일을 알리는 문장은 한 번만 알린다', () => {
+  passes('closing-adverb', [
+    '앞으로 모든 신청은 새 양식으로 접수합니다.', '향후 변경 사항은 공지로 안내합니다.', '향후 발생하는 문의는 총무팀에서 처리합니다.', '앞으로 매주 월요일에 결과를 알립니다.', '앞으로 매주 월요일이 휴무일입니다.', '향후 발생하는 비용은 고객 부담입니다.', '앞으로 내년에는 이용자가 더 많아집니다.', '앞으로 신청은 홈페이지에서 할 수 있습니다.',
+  ].map((last) => `${COURSE} ${last}`));
+  assert.equal(caught(`${COURSE} 향후 상담 기능을 확대할 예정입니다.`, 'closing-adverb').length, 1);
+  assert.equal(caught(`${COURSE} 향후 상담 기능을 확대할 예정입니다. 향후 경쟁의 핵심은 품질입니다.`, 'closing-adverb').length, 2, '한 줄에 쓴 두 문장을 따로 알립니다');
+});
+
+test('말투를 섞어 쓴 글을 알리고, 인용한 말이나 목록만 해라체인 글과 해라체 문장이 하나뿐인 글은 알리지 않는다', () => {
+  assert.match(caught('비용을 확인했습니다. 일정이 늦어졌다. 품질은 유지했다. 계획을 변경했습니다.', 'mixed-register')[0].detail, /합니다체나 해요체로 끝낸 문장 2개와 해라체로 끝낸 문장 2개를 섞어 썼습니다/);
+  assert.match(caught('비용을 확인했습니다. 계획을 변경했습니다. 표를 다시 보내줘.', 'mixed-register')[0].detail, /반말로 끝낸 문장을 섞어 썼습니다: "~보내줘"/);
+  passes('mixed-register', [
+    '비용을 확인했습니다. 일정이 늦어졌다. 계획을 변경했습니다.', '고객이 "비용이 늘었다. 일정도 늦어졌다."라고 적었습니다. 내용을 확인했습니다.', '설정을 변경했습니다. 결과를 확인했습니다.\n\n- 비용이 늘었다.\n- 일정이 늦어졌다.',
+    '원인은 설정이 아닙니다. 올해 일정은 표에 있습니다. 확인이 필요.', '비용이 늘었다. 일정이 늦어졌다. 담당자를 정했다.',
+  ]);
+  for (const last of ['내일 다시 보낼게.', '이제 됐어.', '메일도 보냈어.', '화면도 봤어!']) assert.equal(caught(`비용을 확인했습니다. 계획을 변경했습니다. ${last}`, 'mixed-register').length, 1, last);
+  assert.equal(caught('원인은 설정이 아니다. 담당자도 아니다. 비용을 확인했죠. 계획도 변경했죠.', 'mixed-register').length, 1);
+});
+
+test('끝 글자만 같은 명사와 조사, 숫자로 끝난 문장, 둥근 작은따옴표로 인용한 말은 다른 말투로 보지 않는다', () => {
+  passes('mixed-register', [
+    '비용이 늘었다. 일정이 늦어졌다. 하루 소요. 이틀 소요.', '비용이 늘었다. 일정이 늦어졌다. 확인이 필요. 품질이 중요.',
+    '비용을 확인했습니다. 계획을 변경했습니다. 배송지는 캐나다. 할인율은 회사마다 3~5%.', '비용을 확인했습니다. 계획을 변경했습니다. 본문은 짧게, 제목은 길게.',
+    '비용을 확인했습니다. 고객이 ‘주문을 취소했다. 환불도 받았다. 이제 됐어.’라고 적었습니다. 담당자가 답했습니다.',
+  ]);
+  /* 사용자가 답변의 말투를 정했으면 알리지 않습니다. */
+  assert.deepEqual(caught('비용을 확인했습니다. 일정이 늦어졌다. 품질은 유지했다. 계획을 변경했습니다.', 'mixed-register', RULES, 'chat', { anyRegister: true }), []);
+});
+
+test('영어 문장과 번역을 함께 적은 인용이 두 개 이상이면 알리고, 인용 하나와 화면 이름의 번역은 알리지 않는다', () => {
+  assert.equal(caught('보고서는 "The future is already here"라고 적었습니다. 이는 미래가 이미 와 있다는 뜻입니다. 끝에는 "완벽보다 완료가 낫다"(Done is better than perfect)라고 썼습니다.', 'translated-quote').length, 1);
+  assert.equal(caught("창업자는 'Don't repeat what you know'(아는 것을 반복하지 않는다)라고 말했습니다. 책에는 ‘By 2030 half of all jobs will change’(2030년까지 일자리의 절반이 바뀐다)라고 적혀 있습니다.", 'translated-quote').length, 1);
+  passes('translated-quote', ['창업자는 "Done is better than perfect"(완벽보다 완료가 낫다)라고 말했습니다.', '"Save as"(다른 이름으로 저장)를 누르고 "Show versions"(버전 표시)를 선택합니다.', "'Don't save'(저장 안 함)를 누르고 'Save as'(다른 이름으로 저장)를 선택합니다."]);
+});
+
+test('괄호 안에 약어를 반복해 덧붙이거나 여러 용어에 영어를 덧붙인 글을 알리고, 단위, 직책, 나라 코드, 표에 쓴 영어는 알리지 않는다', () => {
+  for (const [term, particle] of [['인공지능(AI)', '은'], ['사물인터넷(IoT)', '은'], ['서비스형 소프트웨어(SaaS)', '는'], ['쿠버네티스(K8s)', '는'], ['제품 관리자(PM)', '는'], ['정보기술(IT)', '은']]) {
+    assert.equal(caught(`${term}${particle} 새로 생겼습니다. ${term}${particle} 비쌉니다.`, 'repeated-gloss').length, 1, term);
+  }
+  passes('repeated-gloss', ['전송 속도(Mbps)', '회전 속도(rpm)', '화면 속도(fps)', '처리량(TPS)', '홍길동(PM)', '한국(KR)', '한국어(KO)'].map((term) => `${term}를 확인했습니다. ${term}는 표에 있습니다.`));
+  passes('repeated-gloss', ['| 필드 | 설명 |\n| --- | --- |\n| 이름(name) | 이용자 이름 |\n| 나이(age) | 이용자 나이 |\n| 주소(address) | 이용자 주소 |\n| 번호(phone) | 이용자 전화번호 |']);
+  const crowded = '인공지능(AI)과 거대언어모델(LLM), 검색 증강 생성(RAG), 미세 조정(fine-tuning)을 비교했습니다.';
+  assert.match(caught(crowded, 'repeated-gloss')[0].detail, /영어를 덧붙인 용어가 4개로 이 길이의 글에 허용한 3개보다 많습니다/);
+  assert.deepEqual(caught(crowded, 'repeated-gloss', { ...RULES, maxEnglishGlossPer1k: 0 }), []);
+  passes('repeated-gloss', ['인공지능(AI)은 빠릅니다. 이 AI는 비쌉니다.', '금액(KRW)을 적었습니다. 금액(KRW)은 세금을 뺀 값입니다.', '응답 시간(ms)은 짧습니다. 응답 시간(ms)을 다시 측정했습니다.', '| 이름 | 담당 |\n| --- | --- |\n| 인공지능(AI) | 개발팀 |\n| 인공지능(AI) | 운영팀 |']);
+});
+
+test('문장마다 연결 어미 뒤에 쉼표를 찍은 짧은 글을 알리고, 한 문장에서 절을 나열한 쉼표는 알리지 않는다', () => {
+  assert.equal(caught('기술은 빠르게 발전하지만, 업체의 대응은 늦습니다. 자료를 정리하고, 결과를 확인합니다. 비용이 낮아지면서, 이용자가 늘었습니다. 속도가 빠르며, 관리가 쉽습니다.', 'comma-after-connective').length, 1);
+  passes('comma-after-connective', ['상태를 되돌리고, 표시를 찍고, 기록을 남기고, 결과를 확인하고, 다음 요청을 기다립니다.', '기술은 빠르게 발전하지만, 업체의 대응은 늦습니다. 자료를 정리하고 결과를 확인합니다.']);
+  /* 목록 항목이나 문단이 다르면 가까이 있는 쉼표도 나열로 보지 않습니다. */
+  const items = ['값을 읽고, 저장합니다', '값이 비면, 건너뜁니다', '표를 만들고, 올립니다', '창을 닫으면, 끝납니다', '글을 쓰고, 보냅니다'];
+  for (const text of [items.map((item) => `- ${item}`).join('\n'), items.map((item, i) => `${i + 1}. ${item}`).join('\n'), items.join('\n\n')]) assert.equal(caught(text, 'comma-after-connective').length, 1, text);
+});
+
+test('코드 블록에 옮긴 예문에는 글의 구성 규칙을 적용하지 않는다', () => {
+  for (const [rule, text] of [...SAMPLES, ['repeated-gloss', '인공지능(AI)과 거대언어모델(LLM), 검색 증강 생성(RAG), 미세 조정(fine-tuning)을 비교했습니다.'], ['closing-adverb', `${COURSE} 향후 경쟁의 핵심은 품질입니다.`]]) {
+    assert.equal(caught(text, rule).length, 1, `${rule}: 코드 블록 밖에서는 알립니다`);
+    assert.deepEqual(caught(`설정 예시입니다.\n\n\`\`\`text\n${text}\n\`\`\`\n`, rule), [], rule);
+  }
+});
+
 test('소스 주석에는 번호를 붙인 나열, 명사 나열, 겹쳐 쓴 꾸미는 말, 시점 없는 부사를 찾는 규칙만 적용한다', () => {
   const comment = (text) => text.split('\n').map((line) => `// ${line}`.trimEnd()).join('\n');
   const inComment = (rule, text) => checkText(comment(text), RULES, 'comment', { path: 'src/a.mjs' }).filter((v) => v.rule === rule).length;
@@ -183,4 +273,15 @@ test('문서를 편집하면 편집하기 전에 없던 글 구성 경고만 알
   assert.deepEqual(notes(two, LISTS), ['list-run'], '이번 편집으로 목록 세 개가 이어졌습니다');
   assert.deepEqual(notes(LISTS, LISTS.replace('- 비용', '- 비용\n- 인력')), [], '편집하기 전부터 목록만 이어진 글입니다');
   assert.deepEqual(notes('', LISTS), ['list-run'], '새 파일입니다');
+  /* 용어에 반복해 덧붙인 영어와 연결 어미 뒤에 자주 찍은 쉼표도 편집할 때 알립니다. */
+  const gloss = '재현율(recall)을 측정했습니다. 재현율(recall)은 0.8입니다.';
+  assert.deepEqual(notes('', gloss), ['repeated-gloss']);
+  assert.deepEqual(notes(gloss, `${gloss}\n\n결과는 표에 있습니다.`), []);
+  const commas = '기술은 빠르게 발전하지만, 업체의 대응은 늦습니다. 자료를 정리하고, 결과를 확인합니다. 비용이 낮아지면서, 이용자가 늘었습니다. 속도가 빠르며, 관리가 쉽습니다.';
+  assert.deepEqual(notes('', commas), ['comma-after-connective']);
+  assert.deepEqual(notes(commas, `${commas}\n\n결과는 표에 있습니다.`), []);
+  /* 쉼표의 빈도는 편집한 문단이 아니라 파일 전체로 계산합니다. */
+  const long = Array.from({ length: 12 }, () => NATURAL).join('\n\n');
+  assert.deepEqual(caught(`${long}\n\n${commas}`, 'comma-after-connective'), []);
+  assert.ok(!notes(long, `${long}\n\n${commas}`).includes('comma-after-connective'), '파일 전체에서는 한도를 넘지 않습니다');
 });

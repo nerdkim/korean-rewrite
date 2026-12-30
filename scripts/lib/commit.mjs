@@ -16,7 +16,13 @@ export const commitRules = (rules) =>
 const AT_END = '(?=[.!]*[*_)\\]"\'”’]*(?:\\s|$))';
 const LAST_WORD = new RegExp(`[가-힣]+${AT_END}`, 'gu');
 
-/* `개선|수정>을 진행함=함`처럼 적은 `commit-phrases`의 항목을 정규 표현식으로 만듭니다. 조사는 `을`과 `를` 가운데 하나만 적어도 둘 다 찾습니다. */
+/* 제목이나 목록 항목이 끝나는 자리입니다. 문장 가운데나 다음 줄로 이어지는 문장에서 표현을 삭제하면 뜻이 달라지므로, 다음 줄이 비었거나 다른 목록 항목일 때만 찾습니다. GitHub이 제목 끝에 붙이는 `(#12)` 같은 번호는 건너뜁니다. */
+const AT_ITEM_END = '(?=[.!]*[*_)\\]"\'”’]*[ \\t]*(?:\\(#\\d+\\)[ \\t]*)?(?:$|\\n[ \\t]*(?:$|\\n|[-*+]\\s|\\d+[.)]\\s)))';
+
+/*
+ * `개선|수정>을 진행함=함`처럼 적은 `commit-phrases`의 항목을 정규 표현식으로 만듭니다. 조사는 `을`과 `를` 가운데 하나만 적어도 둘 다 찾습니다.
+ * 앞말과 표현이 다른 줄에 있으면 찾지 않습니다. 제목과 본문을 한 줄로 합치지 않게 하기 위해서입니다. `=` 뒤를 비운 항목은 제목이나 목록 항목의 끝에서만 찾습니다.
+ */
 const phrases = new WeakMap();
 function phrasesOf(rules) {
   const table = rules.commitPhrases;
@@ -26,15 +32,15 @@ function phrasesOf(rules) {
     phrases.set(table, [...table].flatMap(([key, to]) => {
       const [names, expressions = ''] = key.split('>');
       if (parts(names).length === 0 || parts(expressions).length === 0) return [];
-      const sources = parts(expressions).map((expression) => (/^[을를]\s/u.test(expression) ? `[을를]\\s+${escapeRe(expression.slice(1).trim())}` : `\\s+${escapeRe(expression)}`));
-      return [{ re: new RegExp(`(?<=${parts(names).map(escapeRe).join('|')})(?:${sources.join('|')})${AT_END}`, 'giu'), to }];
+      const sources = parts(expressions).map((expression) => (/^[을를]\s/u.test(expression) ? `[을를][ \\t]+${escapeRe(expression.slice(1).trim())}` : `[ \\t]+${escapeRe(expression)}`));
+      return [{ re: new RegExp(`(?<=${parts(names).map(escapeRe).join('|')})(?:${sources.join('|')})${to.length > 0 ? AT_END : AT_ITEM_END}`, 'giu'), to }];
     }));
   }
   return phrases.get(table);
 }
 
-/* `전체적인`, `새로운`, `설정 값의`, `모든`처럼 뒤의 명사를 꾸미는 말입니다. `회의`, `문의`처럼 `의`로 끝난 명사는 제외합니다. */
-const ATTRIBUTE = /(?:적인|로운|[가-힣]운|빠른|(?<![회문협합논동주정건심질품편명발])의)$|^(?:큰|작은|긴|짧은|좋은|같은|새|첫|모든|여러|각종|이번|지난|다른|어떤|이|그|저|이런|그런)$/u;
+/* `전체적인`, `단계적`, `새로운`, `설정 값의`, `모든`처럼 뒤의 명사를 꾸미는 말입니다. `회의`, `문의`처럼 `의`로 끝난 명사와 `실적`, `목적`처럼 `적`으로 끝난 명사는 제외합니다. */
+const ATTRIBUTE = /(?:적인|(?<![실목추흔누면업서유])적|로운|[가-힣]운|빠른|(?<![회문협합논동주정건심질품편명발])의)$|^(?:큰|작은|긴|짧은|좋은|같은|새|첫|모든|여러|각종|이번|지난|다른|어떤|이|그|저|이런|그런)$/u;
 
 /* `필요한 수정`, `담당자의 검토`처럼 앞말이 명사를 꾸미는지 봅니다. 이런 명사 뒤의 `을 진행함`을 `함`으로 줄이면 `필요한 수정함` 같은 비문이 됩니다. 앞말이 앞줄에 있어도 확인합니다. */
 function hasAttribute(before) {
@@ -75,7 +81,9 @@ function endingHits(text, rules, { range = [0, text.length], before } = {}) {
     }),
     phrases: ({ re, to }) => {
       const masked = maskProtected(text, rules, 'commit');
-      return [...masked.matchAll(re)].filter(({ 0: from, index }) => inside(index, from.length) && !hasAttribute(masked.slice(0, index))).map(({ 0: from, index }) => ({ index, from, to }));
+      /* 코드와 따옴표 안의 글은 공백으로 바뀌어 있습니다. 찾은 자리가 원문과 다르면 그 안에 코드나 인용한 말이 있으므로 변경하지 않습니다. */
+      const intact = ({ 0: from, index }) => text.startsWith(from, index);
+      return [...masked.matchAll(re)].filter((m) => intact(m) && inside(m.index, m[0].length) && !hasAttribute(masked.slice(0, m.index))).map(({ 0: from, index }) => ({ index, from, to }));
     },
   };
 }

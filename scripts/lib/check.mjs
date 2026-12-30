@@ -95,7 +95,7 @@ export function checkText(input, projectRules, target = 'chat', options = {}) {
     ...readabilityViolations(text, rules, target),
     ...passageViolations(text, rules, { comment: options.comment }),
     /* 소스 주석은 파일 여러 곳에 나눠 쓴 글이므로 전체를 글 하나로 보지 않습니다. */
-    ...(options.part === true || options.comment === true ? [] : wholeTextViolations(text, rules)),
+    ...(options.part === true || options.comment === true ? [] : wholeTextViolations(text, rules, { anyRegister: options.anyRegister })),
     ...(target === 'commit' && !inFence ? commitEndingViolations(rawText, rules) : []),
     /* Agent에게 주는 prompt와 일반 독자용 글에서는 콜론을 검사하지 않습니다. */
     ...(generalReader || options.anyColon === true || (toolInput && target === 'doc') ? [] : colonViolations(text, rules, { raw: rawText, target, comment: options.comment, labels: options.labels })),

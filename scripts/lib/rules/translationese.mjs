@@ -62,11 +62,14 @@ function compile(table, build) {
 /* 규칙 키 `translationese-patterns`의 항목 하나를 구절로 나눕니다. 항목 하나에 여러 구절을 `|`로 나눠 적을 수 있기 때문입니다. */
 const phrasesOf = (key) => ({ phrases: partsOf(key) });
 
+/* 한 글자 낱말로 시작하는 말은 앞에 한글이 붙은 자리에서 찾지 않습니다. 그래야 `본 상태가 되`를 `기본 상태가 됩니다`에서 찾지 않습니다. */
+const phraseAlternation = (left) => partsOf(left).map((part) => `${/^[가-힣]\s/u.test(part) ? '(?<![가-힣])' : ''}${verbSource(part) ?? escape(part)}`).join('|');
+
 /* 규칙 키 `literal-verbs`의 항목 하나를 찾는 정규 표현식을 만듭니다. `@latin:`을 붙인 항목은 영어 낱말과 목적격 조사 뒤에 그 동사가 오는 문장을 찾습니다. 조사와 동사 사이에는 낱말이 두 개까지 올 수 있습니다. 숫자 바로 뒤에 붙은 `cm`, `%p` 같은 단위는 목적어로 보지 않습니다. */
 function literalVerbOf(key) {
   const latin = key.startsWith(LATIN_PREFIX);
   const left = latin ? key.slice(LATIN_PREFIX.length) : key;
-  const re = lazy(() => (latin ? new RegExp(`(?<![0-9%A-Za-z])(${LATIN_WORD})${PAREN_NOTE}\\s*${OBJECT_PARTICLE}\\s+(?:\\S+\\s+){0,2}(?:${verbAlternation(left)})`, 'gu') : new RegExp(`(?:${verbAlternation(left)})`, 'u')));
+  const re = lazy(() => (latin ? new RegExp(`(?<![0-9%A-Za-z])(${LATIN_WORD})${PAREN_NOTE}\\s*${OBJECT_PARTICLE}\\s+(?:\\S+\\s+){0,2}(?:${verbAlternation(left)})`, 'gu') : new RegExp(`(?:${phraseAlternation(left)})`, 'u')));
   return { latin, heads: headsOf(left), re };
 }
 

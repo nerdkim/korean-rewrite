@@ -172,12 +172,12 @@ export function maskTitles(text) {
   return text.replace(/[「『][^」』\n]*[」』]/g, blank);
 }
 
-/* 따옴표 안을 공백으로 바꿉니다. */
+/* 따옴표 안을 공백으로 바꿉니다. 작은따옴표는 `don't`처럼 영어에도 쓰므로 안에 한글이 있을 때만 바꿉니다. */
 export function stripQuoted(text) {
   return maskTitles(text)
     .replace(/"[^"\n]*"/g, blank)
     .replace(/“[^”\n]*”/g, blank)
-    .replace(/'[^'\n]*'/g, (m) => (HANGUL_SYLLABLE.test(m) ? blank(m) : m));
+    .replace(/'[^'\n]*'|‘[^’\n]*’/g, (m) => (HANGUL_SYLLABLE.test(m) ? blank(m) : m));
 }
 
 /* 따옴표와 괄호 안, 숫자 사이의 쉼표를 지우고 문장에 직접 쓴 쉼표만 남깁니다. */
@@ -187,7 +187,7 @@ export function maskCommaAsides(text) {
     .replace(/"[^"\n]*"/g, commasToSpace)
     .replace(/“[^”\n]*”/g, commasToSpace)
     .replace(/[「『][^」』\n]*[」』]/g, commasToSpace)
-    .replace(/'[^'\n]*'/g, (m) => (HANGUL_SYLLABLE.test(m) ? commasToSpace(m) : m));
+    .replace(/'[^'\n]*'|‘[^’\n]*’/g, (m) => (HANGUL_SYLLABLE.test(m) ? commasToSpace(m) : m));
   let depth = 0;
   let out = '';
   for (const ch of quoted) {
@@ -341,8 +341,11 @@ export function findEnding(text, ending, exemptWords = []) {
   return findAllEndings(text, ending, exemptWords)[0] ?? null;
 }
 
-/* 서로 가까이 붙어 나열을 이루는 위치를 뺍니다. */
-export function withoutEnumerations(hits, window = 36) {
-  const at = hits.map((m) => m.index);
-  return hits.filter((m) => !at.some((other) => other !== m.index && Math.abs(other - m.index) <= window));
+/* 문장이나 목록 항목, 문단이 끝나는 자리입니다. */
+const BREAK = /[.!?]["'”’)\]*_]*\s|\n\s*(?:\n|[-*+]\s|\d+[.)]\s)/u;
+
+/* 한 문장에서 서로 가까이 붙어 나열을 이루는 위치를 뺍니다. 문장이 다르면 가까이 있어도 나열로 보지 않습니다. */
+export function withoutEnumerations(hits, text, window = 36) {
+  const joined = (a, b) => Math.abs(a.index - b.index) <= window && !BREAK.test(text.slice(Math.min(a.index, b.index), Math.max(a.index, b.index)));
+  return hits.filter((m) => !hits.some((other) => other !== m && joined(m, other)));
 }

@@ -19,8 +19,15 @@ const DEGREE = /(?:많|적|높|낮)은$/u;
 /* 부사 뒤에서 명사를 꾸미는 말을 찾을 어절 수입니다. */
 const WORDS_TO_CHECK = 3;
 
+/* 부사가 `향후 발생하는 오류`처럼 뒤의 명사를 꾸미는 말에 걸리는지 봅니다. `words`에는 부사 뒤의 어절을, `end`에는 문장이나 절을 끝맺는 어절의 번호를 넘깁니다. */
+const modifiesNoun = (words, end = words.length) =>
+  words.slice(0, Math.min(end, WORDS_TO_CHECK)).some((word, i) => isModifier(word) && !DEGREE.test(word) && !FUTURE_NOUN.test(words[i + 1] ?? ''));
+
 /* `고려해 주시면 좋겠습니다`, `알겠습니다`처럼 요청하거나 답하는 말입니다. 앞으로 할 일을 알리는 문장이 아니므로 찾지 않습니다. */
 const NOT_PLAN = /(?:좋|감사하|고맙|알|모르)겠/u;
+
+/* 지금과 비교한 문장인지 `closing-adverb-exempt`에 적은 말로 판단합니다. */
+const comparesWithNow = (sentence, rules) => (rules.closingAdverbExempt ?? []).some((word) => new RegExp(`(?<![가-힣])${escapeRe(word)}`, 'u').test(sentence));
 
 /* 이 어절이 앞으로 할 일을 알리며 문장이나 절을 끝맺는지 봅니다. */
 const closes = (word, last, endings) => !NOT_PLAN.test(word) && endings.some((ending) => word.includes(ending)) && (last || /(?:이며|이고|이지만|이므로|이나|이라|인데),?$/u.test(word));
@@ -38,7 +45,7 @@ export function findClosingAdverbs(text, rules) {
   const plain = stripQuoted(text);
   const pattern = new RegExp(`(?<![가-힣])(?:${table.map(({ word }) => escapeRe(word)).sort((a, b) => b.length - a.length).join('|')})(?=[ \\t,])`, 'gu');
   const exempt = (rules.termExempt ?? []).filter((phrase) => table.some(({ word }) => phrase.includes(word)));
-  const compares = (sentence) => (rules.closingAdverbExempt ?? []).some((word) => new RegExp(`(?<![가-힣])${escapeRe(word)}`, 'u').test(sentence));
+  const compares = (sentence) => comparesWithNow(sentence, rules);
   const hits = [];
   let previous = '';
   for (const { text: sentence, index } of sentencesOf(plain)) {
@@ -51,7 +58,7 @@ export function findClosingAdverbs(text, rules) {
       const end = words.findIndex((word, i) => closes(word, i === words.length - 1, endings));
       if (end === -1 || PERIOD.test(words.join(' ')) || !AFTER_PARTICLE.test(sentence.slice(0, m.index).trimEnd())) continue;
       if (exempt.some((phrase) => plain.startsWith(phrase, at - phrase.indexOf(m[0])))) continue;
-      if (words.slice(0, Math.min(end, WORDS_TO_CHECK)).some((word, i) => isModifier(word) && !DEGREE.test(word) && !FUTURE_NOUN.test(words[i + 1]))) continue;
+      if (modifiesNoun(words, end)) continue;
       hits.push({ word: m[0], right: table.find(({ word }) => word === m[0]).right, index: at });
     }
   }
@@ -64,4 +71,54 @@ export function closingAdverbViolations(text, rules) {
     detail: `앞으로 할 일을 알리는 문장에 ${JSON.stringify(word)}만 쓰고 시점을 밝히지 않았습니다. ${right.length > 0 ? right : '시점을 알면 시점을 쓰고 모르면 이 부사를 삭제합니다.'}`,
     line: lineOf(text, index),
   }));
+}
+
+/* `품질입니다`, `경쟁력이 됩니다`, `커집니다`처럼 앞으로 어떻게 될지 말하며 끝낸 문장입니다. `접수합니다`, `안내합니다`처럼 절차를 알리는 문장과 `보내 주십시오` 같은 요청은 전망이 아니므로 찾지 않습니다. */
+const OUTLOOK = new RegExp(
+  `(?:${[
+    '입니다|이다|이에요|예요',
+    '[이가] (?:됩니다|된다|돼요)',
+    '집니다|진다|져요',
+    '(?:에|데) (?:달려 )?(?:있습니다|있다|있어요)',
+    '(?:중요|불가피|치열)(?:합니다|하다|해요)',
+    '(?:성장|증가|감소|확대|확산|심화|가속화|발전|진화|변화)(?:합니다|됩니다|한다|된다|해요|돼요)',
+    '큽니다|크다|커요|[높많밝](?:습니다|다|아요)',
+  ].join('|')})[.!)"'”’*_\\s]*$`,
+  'u',
+);
+
+/* `매주`, `내년`, `3월`처럼 언제인지 밝힌 말입니다. */
+const TIME = /(?<![가-힣])(?:매일|매주|매월|매달|매년|매번|내일|내달|내년|올해|연말|연내|상반기|하반기|다음\s?(?:주|달|해|분기)|이번\s?(?:주|달|분기)|\d+(?:년|월|일|시|분기))/u;
+
+/* `요청이 늘면`, `도입할 경우`처럼 조건을 밝힌 말입니다. `화면`, `측면`처럼 끝 글자만 같은 명사는 제외합니다. */
+const CONDITION = /(?:(?<![화측도서표장])면|경우|때)(?:에|에는|에만)?,?(?=\s)/u;
+
+/*
+ * 글의 뒷부분에서 `closing-adverbs`에 적은 부사로 시작한 문장을 찾습니다. `향후 경쟁의 핵심은 품질입니다`처럼 시점이나 조건 없이 전망을 말하며 글을 끝내는 문장이 여기에 듭니다.
+ * `closing-adverb-tail-ratio`가 0.3이면 마지막 30%의 문장만 봅니다. 문장이 `min-composition-sentences`에 적은 수보다 적은 글은 보지 않습니다.
+ * 시점이나 조건을 밝힌 문장, 지금과 비교한 문장, 부사가 `향후 발생하는 비용`처럼 뒤의 명사를 꾸미는 문장, `향후 일정`처럼 `term-exempt`에 적은 구절로 시작한 문장은 제외합니다. `future-endings`에 적은 말로 끝난 문장은 `findClosingAdverbs`가 확인하므로 여기서는 보지 않습니다.
+ * `sentences`에는 산문 문장과 줄 번호를 글에 나온 순서대로 넘깁니다. 이 부사는 삭제하면 뜻이 달라질 수 있으므로 자동으로 삭제하지 않고 알리기만 합니다.
+ */
+export function tailAdverbViolations(sentences, rules) {
+  const ratio = rules.closingAdverbTailRatio ?? 0;
+  const min = rules.minCompositionSentences ?? 0;
+  const adverbs = [...(rules.closingAdverbs ?? new Map()).keys()].flatMap(partsOf);
+  if (ratio <= 0 || min <= 0 || adverbs.length === 0 || sentences.length < min) return [];
+  const opener = new RegExp(`^[*_]*(${adverbs.map(escapeRe).sort((a, b) => b.length - a.length).join('|')})(?:은|는)?[ \\t,]+`, 'u');
+  const from = Math.floor(sentences.length * (1 - ratio));
+  return sentences.flatMap(({ text: sentence, line }, i) => {
+    const m = i < from ? null : opener.exec(sentence);
+    if (m === null || !OUTLOOK.test(sentence)) return [];
+    const rest = sentence.slice(m[0].length).trim();
+    const words = rest.split(/\s+/u);
+    if ((rules.futureEndings ?? []).some((ending) => words.at(-1).includes(ending))) return [];
+    if (PERIOD.test(rest) || TIME.test(rest) || CONDITION.test(sentence) || modifiesNoun(words)) return [];
+    if (comparesWithNow(sentence, rules) || comparesWithNow(sentences[i - 1]?.text ?? '', rules)) return [];
+    if ((rules.termExempt ?? []).some((phrase) => sentence.replace(/^[*_]+/u, '').startsWith(phrase))) return [];
+    return [{
+      rule: 'closing-adverb',
+      detail: `글의 뒷부분에서 ${JSON.stringify(m[1])}만 쓰고 시점이나 조건 없이 전망을 말했습니다. 시점이나 조건을 알면 함께 쓰고, 이 말이 없어도 뜻이 같으면 삭제합니다.`,
+      line,
+    }];
+  });
 }
