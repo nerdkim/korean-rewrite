@@ -109,7 +109,7 @@ const stylePath = join(root, '.claude/output-styles/korean-style.md');
 if (!existsSync(stylePath)) bad('output style 파일이 없습니다');
 else ok('output style 파일이 있습니다');
 if (effective.outputStyle === 'korean-style') ok('outputStyle이 korean-style로 설정되어 있습니다');
-else bad(`${effective.outputStyle ? `outputStyle이 \`${effective.outputStyle}\` 값으로 설정되어 있습니다` : 'outputStyle이 설정되어 있지 않습니다'}. --activate를 붙여 다시 설치하거나 local 설정에서 korean-style을 고르면 됩니다.`);
+else bad(`${effective.outputStyle ? `outputStyle이 \`${effective.outputStyle}\` 값으로 설정되어 있습니다` : 'outputStyle이 설정되어 있지 않습니다'}. --activate를 붙여 다시 설치하거나 local 설정에서 korean-style을 선택하면 됩니다.`);
 for (const name of ['korean-style', 'korean-rewrite']) {
   if (existsSync(join(root, '.claude/skills', name, 'SKILL.md'))) ok(`${name} skill이 있습니다`);
   else bad(`${name} skill이 없습니다`);

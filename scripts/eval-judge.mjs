@@ -132,7 +132,7 @@ export function formatJudgement(rows, judgement, rules) {
     ['답을 찾으려면 읽어야 하는 글자 수의 중앙값', profiles.map((p) => (summary[p].distances.length === 0 ? '-' : `${Math.round(median(summary[p].distances))}자`))],
     ...Object.entries(VIEW_LABELS).flatMap(([view, name]) => {
       const cells = (key) => profiles.map((p) => (summary[p].pairs[view].total === 0 ? '-' : `${summary[p].pairs[view].total}쌍 중 ${summary[p].pairs[view][key]}쌍`));
-      return [[`${name}의 입장에서 이 도구를 설치한 프로젝트의 글을 고른 비교`, cells('chosen')], [`${name}의 입장에서 두 글을 비슷하다고 보거나 순서에 따라 다른 글을 고른 비교`, cells('tied')]];
+      return [[`${name}의 입장에서 이 도구를 설치한 프로젝트의 글을 선택한 비교`, cells('chosen')], [`${name}의 입장에서 두 글을 비슷하다고 보거나 순서에 따라 다른 글을 선택한 비교`, cells('tied')]];
     }),
   ];
   return [

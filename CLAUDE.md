@@ -26,7 +26,7 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 ## 검사와 규칙
 
 - Claude Code hook은 파일, commit 메시지, PR과 issue에 올리는 글을 저장하거나 올리기 전에 검사합니다. 답변은 화면에 표시되기 전에 `plugin/korean-answer/`의 답변 확인 mod가 문단마다 확인합니다. 이 mod가 동작하지 않는 session에서는 답변이 표시된 뒤에 Stop hook이 검사합니다. 답변 확인 방식은 규칙 문서의 `answer-gate`로 정합니다. 다른 agent에서는 hook과 mod가 실행되지 않으므로 일을 마치기 전에 `node scripts/check-korean.mjs --file <경로>`나 `--stdin`으로 한국어를 확인합니다. Git의 `commit-msg` hook은 `npm run doctor -- --install-commit-hook`으로 설치하면 어느 agent로 commit하든 실행됩니다.
-- 검사 규칙과 그 가운데 무엇을 차단할지는 `docs/rules.md`에서 정합니다. 정책 값을 코드에 숨기지 않습니다.
+- 검사 규칙과 그중 무엇을 차단할지는 `docs/rules.md`에서 정합니다. 정책 값을 코드에 숨기지 않습니다.
 - 뜻이 하나로 정해진 낱말은 코드가 자동으로 변경합니다. 파일에도 적용할 규칙은 `auto-replace-rules`에, 답변, commit 메시지, PR과 issue에 올리는 글에만 적용할 규칙은 `message-replace-rules`에 추가합니다. 함께 쓴 말에 따라 대신 쓸 표현이 달라지는 낱말은 `work-expression-contexts`에 그 말과 함께 적습니다. 함께 쓴 말로도 뜻을 정할 수 없는 낱말은 자동으로 변경하지 않고 경고로만 알립니다. Commit 메시지의 문장 끝은 `commit-ending`으로 정합니다.
 - Hook은 오류만 차단하고 답변을 다시 쓰라는 요구는 한 번만 합니다.
 - 동작을 변경하면 회귀 test를 추가하고 `npm run gate`를 통과시킵니다. 회귀 test에는 검사기가 잡으면 안 되는 문장도 넣습니다.
@@ -46,7 +46,7 @@ Claude Code, Codex, Gemini CLI가 이 파일을 함께 읽습니다. `AGENTS.md`
 
 - 동작에 영향을 주는 파일(`scripts/`, `skill/`, `agents/`, `output-styles/`, `plugin/`, `package.json`, `test/fixtures/eval/`, `docs/rules.md`의 규칙 블록)을 변경했으면 같은 commit에서 `README.md`, `docs/`의 문서, `CLAUDE.md`, `.claude/agents/korean-reviewer.md`의 설명도 수정합니다. 변경된 동작을 설명하는 곳을 찾아 지금 동작과 맞는지 확인하고, 맞지 않으면 수정합니다. `npm run gate`가 실행하는 `test/docs.test.mjs`는 규칙 키, 규칙 이름, 설치 option, 설치되는 파일, 평가 입력 파일, hook script, npm 명령이 문서에 빠짐없이 적혀 있는지만 확인하며 설명 문장이 맞는지는 확인하지 못합니다. Claude Code에서는 Claude가 요청을 마칠 때 `.claude/hooks/docs-sync.mjs` Stop hook이 실행됩니다. 이 hook은 아직 push하지 않은 변경에 동작에 영향을 주는 파일이 있으면 문서를 확인하라고 한 번 요구하고 같은 변경에는 다시 요구하지 않습니다. 그러나 다른 agent에서는 이 Stop hook이 실행되지 않으므로 일을 마치기 전에 위 문서를 직접 확인합니다.
 - README와 예시 문서에는 측정한 결과만 씁니다. 숫자는 `npm run eval -- --summary`로 다시 집계할 수 있어야 하고 인용한 답변은 저장된 답변과 글자 하나 다르지 않아야 합니다. 사람이나 생성형 AI가 읽고 판단한 내용은 그 기준을 함께 적습니다.
-- README와 문서에서 두 답변을 비교할 때는 글로 나란히 놓지 않고 이미지로 만듭니다. 글로 나란히 놓으면 독자가 비교하기 어렵기 때문입니다. 이미지에는 무엇이 어떻게 달라졌는지와 왜 달라졌는지를 함께 보여 줍니다. 인용한 답변 원문은 앞 항목의 인용 규칙에 따라 이미지 아래의 `<details>` 블록에 글자 그대로 남깁니다. 이미지는 `npm run compare`로 만듭니다. 이 명령은 `scripts/render-compare.mjs`를 실행합니다. 이 명령에 필요한 option과 README의 비교 이미지를 만든 명령은 `docs/examples.md`의 '재실행 방법' 절에 있습니다. 비교 항목과 설명은 사람이나 생성형 AI가 판단한 내용이므로 이미지를 넣은 문서에 그 판단 기준을 함께 적습니다.
+- README와 문서에서 두 가지 답변을 비교할 때는 글로 나란히 놓지 않고 이미지로 만듭니다. 글로 나란히 놓으면 독자가 비교하기 어렵기 때문입니다. 이미지에는 무엇이 어떻게 달라졌는지와 왜 달라졌는지를 함께 보여 줍니다. 인용한 답변 원문은 앞 항목의 인용 규칙에 따라 이미지 아래의 `<details>` 블록에 글자 그대로 남깁니다. 이미지는 `npm run compare`로 만듭니다. 이 명령은 `scripts/render-compare.mjs`를 실행합니다. 이 명령에 필요한 option과 README의 비교 이미지를 만든 명령은 `docs/examples.md`의 '재실행 방법' 절에 있습니다. 비교 항목과 설명은 사람이나 생성형 AI가 판단한 내용이므로 이미지를 넣은 문서에 그 판단 기준을 함께 적습니다.
 - 실제 model로 평가할 때는 `npm run eval -- --run`으로 답변을 받고 `npm run eval -- --judge <결과 directory>`로 판정 model에게 읽힙니다. 두 명령은 유료 API를 사용하므로 일반 test에 넣지 않습니다. 요청과 답변은 함께 놓고 검토합니다.
 - 규칙을 수정할 때는 `test/fixtures/eval/business.json`으로 확인하고, `business-holdout.json`은 최종 측정에만 사용합니다. 최종 측정의 답변을 보고 규칙을 수정했으면 수정한 내용이 측정 결과에 반영되지 않았다는 사실을 README와 `docs/limits.md`에 씁니다.
 - 필요 없는 파일과 설명은 줄이되 test, 근거, 실행할 수 있는 사용법은 남깁니다.

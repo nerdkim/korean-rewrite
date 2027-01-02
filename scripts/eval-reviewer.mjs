@@ -78,11 +78,11 @@ export function summarizeReviewer(fixture, runs) {
 export function formatReviewerSummary(summary, meta = {}) {
   const lines = [];
   if (meta.model) lines.push(`검토 model ${meta.model}에게 묶음을 ${summary.calls}번 보냈습니다. 답을 읽지 못한 경우는 ${summary.failed}번입니다.`);
-  const wrong = summary.natural.flagged === 0 ? '한 번도 잘못 지적하지 않았습니다' : `그 가운데 ${summary.natural.flagged}번을 잘못 지적했습니다`;
+  const wrong = summary.natural.flagged === 0 ? '한 번도 잘못 지적하지 않았습니다' : `그중 ${summary.natural.flagged}번을 잘못 지적했습니다`;
   for (const [kind, name] of Object.entries(FLAWED)) {
     const { flagged, judged } = summary[kind];
     if (judged === 0) continue;
-    lines.push(`${name}을 ${judged}번 보냈고 검토 model은 ${flagged === 0 ? '한 번도 지적하지 못했습니다' : `그 가운데 ${flagged}번을 지적했습니다`}.`);
+    lines.push(`${name}을 ${judged}번 보냈고 검토 model은 ${flagged === 0 ? '한 번도 지적하지 못했습니다' : `그중 ${flagged}번을 지적했습니다`}.`);
   }
   lines.push(`자연스러운 문장을 ${summary.natural.judged}번 보냈고 검토 model은 ${wrong}.`);
   lines.push(`어느 문장을 가리키는지 알 수 없는 지적은 ${summary.unknown}개입니다.`);
